@@ -1,5 +1,5 @@
 {% if items %}
-  <div class="space-y-2">
+  <div class="space-y-2 animate-fade-in">
     {% for item in items %}
       <div class="p-4 rounded-xl bg-[#11141b] border border-white/[0.07] hover:border-white/[0.16] hover:bg-[#141822] cursor-pointer shadow-sm shadow-black/20 hover:shadow-black/40 transition duration-150 ease-out"
            hx-get="/items/{{ item.id }}"

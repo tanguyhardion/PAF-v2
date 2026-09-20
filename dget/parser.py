@@ -1,0 +1,92 @@
+import re
+import urllib.parse
+from datetime import datetime, timezone, timedelta
+from typing import Optional, Any
+import trafilatura
+
+# Common URL tracking parameters to strip for deterministic deduplication
+TRACKING_PARAMS = {
+    "utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content",
+    "gclid", "fbclid", "msclkid", "ref", "source", "feature"
+}
+
+def canonicalize_url(raw_url: str) -> str:
+    """
+    Cleans tracking params, fragments, and standardizes scheme/host.
+    """
+    if not raw_url:
+        return ""
+    try:
+        parsed = urllib.parse.urlsplit(raw_url.strip())
+        # Filter query params
+        query_pairs = urllib.parse.parse_qsl(parsed.query)
+        cleaned_pairs = [(k, v) for k, v in query_pairs if k.lower() not in TRACKING_PARAMS]
+        clean_query = urllib.parse.urlencode(cleaned_pairs)
+        # Normalize without fragment
+        clean_url = urllib.parse.urlunsplit((
+            parsed.scheme.lower(),
+            parsed.netloc.lower(),
+            parsed.path.rstrip("/"),
+            clean_query,
+            ""  # drop fragment
+        ))
+        return clean_url
+    except Exception:
+        return raw_url.strip()
+
+def parse_date_to_utc(date_str_or_struct: Any) -> Optional[datetime]:
+    """
+    Converts various date formats (time.struct_time, ISO string, RFC822) to timezone-aware UTC datetime.
+    """
+    if not date_str_or_struct:
+        return None
+    try:
+        if hasattr(date_str_or_struct, "tm_year"):
+            # struct_time from feedparser
+            import time
+            ts = time.mktime(date_str_or_struct)
+            return datetime.fromtimestamp(ts, tz=timezone.utc)
+        elif isinstance(date_str_or_struct, str):
+            from email.utils import parsedate_to_datetime
+            try:
+                dt = parsedate_to_datetime(date_str_or_struct)
+                return dt.astimezone(timezone.utc)
+            except Exception:
+                pass
+            # ISO parse attempt
+            try:
+                dt = datetime.fromisoformat(date_str_or_struct.replace("Z", "+00:00"))
+                if dt.tzinfo is None:
+                    dt = dt.replace(tzinfo=timezone.utc)
+                return dt.astimezone(timezone.utc)
+            except Exception:
+                pass
+    except Exception:
+        pass
+    return None
+
+def is_older_than_48h(dt: Optional[datetime], now_utc: Optional[datetime] = None) -> bool:
+    """
+    Returns True if datetime is older than 48 hours. If dt is missing, defaults to False (allow it).
+    """
+    if not dt:
+        return False
+    if now_utc is None:
+        now_utc = datetime.now(timezone.utc)
+    cutoff = now_utc - timedelta(hours=48)
+    return dt < cutoff
+
+def extract_article_text(url: str, fallback_snippet: str = "") -> str:
+    """
+    Uses trafilatura to fetch and extract boilerplate-free clean text.
+    Falls back to provided snippet if extraction fails or empty.
+    """
+    try:
+        downloaded = trafilatura.fetch_url(url)
+        if downloaded:
+            extracted = trafilatura.extract(downloaded, include_comments=False, include_tables=False)
+            if extracted and len(extracted.strip()) > 100:
+                return extracted.strip()
+    except Exception:
+        pass
+    return fallback_snippet.strip()

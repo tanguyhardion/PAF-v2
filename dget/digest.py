@@ -1,0 +1,57 @@
+import logging
+from datetime import datetime
+from typing import List, Dict, Any, Optional
+from collections import defaultdict
+
+from dget.db import get_top_items_by_date, save_digest
+
+logger = logging.getLogger("dget.digest")
+
+def generate_daily_digest(target_date: Optional[str] = None, db_path: Optional[str] = None) -> Optional[str]:
+    """
+    Generates a daily digest in Markdown:
+    - Top 10 items by score for the date (default: today YYYY-MM-DD).
+    - Grouped by Theme.
+    - Includes title, direct source link, score, source name, and executive summary.
+    - Stores into SQLite `digests` table.
+    """
+    if not target_date:
+        target_date = datetime.now().strftime("%Y-%m-%d")
+
+    items = get_top_items_by_date(target_date, limit=10, db_path=db_path)
+    if not items:
+        logger.info(f"No items found for date {target_date} to build digest.")
+        return None
+
+    # Group by theme
+    by_theme = defaultdict(list)
+    for it in items:
+        theme = it.get("theme") or "Other"
+        by_theme[theme].append(it)
+
+    md_lines = []
+    md_lines.append(f"# Daily Intelligence Digest — {target_date}")
+    md_lines.append(f"**Top {len(items)} items prioritized by strategic relevance and market signal.**\n")
+    md_lines.append("---")
+
+    for theme, theme_items in by_theme.items():
+        md_lines.append(f"\n## 📌 {theme}\n")
+        for item in theme_items:
+            title = item.get("title", "Untitled")
+            url = item.get("canonical_url", "#")
+            source = item.get("source_name", "Unknown")
+            industry = item.get("industry", "Technology")
+            score = item.get("total_score", 0.0)
+            summary = item.get("summary", "")
+
+            md_lines.append(f"### [{title}]({url})")
+            md_lines.append(f"**Source:** {source} | **Industry:** {industry} | **Score:** `{score}/100`")
+            md_lines.append(f"\n> {summary}\n")
+
+    md_content = "\n".join(md_lines)
+
+    # Save to digests table
+    save_digest(target_date, md_content, item_count=len(items), db_path=db_path)
+    logger.info(f"Digest generated and saved for {target_date} ({len(items)} items).")
+    return md_content
+

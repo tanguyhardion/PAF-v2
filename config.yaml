@@ -1,0 +1,90 @@
+# D.GET Configuration File
+
+# Daily cron execution (hour and minute in 24h format)
+schedule:
+  hour: 7
+  minute: 0
+
+# Scoring Weights (sum to 1.0 or normalized automatically)
+weights:
+  tier: 0.30        # Source Tier reputation weight
+  relevance: 0.50   # LLM interest profile relevance weight
+  recency: 0.20     # Recency decay weight (within 48h)
+
+# Source Tier Definitions (score contribution 0-100)
+tiers:
+  tier_1: 100
+  tier_2: 70
+  tier_3: 40
+
+# User Interest Profile for LLM Relevance Scoring
+interest_profile: |
+  I am interested in market developments, engineering breakthroughs, and strategic shifts in:
+  - Generative AI, frontier foundation models, agentic architectures, and open-source AI tooling.
+  - Developer productivity, LLM-based coding tools, compilers, and cloud-native infrastructure.
+  - Significant enterprise AI deployments, high-impact tech M&A, venture funding, and regulatory moves.
+  Low interest in: generic consumer gadget rumors, crypto hype, basic clickbait, or PR fluff.
+
+# Allowed Themes (LLM must classify into one of these)
+themes:
+  - "Artificial Intelligence & ML"
+  - "Developer Tools & Infrastructure"
+  - "Cybersecurity & Privacy"
+  - "Enterprise Software & Cloud"
+  - "Hardware & Semiconductors"
+  - "Policy, Regulation & Society"
+  - "Market & Venture Capital"
+  - "Other"
+
+# Allowed Industries (LLM must classify into one of these)
+industries:
+  - "Technology"
+  - "Financial Services"
+  - "Healthcare & Biotech"
+  - "Telecommunications"
+  - "Energy & Industrial"
+  - "Consumer & Retail"
+  - "Public Sector & Defense"
+  - "Cross-Industry"
+
+# Ingestion Sources
+sources:
+  # RSS Feeds
+  rss:
+    - name: "Hacker News: Top Stories"
+      url: "https://news.ycombinator.com/rss"
+      tier: "tier_1"
+
+    - name: "TechCrunch"
+      url: "https://techcrunch.com/feed/"
+      tier: "tier_2"
+
+    - name: "The Verge - Tech"
+      url: "https://www.theverge.com/rss/index.xml"
+      tier: "tier_2"
+
+    - name: "Ars Technica"
+      url: "https://feeds.arstechnica.com/arstechnica/index"
+      tier: "tier_1"
+
+    - name: "VentureBeat"
+      url: "https://venturebeat.com/feed/"
+      tier: "tier_2"
+
+  # DuckDuckGo Keyword Queries
+  search_queries:
+    - query: "AI agent development LLM breakthroughs"
+      name: "DDG: AI Agents"
+      tier: "tier_2"
+      max_results: 5
+
+    - query: "enterprise software generative AI models deployment"
+      name: "DDG: Enterprise GenAI"
+      tier: "tier_2"
+      max_results: 5
+
+    - query: "open source LLM model release benchmark"
+      name: "DDG: Open Source LLMs"
+      tier: "tier_1"
+      max_results: 5
+

@@ -1,0 +1,134 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="space-y-6">
+  <!-- Tabs Header -->
+  <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+    <div class="flex gap-4">
+      <button id="tab-feed-btn" onclick="switchTab('feed')" 
+              class="text-sm font-semibold pb-2 border-b-2 border-indigo-500 text-white transition-all">
+        Intelligence Feed
+      </button>
+      <button id="tab-digest-btn" onclick="switchTab('digest')" 
+              class="text-sm font-semibold pb-2 border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition-all">
+        Daily Digest
+      </button>
+    </div>
+  </div>
+
+  <!-- TAB 1: Intelligence Feed -->
+  <div id="feed-tab-content">
+    <!-- Filter Bar -->
+    <div class="p-4 rounded-xl bg-slate-900 border border-slate-800 mb-6 space-y-3">
+      <form id="filter-form" hx-get="/items" hx-target="#items-container" hx-trigger="change, keyup delay:300ms from:#search-input">
+        <div class="grid grid-cols-1 md:grid-cols-5 gap-3">
+          <!-- Full-Text Search -->
+          <div class="md:col-span-2">
+            <label class="block text-[11px] uppercase tracking-wider text-slate-400 font-semibold mb-1">Search Keywords (FTS)</label>
+            <input type="text" id="search-input" name="query" placeholder="e.g. agent, multimodal, latency..."
+                   class="w-full px-3 py-1.5 text-xs rounded-lg bg-slate-950 border border-slate-700 text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500">
+          </div>
+
+          <!-- Theme Filter -->
+          <div>
+            <label class="block text-[11px] uppercase tracking-wider text-slate-400 font-semibold mb-1">Theme</label>
+            <select name="theme" class="w-full px-2.5 py-1.5 text-xs rounded-lg bg-slate-950 border border-slate-700 text-white focus:outline-none focus:border-indigo-500">
+              <option value="all">All Themes</option>
+              {% for t in themes %}
+                <option value="{{ t }}">{{ t }}</option>
+              {% endfor %}
+            </select>
+          </div>
+
+          <!-- Industry Filter -->
+          <div>
+            <label class="block text-[11px] uppercase tracking-wider text-slate-400 font-semibold mb-1">Industry</label>
+            <select name="industry" class="w-full px-2.5 py-1.5 text-xs rounded-lg bg-slate-950 border border-slate-700 text-white focus:outline-none focus:border-indigo-500">
+              <option value="all">All Industries</option>
+              {% for i in industries %}
+                <option value="{{ i }}">{{ i }}</option>
+              {% endfor %}
+            </select>
+          </div>
+
+          <!-- Min Score Slider / Select -->
+          <div>
+            <label class="block text-[11px] uppercase tracking-wider text-slate-400 font-semibold mb-1">Min Score</label>
+            <select name="min_score" class="w-full px-2.5 py-1.5 text-xs rounded-lg bg-slate-950 border border-slate-700 text-white focus:outline-none focus:border-indigo-500">
+              <option value="0">All Scores (0+)</option>
+              <option value="50">Medium (50+)</option>
+              <option value="70">High (70+)</option>
+              <option value="85">Top Tier (85+)</option>
+            </select>
+          </div>
+        </div>
+      </form>
+    </div>
+
+    <!-- Items List Container -->
+    <div id="items-container">
+      {% include "partials/item_list.html" %}
+    </div>
+  </div>
+
+  <!-- TAB 2: Daily Digest -->
+  <div id="digest-tab-content" class="hidden">
+    <div class="grid grid-cols-1 md:grid-cols-4 gap-6">
+      <!-- Digest Archive Sidebar -->
+      <div class="p-4 rounded-xl bg-slate-900 border border-slate-800 h-fit">
+        <h3 class="text-xs uppercase tracking-wider text-slate-400 font-bold mb-3">Digest History</h3>
+        {% if digests %}
+          <div class="space-y-1">
+            {% for d in digests %}
+              <button 
+                hx-get="/digest/{{ d.date }}" 
+                hx-target="#digest-viewer"
+                class="w-full text-left px-3 py-2 rounded-lg text-xs font-medium hover:bg-slate-800 text-slate-300 hover:text-white flex items-center justify-between transition-colors">
+                <span>{{ d.date }}</span>
+                <span class="text-[10px] text-slate-500">{{ d.item_count }} items</span>
+              </button>
+            {% endfor %}
+          </div>
+        {% else %}
+          <p class="text-xs text-slate-500">No digests generated yet.</p>
+        {% endif %}
+      </div>
+
+      <!-- Digest Main View -->
+      <div class="md:col-span-3 p-6 rounded-xl bg-slate-900 border border-slate-800" id="digest-viewer">
+        {% if current_digest %}
+          <div class="prose prose-invert max-w-none prose-headings:text-slate-100 prose-a:text-indigo-400 prose-blockquote:border-indigo-500 prose-blockquote:text-slate-300">
+            {{ current_digest_html | safe }}
+          </div>
+        {% else %}
+          <div class="text-center py-12 text-slate-500 text-sm">
+            No digest available. Run ingestion to automatically generate today's top 10 digest.
+          </div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  function switchTab(tab) {
+    const feedContent = document.getElementById('feed-tab-content');
+    const digestContent = document.getElementById('digest-tab-content');
+    const feedBtn = document.getElementById('tab-feed-btn');
+    const digestBtn = document.getElementById('tab-digest-btn');
+
+    if (tab === 'feed') {
+      feedContent.classList.remove('hidden');
+      digestContent.classList.add('hidden');
+      feedBtn.className = 'text-sm font-semibold pb-2 border-b-2 border-indigo-500 text-white transition-all';
+      digestBtn.className = 'text-sm font-semibold pb-2 border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition-all';
+    } else {
+      feedContent.classList.add('hidden');
+      digestContent.classList.remove('hidden');
+      digestBtn.className = 'text-sm font-semibold pb-2 border-b-2 border-indigo-500 text-white transition-all';
+      feedBtn.className = 'text-sm font-semibold pb-2 border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition-all';
+    }
+  }
+</script>
+{% endblock %}
+

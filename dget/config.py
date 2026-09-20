@@ -50,3 +50,33 @@ def load_config(config_path: Optional[str] = None) -> AppConfig:
     
     return AppConfig(**data)
 
+def save_config(config: AppConfig, config_path: Optional[str] = None) -> None:
+    """Save an AppConfig instance to the yaml configuration file, backing up existing file first."""
+    import shutil
+    
+    if not config_path:
+        config_path = os.getenv("CONFIG_PATH", "config.yaml")
+        
+    path = Path(config_path)
+    
+    # Create backup if exists
+    if path.is_file():
+        backup_path = path.with_suffix(".yaml.bak")
+        shutil.copy2(path, backup_path)
+        
+    data = config.model_dump()
+    
+    # Custom representer for multi-line string to format cleanly in YAML
+    class IndentedDumper(yaml.SafeDumper):
+        pass
+
+    def str_presenter(dumper, data):
+        if "\n" in data:
+            return dumper.represent_scalar('tag:yaml.org,2002:str', data, style='|')
+        return dumper.represent_scalar('tag:yaml.org,2002:str', data)
+
+    IndentedDumper.add_representer(str, str_presenter)
+    
+    with open(path, "w", encoding="utf-8") as f:
+        yaml.dump(data, f, Dumper=IndentedDumper, sort_keys=False, default_flow_style=False, allow_unicode=True)
+

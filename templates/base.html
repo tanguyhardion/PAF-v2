@@ -173,25 +173,40 @@
   <!-- Header / Navigation -->
   <header class="border-b border-white/[0.08] bg-[#0f1217]/80 backdrop-blur-md sticky top-0 z-30 shadow-sm shadow-black/20">
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-14 flex items-center justify-between">
-      <div class="flex items-center space-x-3">
-        <span class="text-base font-bold tracking-tight text-white flex items-center gap-2.5">
-          <span class="relative flex h-2 w-2">
-            <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#86BC25] opacity-40"></span>
-            <span class="relative inline-flex rounded-full h-2 w-2 bg-[#86BC25]"></span>
+      <div class="flex items-center space-x-6">
+        <a href="/" class="flex items-center space-x-3 text-slate-100 hover:text-white transition-colors group">
+          <span class="text-base font-bold tracking-tight text-white flex items-center gap-2.5">
+            <span class="relative flex h-2 w-2">
+              <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#86BC25] opacity-40"></span>
+              <span class="relative inline-flex rounded-full h-2 w-2 bg-[#86BC25]"></span>
+            </span>
+            D.GET
           </span>
-          D.GET
-        </span>
-        <span class="text-xs uppercase tracking-wider text-slate-400 font-medium border-l border-white/10 pl-3">
-          Market & Tech Intel
-        </span>
+          <span class="text-xs uppercase tracking-wider text-slate-400 font-medium border-l border-white/10 pl-3">
+            Market & Tech Intel
+          </span>
+        </a>
+
+        <nav class="hidden md:flex items-center space-x-1 pl-4 border-l border-white/10">
+          <a href="/" class="px-3 py-1.5 rounded-md text-xs font-medium transition-colors {% if active_page == 'feed' or not active_page %}bg-white/10 text-white font-semibold{% else %}text-slate-400 hover:text-slate-200 hover:bg-white/5{% endif %}">
+            <i data-lucide="layout-grid" class="w-3.5 h-3.5 inline mr-1.5 -mt-0.5"></i>Feed & Digest
+          </a>
+          <a href="/settings" class="px-3 py-1.5 rounded-md text-xs font-medium transition-colors {% if active_page == 'settings' %}bg-white/10 text-white font-semibold{% else %}text-slate-400 hover:text-slate-200 hover:bg-white/5{% endif %}">
+            <i data-lucide="settings" class="w-3.5 h-3.5 inline mr-1.5 -mt-0.5"></i>Settings
+          </a>
+        </nav>
       </div>
 
       <!-- Actions & Trigger -->
-      <div class="flex items-center space-x-4">
+      <div class="flex items-center space-x-3">
+        <a href="/settings" class="md:hidden p-2 text-slate-400 hover:text-white rounded-lg hover:bg-white/5 transition-colors" title="Settings">
+          <i data-lucide="settings" class="w-4 h-4"></i>
+        </a>
         <div id="run-button-container" hx-get="/run/status" hx-trigger="every 5s">
           {% include "partials/run_button.html" %}
         </div>
       </div>
+
     </div>
   </header>
 

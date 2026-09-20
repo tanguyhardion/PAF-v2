@@ -12,7 +12,16 @@ from fastapi import FastAPI, Request, Query, BackgroundTasks
 from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
 
-from dget.config import load_config
+from dget.config import (
+    load_config,
+    save_config,
+    AppConfig,
+    ScheduleConfig,
+    WeightsConfig,
+    SourcesConfig,
+    RSSSource,
+    SearchQuerySource
+)
 from dget.db import (
     init_db,
     get_items,
@@ -20,7 +29,7 @@ from dget.db import (
     get_digest,
     get_all_digests
 )
-from dget.scheduler import init_scheduler, run_ingestion_job, get_scheduler_status
+from dget.scheduler import init_scheduler, run_ingestion_job, get_scheduler_status, reschedule_job
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
 logger = logging.getLogger("dget.main")
@@ -77,7 +86,8 @@ async def index(request: Request):
             "digests": digests,
             "current_digest": latest_digest,
             "current_digest_html": digest_html,
-            "status": get_scheduler_status()
+            "status": get_scheduler_status(),
+            "active_page": "feed"
         }
     )
 
@@ -149,5 +159,101 @@ async def check_run_status(request: Request):
         request=request,
         name="partials/run_button.html",
         context={"status": status}
+    )
+
+@app.get("/settings", response_class=HTMLResponse)
+async def settings_page(request: Request):
+    config = load_config()
+    return templates.TemplateResponse(
+        request=request,
+        name="settings.html",
+        context={
+            "config": config,
+            "active_page": "settings"
+        }
+    )
+
+@app.post("/settings", response_class=HTMLResponse)
+async def save_settings(request: Request):
+    form = await request.form()
+    success_message = None
+    error_message = None
+
+    try:
+        # Parse schedule
+        schedule_time = form.get("schedule_time", "07:00")
+        hour, minute = (int(x) for x in schedule_time.split(":"))
+
+        # Parse weights
+        weight_relevance = float(form.get("weight_relevance", 0.50))
+        weight_tier = float(form.get("weight_tier", 0.30))
+        weight_recency = float(form.get("weight_recency", 0.20))
+
+        # Parse tiers
+        tier_1 = int(form.get("tier_1", 100))
+        tier_2 = int(form.get("tier_2", 70))
+        tier_3 = int(form.get("tier_3", 40))
+
+        # Parse interest profile
+        interest_profile = form.get("interest_profile", "").strip()
+
+        # Parse themes and industries (one per line)
+        themes = [t.strip() for t in form.get("themes", "").splitlines() if t.strip()]
+        industries = [i.strip() for i in form.get("industries", "").splitlines() if i.strip()]
+
+        # Parse RSS feeds (multi-value fields from array inputs)
+        rss_names = form.getlist("rss_name[]")
+        rss_urls = form.getlist("rss_url[]")
+        rss_tiers = form.getlist("rss_tier[]")
+        rss_sources = [
+            RSSSource(name=n, url=u, tier=t)
+            for n, u, t in zip(rss_names, rss_urls, rss_tiers)
+            if n.strip() and u.strip()
+        ]
+
+        # Parse search queries
+        query_names = form.getlist("query_name[]")
+        query_strings = form.getlist("query_string[]")
+        query_tiers = form.getlist("query_tier[]")
+        query_maxes = form.getlist("query_max[]")
+        search_sources = [
+            SearchQuerySource(name=n, query=q, tier=t, max_results=int(m))
+            for n, q, t, m in zip(query_names, query_strings, query_tiers, query_maxes)
+            if n.strip() and q.strip()
+        ]
+
+        # Build and validate config
+        new_config = AppConfig(
+            schedule=ScheduleConfig(hour=hour, minute=minute),
+            weights=WeightsConfig(tier=weight_tier, relevance=weight_relevance, recency=weight_recency),
+            tiers={"tier_1": tier_1, "tier_2": tier_2, "tier_3": tier_3},
+            interest_profile=interest_profile,
+            themes=themes,
+            industries=industries,
+            sources=SourcesConfig(rss=rss_sources, search_queries=search_sources)
+        )
+
+        save_config(new_config)
+        reschedule_job(new_config)
+
+        success_message = (
+            f"Configuration saved. Daily ingestion rescheduled to "
+            f"{hour:02d}:{minute:02d}. Backup written to config.yaml.bak."
+        )
+
+    except Exception as e:
+        logger.error(f"Failed to save settings: {e}")
+        error_message = str(e)
+
+    config = load_config()
+    return templates.TemplateResponse(
+        request=request,
+        name="settings.html",
+        context={
+            "config": config,
+            "active_page": "settings",
+            "success_message": success_message,
+            "error_message": error_message
+        }
     )
 

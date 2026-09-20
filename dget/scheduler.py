@@ -65,3 +65,16 @@ def init_scheduler(config: Optional[AppConfig] = None):
     logger.info(f"D.GET background scheduler started (cron: {cfg.schedule.hour:02d}:{cfg.schedule.minute:02d}).")
     return _scheduler
 
+def reschedule_job(config: AppConfig) -> None:
+    """Update the cron trigger of the scheduled ingestion job when config changes."""
+    global _scheduler
+    if _scheduler is None or not _scheduler.running:
+        return
+        
+    try:
+        new_trigger = CronTrigger(hour=config.schedule.hour, minute=config.schedule.minute)
+        _scheduler.reschedule_job("daily_dget_ingestion", trigger=new_trigger)
+        logger.info(f"Rescheduled daily ingestion to {config.schedule.hour:02d}:{config.schedule.minute:02d}.")
+    except Exception as e:
+        logger.error(f"Failed to reschedule job: {e}")
+

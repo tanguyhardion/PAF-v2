@@ -1,15 +1,14 @@
 {% if status and status.is_running %}
-  <button disabled class="inline-flex items-center gap-2 px-3 py-1.5 text-xs font-semibold rounded-lg bg-brand/15 text-brand-fg cursor-not-allowed">
-    <i data-lucide="loader-2" class="w-3.5 h-3.5 animate-spin"></i>
-    Ingesting Intel...
+  <button disabled class="inline-flex items-center gap-2 h-9 px-4 text-[13px] font-medium rounded-full bg-brand/15 text-brand-fg cursor-not-allowed">
+    <i data-lucide="loader-2" class="w-4 h-4 animate-spin"></i>
+    Ingesting…
   </button>
 {% else %}
-  <button 
+  <button
     hx-post="/run"
     hx-target="#run-button-container"
-    class="inline-flex items-center gap-2 px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-brand hover:bg-brand-hover text-black focus:outline-none focus:ring-2 focus:ring-brand/40 transition-colors">
+    class="inline-flex items-center gap-2 h-9 px-4 text-[13px] font-semibold rounded-full bg-brand hover:bg-brand-hover text-black focus:outline-none focus-visible:ring-4 focus-visible:ring-brand/30 transition-colors">
     <i data-lucide="play" class="w-3.5 h-3.5 fill-current"></i>
-    Run Now
+    Run now
   </button>
 {% endif %}
-

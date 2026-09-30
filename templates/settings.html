@@ -3,18 +3,15 @@
 {% block content %}
 <div class="max-w-4xl mx-auto space-y-8 animate-fade-in pb-16">
   <!-- Page Header -->
-  <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-5">
+  <div class="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
     <div>
-      <h1 class="text-xl font-bold text-fg tracking-tight flex items-center gap-2">
-        <i data-lucide="sliders" class="w-5 h-5 text-brand-fg"></i>
-        System Configuration
-      </h1>
-      <p class="text-xs text-fg-3 mt-1">
+      <h1 class="text-3xl sm:text-4xl font-semibold tracking-[-0.035em] text-fg">Settings</h1>
+      <p class="text-[15px] text-fg-3 mt-2">
         Configure scheduled ingestion, AI scoring criteria, source feeds, and industry taxonomy.
       </p>
     </div>
     <div class="flex items-center gap-3">
-      <span class="text-xs text-fg-4 bg-ink/5 px-3 py-1.5 rounded-lg flex items-center gap-1.5">
+      <span class="text-xs font-mono text-fg-3 bg-surface px-3 py-1.5 rounded-full flex items-center gap-1.5">
         <i data-lucide="file-code" class="w-3.5 h-3.5 text-fg-3"></i>
         config.yaml
       </span>
@@ -22,7 +19,7 @@
   </div>
 
   {% if success_message %}
-  <div class="p-4 rounded-xl bg-emerald-500/10 text-emerald-400 text-sm flex items-start gap-3 animate-fade-in">
+  <div class="p-4 rounded-2xl bg-emerald-500/10 text-emerald-400 text-sm flex items-start gap-3 animate-fade-in">
     <i data-lucide="check-circle-2" class="w-5 h-5 shrink-0 mt-0.5"></i>
     <div>
       <p class="font-medium text-emerald-300">Settings Saved Successfully</p>
@@ -32,7 +29,7 @@
   {% endif %}
 
   {% if error_message %}
-  <div class="p-4 rounded-xl bg-rose-500/10 text-rose-400 text-sm flex items-start gap-3 animate-fade-in">
+  <div class="p-4 rounded-2xl bg-rose-500/10 text-rose-400 text-sm flex items-start gap-3 animate-fade-in">
     <i data-lucide="alert-triangle" class="w-5 h-5 shrink-0 mt-0.5"></i>
     <div>
       <p class="font-medium text-rose-300">Failed to Save Configuration</p>
@@ -44,25 +41,25 @@
   <form method="POST" action="/settings" class="space-y-8" id="settings-form">
     
     <!-- Section 1: Execution Schedule -->
-    <div class="card rounded-xl p-5 space-y-4">
-      <div class="flex items-center justify-between pb-3">
-        <div class="flex items-center gap-2.5">
-          <i data-lucide="clock" class="w-4 h-4 text-brand-fg"></i>
-          <h2 class="text-sm font-semibold text-fg tracking-wide uppercase">Daily Ingestion Schedule</h2>
+    <div class="card rounded-3xl p-6 sm:p-7 space-y-4">
+      <div class="flex items-center justify-between gap-3 pb-1">
+        <div class="flex items-center gap-3">
+          <span class="grid place-items-center w-8 h-8 rounded-xl bg-brand/15 text-brand-fg"><i data-lucide="clock" class="w-4 h-4"></i></span>
+          <h2 class="text-base font-semibold text-fg tracking-[-0.01em]">Daily Ingestion Schedule</h2>
         </div>
-        <span class="text-[11px] text-fg-4">24-hour server time (Cron)</span>
+        <span class="text-xs text-fg-4">24-hour server time (Cron)</span>
       </div>
 
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div>
-          <label class="block text-xs font-medium text-fg-2 mb-1.5">Scheduled Daily Execution Time (HH:MM)</label>
+          <label class="block text-[13px] font-medium text-fg-2 mb-2">Scheduled Daily Execution Time (HH:MM)</label>
           <div class="flex items-center gap-2">
             <input 
               type="time" 
               name="schedule_time" 
               value="{{ '%02d:%02d' % (config.schedule.hour, config.schedule.minute) }}" 
               required
-              class="bg-ink/5 border border-transparent rounded-lg px-3 py-2 text-sm text-fg focus:outline-none focus:border-brand focus:ring-1 focus:ring-brand transition-colors w-full sm:w-48"
+              class="field sm:!w-48"
             />
             <span class="text-xs text-fg-4">Auto-triggers the pipeline & digest</span>
           </div>
@@ -71,51 +68,51 @@
     </div>
 
     <!-- Section 2: Interest Profile (Prompting) -->
-    <div class="card rounded-xl p-5 space-y-4">
-      <div class="flex items-center justify-between pb-3">
-        <div class="flex items-center gap-2.5">
-          <i data-lucide="sparkles" class="w-4 h-4 text-brand-fg"></i>
-          <h2 class="text-sm font-semibold text-fg tracking-wide uppercase">AI Interest Profile</h2>
+    <div class="card rounded-3xl p-6 sm:p-7 space-y-4">
+      <div class="flex items-center justify-between gap-3 pb-1">
+        <div class="flex items-center gap-3">
+          <span class="grid place-items-center w-8 h-8 rounded-xl bg-brand/15 text-brand-fg"><i data-lucide="sparkles" class="w-4 h-4"></i></span>
+          <h2 class="text-base font-semibold text-fg tracking-[-0.01em]">AI Interest Profile</h2>
         </div>
-        <span class="text-[11px] text-fg-4">Evaluates relevance (0-100)</span>
+        <span class="text-xs text-fg-4">Evaluates relevance (0-100)</span>
       </div>
 
       <div>
-        <label class="block text-xs font-medium text-fg-2 mb-1.5">Relevance Prompt & Inclusion/Exclusion Rules</label>
-        <p class="text-xs text-fg-3 mb-2">
+        <label class="block text-[13px] font-medium text-fg-2 mb-2">Relevance Prompt & Inclusion/Exclusion Rules</label>
+        <p class="text-[13px] text-fg-3 mb-3">
           The LLM compares every scraped article against these topics and instructions to calculate relevance scores and generate high-signal executive digests.
         </p>
         <textarea 
           name="interest_profile" 
           rows="7" 
-          class="w-full bg-ink/5 border border-transparent rounded-lg p-3 text-xs sm:text-sm font-mono text-fg-2 focus:outline-none focus:border-brand focus:ring-1 focus:ring-brand transition-colors leading-relaxed"
+          class="field font-mono !text-[13px] !p-3.5"
           placeholder="Describe target topics, priorities, and items of low interest..."
         >{{ config.interest_profile }}</textarea>
       </div>
     </div>
 
     <!-- Section 3: Scoring Weights & Tier Definitions -->
-    <div class="card rounded-xl p-5 space-y-5">
-      <div class="flex items-center justify-between pb-3">
-        <div class="flex items-center gap-2.5">
-          <i data-lucide="scale" class="w-4 h-4 text-brand-fg"></i>
-          <h2 class="text-sm font-semibold text-fg tracking-wide uppercase">Scoring Algorithm Weights & Tiers</h2>
+    <div class="card rounded-3xl p-6 sm:p-7 space-y-5">
+      <div class="flex items-center justify-between gap-3 pb-1">
+        <div class="flex items-center gap-3">
+          <span class="grid place-items-center w-8 h-8 rounded-xl bg-brand/15 text-brand-fg"><i data-lucide="scale" class="w-4 h-4"></i></span>
+          <h2 class="text-base font-semibold text-fg tracking-[-0.01em]">Scoring Algorithm Weights & Tiers</h2>
         </div>
-        <span id="weights-total" class="text-xs px-2 py-0.5 rounded font-mono font-medium bg-emerald-500/10 text-emerald-400">
+        <span id="weights-total" class="text-xs px-2.5 py-1 rounded-full font-mono font-medium bg-emerald-500/10 text-emerald-400">
           Total: 100%
         </span>
       </div>
 
       <div class="space-y-4">
-        <p class="text-xs text-fg-3">
+        <p class="text-[13px] text-fg-3">
           Composite score formula: <code>Total = (Tier × weight) + (Relevance × weight) + (Recency × weight)</code>.
         </p>
 
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-1">
-          <div class="p-3 bg-ink/[0.03] rounded-lg space-y-2">
+          <div class="p-4 bg-elevated rounded-2xl space-y-2.5">
             <div class="flex justify-between items-center">
-              <span class="text-xs font-medium text-fg-2">Relevance Weight</span>
-              <span id="label-relevance" class="text-xs font-mono font-semibold text-brand-fg">{{ (config.weights.relevance * 100)|round|int }}%</span>
+              <span class="text-[13px] font-medium text-fg-2">Relevance Weight</span>
+              <span id="label-relevance" class="text-[13px] font-mono font-semibold text-brand-fg">{{ (config.weights.relevance * 100)|round|int }}%</span>
             </div>
             <input 
               type="range" 
@@ -128,13 +125,13 @@
               class="w-full accent-brand cursor-pointer" 
               oninput="updateWeights()"
             />
-            <span class="text-[11px] text-fg-4 block">LLM match against profile</span>
+            <span class="text-xs text-fg-4 block">LLM match against profile</span>
           </div>
 
-          <div class="p-3 bg-ink/[0.03] rounded-lg space-y-2">
+          <div class="p-4 bg-elevated rounded-2xl space-y-2.5">
             <div class="flex justify-between items-center">
-              <span class="text-xs font-medium text-fg-2">Tier Weight</span>
-              <span id="label-tier" class="text-xs font-mono font-semibold text-brand-fg">{{ (config.weights.tier * 100)|round|int }}%</span>
+              <span class="text-[13px] font-medium text-fg-2">Tier Weight</span>
+              <span id="label-tier" class="text-[13px] font-mono font-semibold text-brand-fg">{{ (config.weights.tier * 100)|round|int }}%</span>
             </div>
             <input 
               type="range" 
@@ -147,13 +144,13 @@
               class="w-full accent-brand cursor-pointer" 
               oninput="updateWeights()"
             />
-            <span class="text-[11px] text-fg-4 block">Source reputation tier</span>
+            <span class="text-xs text-fg-4 block">Source reputation tier</span>
           </div>
 
-          <div class="p-3 bg-ink/[0.03] rounded-lg space-y-2">
+          <div class="p-4 bg-elevated rounded-2xl space-y-2.5">
             <div class="flex justify-between items-center">
-              <span class="text-xs font-medium text-fg-2">Recency Weight</span>
-              <span id="label-recency" class="text-xs font-mono font-semibold text-brand-fg">{{ (config.weights.recency * 100)|round|int }}%</span>
+              <span class="text-[13px] font-medium text-fg-2">Recency Weight</span>
+              <span id="label-recency" class="text-[13px] font-mono font-semibold text-brand-fg">{{ (config.weights.recency * 100)|round|int }}%</span>
             </div>
             <input 
               type="range" 
@@ -166,45 +163,45 @@
               class="w-full accent-brand cursor-pointer" 
               oninput="updateWeights()"
             />
-            <span class="text-[11px] text-fg-4 block">Linear decay within 48h</span>
+            <span class="text-xs text-fg-4 block">Linear decay within 48h</span>
           </div>
         </div>
 
         <!-- Tier Scores -->
         <div class="pt-2">
-          <h3 class="text-xs font-medium text-fg-2 mb-2">Base Tier Contribution Scores (0-100)</h3>
+          <h3 class="text-[13px] font-medium text-fg-2 mb-2">Base Tier Contribution Scores (0-100)</h3>
           <div class="grid grid-cols-3 gap-3">
             <div>
-              <label class="block text-[11px] text-fg-3 mb-1">Tier 1 (High Quality)</label>
+              <label class="block text-xs text-fg-3 mb-1.5">Tier 1 (High Quality)</label>
               <input 
                 type="number" 
                 name="tier_1" 
                 value="{{ config.tiers.get('tier_1', 100) }}" 
                 min="0" 
                 max="100" 
-                class="w-full bg-ink/5 border border-transparent rounded-lg px-3 py-1.5 text-xs text-fg focus:outline-none focus:border-brand"
+                class="field field-sm"
               />
             </div>
             <div>
-              <label class="block text-[11px] text-fg-3 mb-1">Tier 2 (General)</label>
+              <label class="block text-xs text-fg-3 mb-1.5">Tier 2 (General)</label>
               <input 
                 type="number" 
                 name="tier_2" 
                 value="{{ config.tiers.get('tier_2', 70) }}" 
                 min="0" 
                 max="100" 
-                class="w-full bg-ink/5 border border-transparent rounded-lg px-3 py-1.5 text-xs text-fg focus:outline-none focus:border-brand"
+                class="field field-sm"
               />
             </div>
             <div>
-              <label class="block text-[11px] text-fg-3 mb-1">Tier 3 (Aggregators/Other)</label>
+              <label class="block text-xs text-fg-3 mb-1.5">Tier 3 (Aggregators/Other)</label>
               <input 
                 type="number" 
                 name="tier_3" 
                 value="{{ config.tiers.get('tier_3', 40) }}" 
                 min="0" 
                 max="100" 
-                class="w-full bg-ink/5 border border-transparent rounded-lg px-3 py-1.5 text-xs text-fg focus:outline-none focus:border-brand"
+                class="field field-sm"
               />
             </div>
           </div>
@@ -213,69 +210,69 @@
     </div>
 
     <!-- Section 4: RSS Feeds -->
-    <div class="card rounded-xl p-5 space-y-4">
-      <div class="flex items-center justify-between pb-3">
-        <div class="flex items-center gap-2.5">
-          <i data-lucide="rss" class="w-4 h-4 text-brand-fg"></i>
-          <h2 class="text-sm font-semibold text-fg tracking-wide uppercase">RSS Feed Sources</h2>
+    <div class="card rounded-3xl p-6 sm:p-7 space-y-4">
+      <div class="flex items-center justify-between gap-3 pb-1">
+        <div class="flex items-center gap-3">
+          <span class="grid place-items-center w-8 h-8 rounded-xl bg-brand/15 text-brand-fg"><i data-lucide="rss" class="w-4 h-4"></i></span>
+          <h2 class="text-base font-semibold text-fg tracking-[-0.01em]">RSS Feed Sources</h2>
         </div>
         <button 
           type="button" 
           onclick="addRssRow()"
-          class="text-xs px-2.5 py-1 rounded bg-brand/10 text-brand-fg hover:bg-brand/20 font-medium transition-colors flex items-center gap-1"
+          class="text-[13px] px-3.5 py-1.5 rounded-full bg-brand/15 text-brand-fg hover:bg-brand/25 font-medium transition-colors flex items-center gap-1.5"
         >
           <i data-lucide="plus" class="w-3.5 h-3.5"></i> Add Feed
         </button>
       </div>
 
       <div class="overflow-x-auto">
-        <table class="w-full text-left text-xs">
+        <table class="w-full text-left text-[13px]">
           <thead>
-            <tr class="border-b border-ink/[0.06] text-fg-3">
-              <th class="pb-2 font-medium w-1/4">Name</th>
-              <th class="pb-2 font-medium w-1/2">Feed URL</th>
-              <th class="pb-2 font-medium w-1/6">Tier</th>
-              <th class="pb-2 font-medium text-right w-12">Action</th>
+            <tr class="text-xs text-fg-4">
+              <th class="pb-2 pl-1 font-medium w-1/4">Name</th>
+              <th class="pb-2 pl-1 font-medium w-1/2">Feed URL</th>
+              <th class="pb-2 pl-1 font-medium w-1/6">Tier</th>
+              <th class="pb-2 pl-1 font-medium text-right w-12">Action</th>
             </tr>
           </thead>
-          <tbody id="rss-tbody" class="divide-y divide-ink/[0.04]">
+          <tbody id="rss-tbody" >
             {% for feed in config.sources.rss %}
             <tr class="group">
-              <td class="py-2 pr-2">
+              <td class="py-1 pr-2">
                 <input 
                   type="text" 
                   name="rss_name[]" 
                   value="{{ feed.name }}" 
                   required
                   placeholder="Feed Name" 
-                  class="w-full bg-ink/5 border border-transparent rounded px-2.5 py-1.5 text-fg focus:outline-none focus:border-brand"
+                  class="field field-sm"
                 />
               </td>
-              <td class="py-2 pr-2">
+              <td class="py-1 pr-2">
                 <input 
                   type="url" 
                   name="rss_url[]" 
                   value="{{ feed.url }}" 
                   required
                   placeholder="https://example.com/rss" 
-                  class="w-full bg-ink/5 border border-transparent rounded px-2.5 py-1.5 text-fg focus:outline-none focus:border-brand"
+                  class="field field-sm"
                 />
               </td>
-              <td class="py-2 pr-2">
+              <td class="py-1 pr-2">
                 <select 
                   name="rss_tier[]" 
-                  class="w-full bg-elevated border border-transparent rounded px-2 py-1.5 text-fg focus:outline-none focus:border-brand"
+                  class="field field-sm"
                 >
                   <option value="tier_1" {% if feed.tier == 'tier_1' %}selected{% endif %}>Tier 1</option>
                   <option value="tier_2" {% if feed.tier == 'tier_2' %}selected{% endif %}>Tier 2</option>
                   <option value="tier_3" {% if feed.tier == 'tier_3' %}selected{% endif %}>Tier 3</option>
                 </select>
               </td>
-              <td class="py-2 text-right">
+              <td class="py-1 text-right">
                 <button 
                   type="button" 
                   onclick="removeRow(this)"
-                  class="p-1.5 text-fg-4 hover:text-rose-400 hover:bg-rose-500/10 rounded transition-colors"
+                  class="grid place-items-center w-8 h-8 ml-auto text-fg-4 hover:text-rose-400 hover:bg-rose-500/10 rounded-full transition-colors"
                   title="Remove"
                 >
                   <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
@@ -289,80 +286,80 @@
     </div>
 
     <!-- Section 5: DuckDuckGo Keyword Searches -->
-    <div class="card rounded-xl p-5 space-y-4">
-      <div class="flex items-center justify-between pb-3">
-        <div class="flex items-center gap-2.5">
-          <i data-lucide="search" class="w-4 h-4 text-brand-fg"></i>
-          <h2 class="text-sm font-semibold text-fg tracking-wide uppercase">DuckDuckGo Search Queries</h2>
+    <div class="card rounded-3xl p-6 sm:p-7 space-y-4">
+      <div class="flex items-center justify-between gap-3 pb-1">
+        <div class="flex items-center gap-3">
+          <span class="grid place-items-center w-8 h-8 rounded-xl bg-brand/15 text-brand-fg"><i data-lucide="search" class="w-4 h-4"></i></span>
+          <h2 class="text-base font-semibold text-fg tracking-[-0.01em]">DuckDuckGo Search Queries</h2>
         </div>
         <button 
           type="button" 
           onclick="addSearchRow()"
-          class="text-xs px-2.5 py-1 rounded bg-brand/10 text-brand-fg hover:bg-brand/20 font-medium transition-colors flex items-center gap-1"
+          class="text-[13px] px-3.5 py-1.5 rounded-full bg-brand/15 text-brand-fg hover:bg-brand/25 font-medium transition-colors flex items-center gap-1.5"
         >
           <i data-lucide="plus" class="w-3.5 h-3.5"></i> Add Query
         </button>
       </div>
 
       <div class="overflow-x-auto">
-        <table class="w-full text-left text-xs">
+        <table class="w-full text-left text-[13px]">
           <thead>
-            <tr class="border-b border-ink/[0.06] text-fg-3">
-              <th class="pb-2 font-medium w-1/4">Label / Name</th>
-              <th class="pb-2 font-medium w-5/12">Search Query</th>
-              <th class="pb-2 font-medium w-1/6">Tier</th>
-              <th class="pb-2 font-medium w-16">Max</th>
-              <th class="pb-2 font-medium text-right w-10">Action</th>
+            <tr class="text-xs text-fg-4">
+              <th class="pb-2 pl-1 font-medium w-1/4">Label / Name</th>
+              <th class="pb-2 pl-1 font-medium w-5/12">Search Query</th>
+              <th class="pb-2 pl-1 font-medium w-1/6">Tier</th>
+              <th class="pb-2 pl-1 font-medium w-16">Max</th>
+              <th class="pb-2 pl-1 font-medium text-right w-10">Action</th>
             </tr>
           </thead>
-          <tbody id="search-tbody" class="divide-y divide-ink/[0.04]">
+          <tbody id="search-tbody" >
             {% for q in config.sources.search_queries %}
             <tr class="group">
-              <td class="py-2 pr-2">
+              <td class="py-1 pr-2">
                 <input 
                   type="text" 
                   name="query_name[]" 
                   value="{{ q.name }}" 
                   required
                   placeholder="DDG: Topic" 
-                  class="w-full bg-ink/5 border border-transparent rounded px-2.5 py-1.5 text-fg focus:outline-none focus:border-brand"
+                  class="field field-sm"
                 />
               </td>
-              <td class="py-2 pr-2">
+              <td class="py-1 pr-2">
                 <input 
                   type="text" 
                   name="query_string[]" 
                   value="{{ q.query }}" 
                   required
                   placeholder="Search keywords..." 
-                  class="w-full bg-ink/5 border border-transparent rounded px-2.5 py-1.5 text-fg focus:outline-none focus:border-brand"
+                  class="field field-sm"
                 />
               </td>
-              <td class="py-2 pr-2">
+              <td class="py-1 pr-2">
                 <select 
                   name="query_tier[]" 
-                  class="w-full bg-elevated border border-transparent rounded px-2 py-1.5 text-fg focus:outline-none focus:border-brand"
+                  class="field field-sm"
                 >
                   <option value="tier_1" {% if q.tier == 'tier_1' %}selected{% endif %}>Tier 1</option>
                   <option value="tier_2" {% if q.tier == 'tier_2' %}selected{% endif %}>Tier 2</option>
                   <option value="tier_3" {% if q.tier == 'tier_3' %}selected{% endif %}>Tier 3</option>
                 </select>
               </td>
-              <td class="py-2 pr-2">
+              <td class="py-1 pr-2">
                 <input 
                   type="number" 
                   name="query_max[]" 
                   value="{{ q.max_results }}" 
                   min="1" 
                   max="25" 
-                  class="w-full bg-ink/5 border border-transparent rounded px-2 py-1.5 text-fg focus:outline-none focus:border-brand"
+                  class="field field-sm"
                 />
               </td>
-              <td class="py-2 text-right">
+              <td class="py-1 text-right">
                 <button 
                   type="button" 
                   onclick="removeRow(this)"
-                  class="p-1.5 text-fg-4 hover:text-rose-400 hover:bg-rose-500/10 rounded transition-colors"
+                  class="grid place-items-center w-8 h-8 ml-auto text-fg-4 hover:text-rose-400 hover:bg-rose-500/10 rounded-full transition-colors"
                   title="Remove"
                 >
                   <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
@@ -376,47 +373,47 @@
     </div>
 
     <!-- Section 6: Taxonomy (Themes & Industries) -->
-    <div class="grid grid-cols-1 sm:grid-cols-2 gap-6">
-      <div class="card rounded-xl p-5 space-y-3">
-        <div class="flex items-center gap-2 pb-2">
-          <i data-lucide="tag" class="w-4 h-4 text-brand-fg"></i>
-          <h2 class="text-sm font-semibold text-fg tracking-wide uppercase">Allowed Themes</h2>
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-8">
+      <div class="card rounded-3xl p-6 sm:p-7 space-y-3">
+        <div class="flex items-center gap-3 pb-1">
+          <span class="grid place-items-center w-8 h-8 rounded-xl bg-brand/15 text-brand-fg"><i data-lucide="tag" class="w-4 h-4"></i></span>
+          <h2 class="text-base font-semibold text-fg tracking-[-0.01em]">Allowed Themes</h2>
         </div>
-        <p class="text-[11px] text-fg-3">One per line. The LLM classifies articles into these themes.</p>
+        <p class="text-[13px] text-fg-3">One per line. The LLM classifies articles into these themes.</p>
         <textarea 
           name="themes" 
           rows="6" 
-          class="w-full bg-ink/5 border border-transparent rounded-lg p-3 text-xs font-mono text-fg-2 focus:outline-none focus:border-brand leading-relaxed"
+          class="field font-mono !text-[13px] !p-3.5"
         >{{ config.themes | join('\n') }}</textarea>
       </div>
 
-      <div class="card rounded-xl p-5 space-y-3">
-        <div class="flex items-center gap-2 pb-2">
-          <i data-lucide="building-2" class="w-4 h-4 text-brand-fg"></i>
-          <h2 class="text-sm font-semibold text-fg tracking-wide uppercase">Allowed Industries</h2>
+      <div class="card rounded-3xl p-6 sm:p-7 space-y-3">
+        <div class="flex items-center gap-3 pb-1">
+          <span class="grid place-items-center w-8 h-8 rounded-xl bg-brand/15 text-brand-fg"><i data-lucide="building-2" class="w-4 h-4"></i></span>
+          <h2 class="text-base font-semibold text-fg tracking-[-0.01em]">Allowed Industries</h2>
         </div>
-        <p class="text-[11px] text-fg-3">One per line. The LLM maps articles to these target industries.</p>
+        <p class="text-[13px] text-fg-3">One per line. The LLM maps articles to these target industries.</p>
         <textarea 
           name="industries" 
           rows="6" 
-          class="w-full bg-ink/5 border border-transparent rounded-lg p-3 text-xs font-mono text-fg-2 focus:outline-none focus:border-brand leading-relaxed"
+          class="field font-mono !text-[13px] !p-3.5"
         >{{ config.industries | join('\n') }}</textarea>
       </div>
     </div>
 
     <!-- Submit Bar -->
-    <div class="sticky bottom-4 z-20 flex items-center justify-between p-4 bg-elevated/90 backdrop-blur-md rounded-xl shadow-lg shadow-black/10">
-      <div class="flex items-center gap-2 text-xs text-fg-3">
+    <div class="sticky bottom-4 z-20 flex items-center justify-between gap-4 py-3 pl-5 pr-3 bg-surface/80 backdrop-blur-xl rounded-2xl shadow-[0_8px_30px_-12px_rgb(0_0_0/0.25)] dark:shadow-[0_8px_30px_-12px_rgb(0_0_0/0.9)]">
+      <div class="hidden sm:flex items-center gap-2 text-[13px] text-fg-3">
         <i data-lucide="shield-check" class="w-4 h-4 text-emerald-400"></i>
         <span>Changes will be safely validated and backed up to <code class="text-fg-2">config.yaml.bak</code></span>
       </div>
-      <div class="flex items-center gap-3">
-        <a href="/settings" class="px-4 py-2 rounded-lg text-xs font-medium text-fg-3 hover:text-fg hover:bg-ink/5 transition-colors">
+      <div class="flex items-center gap-2 ml-auto">
+        <a href="/settings" class="h-9 px-4 grid place-items-center rounded-full text-[13px] font-medium text-fg-3 hover:text-fg hover:bg-ink/5 transition-colors">
           Reset
         </a>
         <button 
           type="submit" 
-          class="px-5 py-2 rounded-lg text-xs font-semibold bg-brand text-black hover:bg-brand-hover transition-all flex items-center gap-2"
+          class="h-9 px-5 rounded-full text-[13px] font-semibold bg-brand text-black hover:bg-brand-hover transition-colors flex items-center gap-2"
         >
           <i data-lucide="save" class="w-4 h-4"></i>
           Save Configuration
@@ -441,9 +438,9 @@
     const totalEl = document.getElementById('weights-total');
     totalEl.textContent = 'Total: ' + sum + '%';
     if (sum === 100) {
-      totalEl.className = 'text-xs px-2 py-0.5 rounded font-mono font-medium bg-emerald-500/10 text-emerald-400';
+      totalEl.className = 'text-xs px-2.5 py-1 rounded-full font-mono font-medium bg-emerald-500/10 text-emerald-400';
     } else {
-      totalEl.className = 'text-xs px-2 py-0.5 rounded font-mono font-medium bg-amber-500/10 text-amber-400';
+      totalEl.className = 'text-xs px-2.5 py-1 rounded-full font-mono font-medium bg-amber-500/10 text-amber-400';
     }
   }
 
@@ -459,21 +456,21 @@
     const tr = document.createElement('tr');
     tr.className = 'group animate-fade-in';
     tr.innerHTML = `
-      <td class="py-2 pr-2">
-        <input type="text" name="rss_name[]" required placeholder="Feed Name" class="w-full bg-ink/5 border border-transparent rounded px-2.5 py-1.5 text-fg focus:outline-none focus:border-brand">
+      <td class="py-1 pr-2">
+        <input type="text" name="rss_name[]" required placeholder="Feed Name" class="field field-sm">
       </td>
-      <td class="py-2 pr-2">
-        <input type="url" name="rss_url[]" required placeholder="https://example.com/rss" class="w-full bg-ink/5 border border-transparent rounded px-2.5 py-1.5 text-fg focus:outline-none focus:border-brand">
+      <td class="py-1 pr-2">
+        <input type="url" name="rss_url[]" required placeholder="https://example.com/rss" class="field field-sm">
       </td>
-      <td class="py-2 pr-2">
-        <select name="rss_tier[]" class="w-full bg-elevated border border-transparent rounded px-2 py-1.5 text-fg focus:outline-none focus:border-brand">
+      <td class="py-1 pr-2">
+        <select name="rss_tier[]" class="field field-sm">
           <option value="tier_1">Tier 1</option>
           <option value="tier_2" selected>Tier 2</option>
           <option value="tier_3">Tier 3</option>
         </select>
       </td>
-      <td class="py-2 text-right">
-        <button type="button" onclick="removeRow(this)" class="p-1.5 text-fg-4 hover:text-rose-400 hover:bg-rose-500/10 rounded transition-colors" title="Remove">
+      <td class="py-1 text-right">
+        <button type="button" onclick="removeRow(this)" class="grid place-items-center w-8 h-8 ml-auto text-fg-4 hover:text-rose-400 hover:bg-rose-500/10 rounded-full transition-colors" title="Remove">
           <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
         </button>
       </td>
@@ -487,24 +484,24 @@
     const tr = document.createElement('tr');
     tr.className = 'group animate-fade-in';
     tr.innerHTML = `
-      <td class="py-2 pr-2">
-        <input type="text" name="query_name[]" required placeholder="DDG: Topic" class="w-full bg-ink/5 border border-transparent rounded px-2.5 py-1.5 text-fg focus:outline-none focus:border-brand">
+      <td class="py-1 pr-2">
+        <input type="text" name="query_name[]" required placeholder="DDG: Topic" class="field field-sm">
       </td>
-      <td class="py-2 pr-2">
-        <input type="text" name="query_string[]" required placeholder="Search keywords..." class="w-full bg-ink/5 border border-transparent rounded px-2.5 py-1.5 text-fg focus:outline-none focus:border-brand">
+      <td class="py-1 pr-2">
+        <input type="text" name="query_string[]" required placeholder="Search keywords..." class="field field-sm">
       </td>
-      <td class="py-2 pr-2">
-        <select name="query_tier[]" class="w-full bg-elevated border border-transparent rounded px-2 py-1.5 text-fg focus:outline-none focus:border-brand">
+      <td class="py-1 pr-2">
+        <select name="query_tier[]" class="field field-sm">
           <option value="tier_1">Tier 1</option>
           <option value="tier_2" selected>Tier 2</option>
           <option value="tier_3">Tier 3</option>
         </select>
       </td>
-      <td class="py-2 pr-2">
-        <input type="number" name="query_max[]" value="5" min="1" max="25" class="w-full bg-ink/5 border border-transparent rounded px-2 py-1.5 text-fg focus:outline-none focus:border-brand">
+      <td class="py-1 pr-2">
+        <input type="number" name="query_max[]" value="5" min="1" max="25" class="field field-sm">
       </td>
-      <td class="py-2 text-right">
-        <button type="button" onclick="removeRow(this)" class="p-1.5 text-fg-4 hover:text-rose-400 hover:bg-rose-500/10 rounded transition-colors" title="Remove">
+      <td class="py-1 text-right">
+        <button type="button" onclick="removeRow(this)" class="grid place-items-center w-8 h-8 ml-auto text-fg-4 hover:text-rose-400 hover:bg-rose-500/10 rounded-full transition-colors" title="Remove">
           <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
         </button>
       </td>

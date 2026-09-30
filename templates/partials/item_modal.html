@@ -1,17 +1,22 @@
 {% from "partials/score.html" import ring, band %}
-<div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 dark:bg-black/70 backdrop-blur-sm animate-fade-in"
+<div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/30 dark:bg-black/60 backdrop-blur-md animate-fade-in"
      onclick="if(event.target === this) document.getElementById('modal-container').innerHTML=''">
-  <div class="bg-surface w-full max-w-2xl rounded-2xl shadow-2xl shadow-black/10 dark:shadow-black/80 overflow-y-auto max-h-[90vh] text-fg-2 animate-modal-pop">
+  <!-- Rounded shell clips; the inner scroller is inset vertically so its scrollbar stays clear of the corners -->
+  <div class="flex flex-col bg-surface w-full max-w-2xl rounded-3xl overflow-hidden py-4 shadow-2xl shadow-black/10 dark:shadow-black/80 max-h-[90vh] text-fg-2 animate-modal-pop">
+  <div class="overflow-y-auto overscroll-contain min-h-0">
     <!-- Header -->
-    <div class="flex items-start gap-4 p-6 pb-2">
-      {{ ring(item.total_score, size='lg') }}
+    <div class="flex items-start gap-5 px-7 pt-3 pb-3">
+      <div class="flex flex-col items-center gap-1">
+        {{ ring(item.total_score, size='lg', title='Overall score out of 100') }}
+        <span class="text-[11px] text-fg-4">score</span>
+      </div>
       <div class="flex-1 min-w-0">
-        <div class="flex items-center gap-2 text-[11px] mb-1.5">
+        <div class="flex items-center gap-2 text-xs mb-1.5">
           <span class="font-semibold text-brand-fg">{{ item.source_name }}</span>
           <span class="text-fg-4">·</span>
           <span class="text-fg-4 font-mono">{{ item.ingested_date }}</span>
         </div>
-        <h2 class="text-lg font-bold text-fg leading-snug tracking-tight">
+        <h2 class="text-xl font-semibold text-fg leading-snug tracking-[-0.02em]">
           {{ item.title }}
         </h2>
         <div class="flex flex-wrap items-center gap-1.5 mt-2.5">
@@ -20,16 +25,16 @@
         </div>
       </div>
       <button onclick="document.getElementById('modal-container').innerHTML=''" aria-label="Close"
-              class="p-1.5 -mr-1.5 -mt-1.5 rounded-lg text-fg-3 hover:text-fg hover:bg-ink/[0.06] transition-colors">
+              class="grid place-items-center w-9 h-9 -mr-2 -mt-2 rounded-full text-fg-3 hover:text-fg hover:bg-ink/[0.06] transition-colors">
         <i data-lucide="x" class="w-4 h-4"></i>
       </button>
     </div>
 
-    <div class="p-6 pt-5 space-y-6">
+    <div class="px-7 pt-5 pb-3 space-y-7">
       <!-- Executive Summary -->
       <div>
-        <h4 class="text-[10px] font-bold uppercase tracking-wider text-fg-3 mb-2">Executive Summary</h4>
-        <p class="text-sm leading-relaxed text-fg-2">
+        <h4 class="text-[13px] font-medium text-fg-3 mb-2">Executive summary</h4>
+        <p class="text-[15px] leading-relaxed text-fg-2">
           {{ item.summary }}
         </p>
         <a href="{{ item.canonical_url }}" target="_blank" rel="noopener noreferrer"
@@ -41,36 +46,64 @@
 
       <!-- Score Breakdown -->
       <div>
-        <h4 class="text-[10px] font-bold uppercase tracking-wider text-fg-3 mb-3">Score Breakdown</h4>
+        <h4 class="text-[13px] font-medium text-fg-3 mb-1">How the score is calculated</h4>
+        <p class="text-[13px] text-fg-4 mb-4">
+          A weighted mix of three signals, each scored 0–100. You set the weights in
+          <a href="/settings" class="text-fg-3 underline underline-offset-2 hover:text-fg">Settings</a>.
+        </p>
+        {% set tier_label = (breakdown.tier.tier_name|default('')|replace('_', ' ')|capitalize) %}
+        {# (label, origin, origin icon, description, raw score, weight) #}
         {% set parts = [
-          ('Source Tier', breakdown.tier.raw_score|default(item.tier_score), breakdown.tier.weight|default(0.3)),
-          ('LLM Relevance', breakdown.relevance.raw_score|default(item.relevance_score), breakdown.relevance.weight|default(0.5)),
-          ('Recency', breakdown.recency.raw_score|default(item.recency_score), breakdown.recency.weight|default(0.2)),
+          ('AI relevance', 'Judged by AI', 'sparkles',
+            'How closely the article matches your interest profile.',
+            breakdown.relevance.raw_score|default(item.relevance_score), breakdown.relevance.weight|default(0.5)),
+          ('Source tier', 'Set by you', 'user-round',
+            (tier_label ~ ': the tier' if tier_label else 'The tier') ~ ' you assigned to this source, valued in Settings.',
+            breakdown.tier.raw_score|default(item.tier_score), breakdown.tier.weight|default(0.3)),
+          ('Freshness', 'Automatic', 'clock',
+            'From the publish time: 100 when new, falling to 0 after 48 hours.',
+            breakdown.recency.raw_score|default(item.recency_score), breakdown.recency.weight|default(0.2)),
         ] %}
-        <div class="space-y-3">
-          {% for label, raw, weight in parts %}
+        <div class="space-y-5">
+          {% for label, origin, icon, desc, raw, weight in parts %}
             {% set v = raw|round|int %}
-            <div class="grid grid-cols-[7rem_1fr_2.5rem] items-center gap-3 {{ band(v) }}">
-              <div class="text-xs text-fg-2">
-                {{ label }}
-                <span class="text-[10px] text-fg-4 font-mono ml-0.5">×{{ (weight * 100)|round|int }}%</span>
+            <div class="{{ band(v) }}">
+              <div class="flex items-start justify-between gap-4 mb-2">
+                <div class="min-w-0">
+                  <div class="flex items-center gap-2">
+                    <span class="text-sm font-medium text-fg">{{ label }}</span>
+                    <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-ink/[0.05] text-fg-3">
+                      <i data-lucide="{{ icon }}" class="w-3 h-3"></i>{{ origin }}
+                    </span>
+                  </div>
+                  <p class="text-xs text-fg-4 mt-1">{{ desc }}</p>
+                </div>
+                <div class="shrink-0 text-xs text-fg-4 whitespace-nowrap pt-0.5">
+                  <span class="font-mono font-semibold text-sm text-fg">{{ v }}</span>
+                  × {{ (weight * 100)|round|int }}% =
+                  <span class="font-mono font-medium text-fg-2">{{ (raw * weight)|round(1) }} pts</span>
+                </div>
               </div>
               <div class="score-bar"><div style="width: {{ v }}%"></div></div>
-              <div class="text-right text-xs font-mono font-bold text-fg">{{ v }}</div>
             </div>
           {% endfor %}
+        </div>
+        <div class="flex items-center justify-between mt-5 pt-4 border-t border-ink/[0.06] text-sm">
+          <span class="font-medium text-fg">Overall score</span>
+          <span><span class="font-mono font-semibold text-fg">{{ item.total_score|round|int }}</span><span class="text-fg-4"> / 100</span></span>
         </div>
       </div>
 
       <!-- Raw text preview if present -->
       {% if item.raw_text %}
-        <details class="text-xs text-fg-3 pt-1">
+        <details class="text-[13px] text-fg-3 pt-1">
           <summary class="cursor-pointer font-medium hover:text-fg-2">Extracted article content</summary>
-          <div class="mt-2.5 p-3 rounded-xl bg-canvas text-fg-3 text-xs font-mono max-h-40 overflow-y-auto whitespace-pre-wrap">
+          <div class="mt-2.5 p-3 rounded-2xl bg-elevated text-fg-3 text-xs font-mono max-h-40 overflow-y-auto whitespace-pre-wrap">
             {{ item.raw_text }}
           </div>
         </details>
       {% endif %}
     </div>
+  </div>
   </div>
 </div>

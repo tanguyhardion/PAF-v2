@@ -1,42 +1,57 @@
 {% from "partials/score.html" import ring %}
 {% if items %}
-  <div class="space-y-2 animate-fade-in">
+  <div class="space-y-2.5 animate-fade-in">
     {% for item in items %}
-      <div class="p-4 rounded-xl card card-interactive cursor-pointer"
+      <div class="p-5 rounded-2xl card card-interactive cursor-pointer"
            hx-get="/items/{{ item.id }}"
            hx-target="#modal-container"
            hx-swap="innerHTML">
-        <div class="flex items-start gap-4">
+        <div class="flex items-start gap-5">
           <!-- Total score -->
           <div class="flex flex-col items-center gap-1 pt-0.5">
-            {{ ring(item.total_score, title='Tier ' ~ (item.tier_score|round|int) ~ ' · Relevance ' ~ (item.relevance_score|round|int)) }}
-            <span class="text-[10px] text-fg-4 font-mono tracking-tight whitespace-nowrap">
-              T{{ item.tier_score|round|int }}·R{{ item.relevance_score|round|int }}
-            </span>
+            {{ ring(item.total_score, title='Overall score out of 100: a weighted mix of AI relevance, your source tier and freshness. Click for the breakdown.') }}
+            <span class="text-[11px] text-fg-4">score</span>
           </div>
 
           <div class="flex-1 min-w-0">
             <!-- Source & date -->
-            <div class="flex items-center gap-2 mb-1 text-[11px]">
+            <div class="flex items-center gap-2 mb-1.5 text-xs">
               <span class="font-semibold text-brand-fg truncate">{{ item.source_name }}</span>
               <span class="text-fg-4">·</span>
               <span class="text-fg-4 font-mono whitespace-nowrap">{{ item.ingested_date }}</span>
             </div>
 
             <!-- Title -->
-            <h3 class="text-[15px] font-semibold text-fg leading-snug tracking-tight">
+            <h3 class="text-base font-semibold text-fg leading-snug tracking-[-0.015em]">
               {{ item.title }}
             </h3>
 
             <!-- Summary -->
-            <p class="mt-1 text-[13px] text-fg-3 line-clamp-2 leading-relaxed">
+            <p class="mt-1.5 text-sm text-fg-3 line-clamp-2 leading-relaxed">
               {{ item.summary }}
             </p>
 
             <!-- Classification -->
-            <div class="flex flex-wrap items-center gap-1.5 mt-2.5">
-              <span class="chip chip-brand">{{ item.theme }}</span>
-              <span class="chip">{{ item.industry }}</span>
+            <div class="flex flex-wrap items-center gap-x-4 gap-y-2 mt-3">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span class="chip chip-brand">{{ item.theme }}</span>
+                <span class="chip">{{ item.industry }}</span>
+              </div>
+              <!-- Score components, spelled out -->
+              <div class="flex items-center gap-3.5 text-xs text-fg-4 sm:ml-auto">
+                <span class="inline-flex items-center gap-1" title="AI relevance, judged by AI: how closely the article matches your interest profile (0–100)">
+                  <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>AI relevance
+                  <span class="font-mono font-medium text-fg-2">{{ item.relevance_score|round|int }}</span>
+                </span>
+                <span class="inline-flex items-center gap-1" title="Source tier, set by you: the value of the tier you assigned to this source in Settings (0–100)">
+                  <i data-lucide="user-round" class="w-3.5 h-3.5"></i>Source tier
+                  <span class="font-mono font-medium text-fg-2">{{ item.tier_score|round|int }}</span>
+                </span>
+                <span class="inline-flex items-center gap-1" title="Freshness, automatic: 100 when just published, falling to 0 after 48 hours">
+                  <i data-lucide="clock" class="w-3.5 h-3.5"></i>Freshness
+                  <span class="font-mono font-medium text-fg-2">{{ item.recency_score|round|int }}</span>
+                </span>
+              </div>
             </div>
           </div>
         </div>
@@ -44,11 +59,11 @@
     {% endfor %}
   </div>
 {% else %}
-  <div class="p-12 text-center rounded-xl card">
-    <div class="w-11 h-11 rounded-xl bg-ink/[0.04] grid place-items-center mx-auto mb-3 text-fg-4">
+  <div class="py-16 px-6 text-center rounded-3xl card">
+    <div class="w-12 h-12 rounded-2xl bg-ink/[0.05] grid place-items-center mx-auto mb-3 text-fg-4">
       <i data-lucide="search-x" class="w-5 h-5"></i>
     </div>
-    <p class="text-sm font-semibold text-fg-2">No items match your filters</p>
-    <p class="text-xs text-fg-4 mt-1 max-w-sm mx-auto">Try other keywords, a different theme or industry, or a lower minimum score.</p>
+    <p class="text-base font-semibold text-fg">No items match your filters</p>
+    <p class="text-sm text-fg-3 mt-1 max-w-sm mx-auto">Try other keywords, a different theme or industry, or a lower minimum score.</p>
   </div>
 {% endif %}

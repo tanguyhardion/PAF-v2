@@ -4,6 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>AI & Data Watch</title>
+  <link rel="icon" type="image/svg+xml" href='data:image/svg+xml,%3Csvg viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg"%3E %3Crect width="32" height="32" rx="9" fill="%2386BC25"/%3E %3Cpath d="M4.5 16.5C8 11 11.8 8.75 16 8.75S24 11 27.5 16.5C24 22 20.2 24.25 16 24.25S8 22 4.5 16.5Z" stroke="%230B0B0C" stroke-width="2.2" stroke-linejoin="round"/%3E %3Ccircle cx="16" cy="16.5" r="5.25" fill="%230B0B0C"/%3E %3Crect x="13.1" y="16.6" width="1.6" height="2.7" rx="0.6" fill="%2386BC25"/%3E %3Crect x="15.2" y="14.2" width="1.6" height="5.1" rx="0.6" fill="%2386BC25"/%3E %3Crect x="17.3" y="12.9" width="1.6" height="6.4" rx="0.6" fill="%2386BC25"/%3E %3Cpath d="M25.5 3.25C25.8 5.35 26.65 6.2 28.75 6.5C26.65 6.8 25.8 7.65 25.5 9.75C25.2 7.65 24.35 6.8 22.25 6.5C24.35 6.2 25.2 5.35 25.5 3.25Z" fill="%230B0B0C"/%3E %3C/svg%3E'>
   <!-- Theme bootstrap: explicit choice wins, otherwise follow the device preference (runs before paint to avoid a flash) -->
   <script>
     (function () {
@@ -13,10 +14,10 @@
       document.documentElement.classList.toggle('dark', dark);
     })();
   </script>
-  <!-- Fonts: Inter + JetBrains Mono -->
+  <!-- Fonts: Geist + Geist Mono -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
   <!-- Tailwind CSS & Typography Plugin -->
   <script src="https://cdn.tailwindcss.com?plugins=typography"></script>
   <!-- HTMX -->
@@ -30,8 +31,8 @@
       theme: {
         extend: {
           fontFamily: {
-            sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'Roboto', 'sans-serif'],
-            mono: ['"JetBrains Mono"', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'monospace'],
+            sans: ['Geist', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'Roboto', 'sans-serif'],
+            mono: ['"Geist Mono"', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'monospace'],
           },
           colors: {
             brand: {
@@ -54,35 +55,35 @@
     /* Theme tokens (RGB channels so Tailwind opacity modifiers work) */
     :root {
       color-scheme: light;
-      --canvas: 241 242 238;
+      --canvas: 243 243 244;
       --surface: 255 255 255;
-      --surface-hover: 250 251 247;
-      --elevated: 242 243 239;
-      --elevated-hover: 235 237 231;
-      --ink: 15 23 42;
-      --fg: 15 23 42;
-      --fg-2: 51 65 85;
-      --fg-3: 100 116 139;
-      --fg-4: 148 163 184;
+      --surface-hover: 250 250 250;
+      --elevated: 243 243 244;
+      --elevated-hover: 235 235 237;
+      --ink: 9 9 11;
+      --fg: 9 9 11;
+      --fg-2: 63 63 70;
+      --fg-3: 113 113 122;
+      --fg-4: 161 161 170;
       --brand-fg: 77 124 15;
-      --scroll-thumb: #d4d8d0;
-      --scroll-thumb-hover: #b8beb2;
+      --scroll-thumb: #d4d4d8;
+      --scroll-thumb-hover: #a1a1aa;
     }
     :root.dark {
       color-scheme: dark;
-      --canvas: 11 13 17;
-      --surface: 19 22 29;
-      --surface-hover: 24 28 37;
-      --elevated: 27 31 40;
-      --elevated-hover: 33 38 49;
+      --canvas: 9 9 11;
+      --surface: 22 22 25;
+      --surface-hover: 27 27 31;
+      --elevated: 32 32 36;
+      --elevated-hover: 40 40 45;
       --ink: 255 255 255;
-      --fg: 241 245 249;
-      --fg-2: 203 213 225;
-      --fg-3: 148 163 184;
-      --fg-4: 100 116 139;
+      --fg: 250 250 250;
+      --fg-2: 212 212 216;
+      --fg-3: 161 161 170;
+      --fg-4: 113 113 122;
       --brand-fg: 134 188 37;
-      --scroll-thumb: #1e242f;
-      --scroll-thumb-hover: #2e3646;
+      --scroll-thumb: #27272a;
+      --scroll-thumb-hover: #3f3f46;
     }
 
     /* Status colors need more contrast on light backgrounds */
@@ -120,10 +121,13 @@
     }
 
     body {
-      font-feature-settings: "cv11", "ss01";
       background-color: rgb(var(--canvas));
       transition: background-color 0.2s ease, color 0.2s ease;
     }
+    /* Lock page scroll while a modal is open; the reserved gutter prevents a layout shift */
+    html { scrollbar-gutter: stable; }
+    html:has(#modal-container > *) { overflow: hidden; }
+
     ::selection {
       background: rgba(134, 188, 37, 0.3);
     }
@@ -169,10 +173,10 @@
     .score-ring .track { stroke: rgb(var(--ink) / 0.08); }
     .score-ring .value { stroke: rgb(var(--score-ring)); stroke-linecap: round; }
     .score-ring span {
-      font-family: 'JetBrains Mono', monospace;
-      font-weight: 700;
+      font-family: 'Geist Mono', monospace;
+      font-weight: 600;
       font-size: 0.8125rem;
-      letter-spacing: -0.02em;
+      letter-spacing: -0.03em;
       color: rgb(var(--score-fg));
     }
     .score-ring-lg span { font-size: 1.125rem; }
@@ -193,9 +197,9 @@
       display: inline-flex;
       align-items: center;
       gap: 0.3rem;
-      padding: 0.125rem 0.5rem;
+      padding: 0.1875rem 0.625rem;
       border-radius: 9999px;
-      font-size: 0.6875rem;
+      font-size: 0.75rem;
       font-weight: 500;
       color: rgb(var(--fg-2));
       background-color: rgb(var(--ink) / 0.05);
@@ -209,19 +213,19 @@
     /* Segmented control (tabs) */
     .segmented {
       display: inline-flex;
-      padding: 0.1875rem;
+      padding: 0.25rem;
       gap: 0.125rem;
-      border-radius: 0.625rem;
+      border-radius: 9999px;
       background-color: rgb(var(--ink) / 0.05);
     }
     .segmented button {
       display: inline-flex;
       align-items: center;
       gap: 0.4rem;
-      padding: 0.375rem 0.75rem;
-      border-radius: 0.5rem;
-      font-size: 0.75rem;
-      font-weight: 600;
+      padding: 0.4375rem 1rem;
+      border-radius: 9999px;
+      font-size: 0.8125rem;
+      font-weight: 500;
       color: rgb(var(--fg-3));
       transition: color 0.15s ease, background-color 0.15s ease;
     }
@@ -229,43 +233,70 @@
     .segmented button[aria-selected="true"] {
       color: rgb(var(--fg));
       background-color: rgb(var(--surface));
+      box-shadow: 0 1px 2px rgb(0 0 0 / 0.06);
     }
     .segmented button[aria-selected="true"] svg { color: rgb(var(--brand-fg)); }
 
-    .digest-prose h1 {
-      font-size: 1.375rem;
-      font-weight: 700;
+    /* Form fields: filled, borderless, soft lime halo on focus */
+    .field {
+      width: 100%;
+      background-color: rgb(var(--elevated));
       color: rgb(var(--fg));
-      margin-bottom: 0.25rem;
-      letter-spacing: -0.02em;
+      border: 1px solid transparent;
+      border-radius: 0.75rem;
+      padding: 0.5rem 0.875rem;
+      font-size: 0.8125rem;
+      transition: background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+    .field::placeholder { color: rgb(var(--fg-4)); }
+    .field:hover { background-color: rgb(var(--elevated-hover)); }
+    .field:focus {
+      outline: none;
+      background-color: rgb(var(--surface));
+      border-color: rgba(134, 188, 37, 0.7);
+      box-shadow: 0 0 0 4px rgba(134, 188, 37, 0.15);
+    }
+    textarea.field { line-height: 1.6; }
+    .field-sm { padding: 0.375rem 0.75rem; border-radius: 0.625rem; }
+
+    .digest-prose h1 {
+      font-size: 1.875rem;
+      font-weight: 600;
+      color: rgb(var(--fg));
+      margin-bottom: 0.375rem;
+      letter-spacing: -0.035em;
+      line-height: 1.15;
     }
     .digest-prose p:has(+ hr),
     .digest-prose > p:first-of-type {
       color: rgb(var(--fg-3));
-      font-size: 0.8125rem;
-      margin-bottom: 0.75rem;
+      font-size: 0.875rem;
+      margin-bottom: 1rem;
     }
     .digest-prose hr {
       border: 0;
-      border-top: 1px solid rgb(var(--ink) / 0.08);
-      margin: 1rem 0 1.25rem 0;
+      border-top: 1px solid rgb(var(--ink) / 0.07);
+      margin: 1.5rem 0 1.75rem 0;
     }
     .digest-prose h2 {
+      display: inline-flex;
       font-size: 0.75rem;
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0.08em;
+      font-weight: 600;
       color: rgb(var(--brand-fg));
-      margin-top: 1.75rem;
-      margin-bottom: 0.5rem;
+      background-color: rgba(134, 188, 37, 0.14);
+      padding: 0.25rem 0.75rem;
+      border-radius: 9999px;
+      margin-top: 2.25rem;
+      margin-bottom: 0.25rem;
     }
     .digest-prose h3 {
-      font-size: 0.9375rem;
+      font-size: 1.0625rem;
       font-weight: 600;
       color: rgb(var(--fg));
       margin-top: 1.25rem;
       margin-bottom: 0.25rem;
       line-height: 1.4;
+      letter-spacing: -0.015em;
     }
     .digest-prose h3 a {
       color: rgb(var(--fg));
@@ -275,12 +306,12 @@
     .digest-prose h3 a:hover {
       color: rgb(var(--brand-fg));
       text-decoration: underline;
-      text-underline-offset: 3px;
+      text-underline-offset: 4px;
     }
     .digest-prose p {
-      font-size: 0.8125rem;
+      font-size: 0.9375rem;
       color: rgb(var(--fg-3));
-      line-height: 1.65;
+      line-height: 1.7;
       margin-top: 0.25rem;
       margin-bottom: 0.5rem;
     }
@@ -291,19 +322,18 @@
     .digest-prose code {
       background-color: rgb(var(--ink) / 0.05);
       color: rgb(var(--brand-fg));
-      padding: 0.125rem 0.375rem;
-      border-radius: 0.375rem;
-      font-size: 0.75rem;
-      font-family: 'JetBrains Mono', monospace;
+      padding: 0.125rem 0.4rem;
+      border-radius: 0.5rem;
+      font-size: 0.8125rem;
+      font-family: 'Geist Mono', monospace;
     }
     .digest-prose blockquote {
-      border-left: 2px solid #86BC25;
-      background-color: rgba(134, 188, 37, 0.05);
-      padding: 0.75rem 1rem;
-      margin: 0.75rem 0 1rem 0;
-      border-radius: 0 0.5rem 0.5rem 0;
+      background-color: rgba(134, 188, 37, 0.08);
+      padding: 1rem 1.25rem;
+      margin: 1rem 0 1.25rem 0;
+      border-radius: 1rem;
       color: rgb(var(--fg-2));
-      font-size: 0.8125rem;
+      font-size: 0.9375rem;
       font-style: normal;
     }
     .digest-prose blockquote p {
@@ -336,56 +366,48 @@
   </style>
 </head>
 <body class="h-full flex flex-col font-sans antialiased bg-canvas text-fg-2">
-  <!-- Header / Navigation -->
-  <header class="bg-canvas/85 backdrop-blur-md sticky top-0 z-30">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-14 flex items-center justify-between">
-      <div class="flex items-center space-x-6">
+  <!-- Header / Navigation: floating bar -->
+  <header class="sticky top-0 z-30 px-3 sm:px-4 pt-3">
+    <div class="max-w-6xl mx-auto h-14 pl-3 pr-2 flex items-center justify-between rounded-2xl bg-surface/75 backdrop-blur-xl shadow-[0_1px_2px_rgb(0_0_0/0.04),0_8px_24px_-12px_rgb(0_0_0/0.12)] dark:shadow-[0_8px_24px_-12px_rgb(0_0_0/0.8)]">
+      <div class="flex items-center gap-6">
         <a href="/" class="flex items-center gap-2.5 text-fg" aria-label="AI & Data Watch home">
-          <span class="grid place-items-center w-7 h-7 rounded-lg bg-brand text-black">
-            <i data-lucide="radar" class="w-4 h-4" stroke-width="2.25"></i>
-          </span>
-          <span class="flex flex-col leading-none">
-            <span class="text-sm font-bold tracking-tight text-fg">
-              <span class="sm:hidden">AI&amp;D <span class="text-brand-fg">Watch</span></span>
-              <span class="hidden sm:inline">AI &amp; Data <span class="text-brand-fg">Watch</span></span>
-            </span>
-            <span class="hidden sm:block text-[10px] uppercase tracking-[0.12em] text-fg-3 font-medium mt-1">
-              Market &amp; Tech Intel
-            </span>
+          {% with logo_class='w-8 h-8 shrink-0' %}{% include "partials/logo.svg" %}{% endwith %}
+          <span class="text-[15px] font-semibold tracking-tight text-fg">
+            <span class="sm:hidden">AI&amp;D Watch</span>
+            <span class="hidden sm:inline">AI &amp; Data Watch</span>
           </span>
         </a>
 
-        <nav class="hidden md:flex items-center space-x-1 pl-2">
-          <a href="/" class="px-3 py-1.5 rounded-md text-xs font-medium transition-colors {% if active_page == 'feed' or not active_page %}bg-ink/10 text-fg font-semibold{% else %}text-fg-3 hover:text-fg-2 hover:bg-ink/5{% endif %}">
-            <i data-lucide="layout-grid" class="w-3.5 h-3.5 inline mr-1.5 -mt-0.5"></i>Feed & Digest
+        <nav class="hidden md:flex items-center gap-1">
+          <a href="/" class="px-3.5 py-1.5 rounded-full text-[13px] font-medium transition-colors {% if active_page == 'feed' or not active_page %}bg-fg text-canvas{% else %}text-fg-3 hover:text-fg hover:bg-ink/5{% endif %}">
+            Feed &amp; Digest
           </a>
-          <a href="/settings" class="px-3 py-1.5 rounded-md text-xs font-medium transition-colors {% if active_page == 'settings' %}bg-ink/10 text-fg font-semibold{% else %}text-fg-3 hover:text-fg-2 hover:bg-ink/5{% endif %}">
-            <i data-lucide="settings" class="w-3.5 h-3.5 inline mr-1.5 -mt-0.5"></i>Settings
+          <a href="/settings" class="px-3.5 py-1.5 rounded-full text-[13px] font-medium transition-colors {% if active_page == 'settings' %}bg-fg text-canvas{% else %}text-fg-3 hover:text-fg hover:bg-ink/5{% endif %}">
+            Settings
           </a>
         </nav>
       </div>
 
       <!-- Actions & Trigger -->
-      <div class="flex items-center space-x-2">
+      <div class="flex items-center gap-1.5">
         <button type="button" onclick="toggleTheme()" id="theme-toggle"
-                class="p-2 text-fg-3 hover:text-fg rounded-lg hover:bg-ink/5 transition-colors"
+                class="grid place-items-center w-9 h-9 text-fg-3 hover:text-fg rounded-full hover:bg-ink/5 transition-colors"
                 title="Toggle light/dark theme" aria-label="Toggle light/dark theme">
           <i data-lucide="sun" class="w-4 h-4 hidden dark:block"></i>
           <i data-lucide="moon" class="w-4 h-4 block dark:hidden"></i>
         </button>
-        <a href="/settings" class="md:hidden p-2 text-fg-3 hover:text-fg rounded-lg hover:bg-ink/5 transition-colors" title="Settings">
+        <a href="/settings" class="md:hidden grid place-items-center w-9 h-9 text-fg-3 hover:text-fg rounded-full hover:bg-ink/5 transition-colors" title="Settings">
           <i data-lucide="settings" class="w-4 h-4"></i>
         </a>
         <div id="run-button-container" hx-get="/run/status" hx-trigger="every 5s">
           {% include "partials/run_button.html" %}
         </div>
       </div>
-
     </div>
   </header>
 
   <!-- Main Container -->
-  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+  <main class="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 pt-10 pb-16">
     {% block content %}{% endblock %}
   </main>
 

@@ -1,13 +1,22 @@
 <!DOCTYPE html>
-<html lang="en" class="h-full bg-[#0c0e12] text-neutral-100">
+<html lang="en" class="h-full">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>D.GET — Market & Tech Intelligence</title>
-  <!-- Fonts: Inter -->
+  <!-- Theme bootstrap: explicit choice wins, otherwise follow the device preference (runs before paint to avoid a flash) -->
+  <script>
+    (function () {
+      var stored = null;
+      try { stored = localStorage.getItem('theme'); } catch (e) {}
+      var dark = stored ? stored === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches;
+      document.documentElement.classList.toggle('dark', dark);
+    })();
+  </script>
+  <!-- Fonts: Inter + JetBrains Mono -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
   <!-- Tailwind CSS & Typography Plugin -->
   <script src="https://cdn.tailwindcss.com?plugins=typography"></script>
   <!-- HTMX -->
@@ -15,28 +24,81 @@
   <!-- Lucide Icons -->
   <script src="https://unpkg.com/lucide@latest"></script>
   <script>
+    const token = (name) => `rgb(var(--${name}) / <alpha-value>)`;
     tailwind.config = {
       darkMode: 'class',
       theme: {
         extend: {
           fontFamily: {
             sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'Roboto', 'sans-serif'],
+            mono: ['"JetBrains Mono"', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'monospace'],
           },
           colors: {
             brand: {
               DEFAULT: '#86BC25',
               hover: '#76a81e',
-            }
-          }
+              fg: token('brand-fg'),
+            },
+            canvas: token('canvas'),
+            surface: { DEFAULT: token('surface'), hover: token('surface-hover') },
+            elevated: { DEFAULT: token('elevated'), hover: token('elevated-hover') },
+            ink: token('ink'),
+            fg: { DEFAULT: token('fg'), 2: token('fg-2'), 3: token('fg-3'), 4: token('fg-4') },
+          },
+          fontFeatureSettings: { tnum: '"tnum"' },
         }
       }
     }
   </script>
   <style>
+    /* Theme tokens (RGB channels so Tailwind opacity modifiers work) */
+    :root {
+      color-scheme: light;
+      --canvas: 246 247 244;
+      --surface: 255 255 255;
+      --surface-hover: 250 251 248;
+      --elevated: 248 249 246;
+      --elevated-hover: 241 243 238;
+      --ink: 15 23 42;
+      --fg: 15 23 42;
+      --fg-2: 51 65 85;
+      --fg-3: 100 116 139;
+      --fg-4: 148 163 184;
+      --brand-fg: 77 124 15;
+      --glow: rgba(134, 188, 37, 0.10);
+      --scroll-thumb: #d4d8d0;
+      --scroll-thumb-hover: #b8beb2;
+    }
+    :root.dark {
+      color-scheme: dark;
+      --canvas: 11 13 17;
+      --surface: 17 20 27;
+      --surface-hover: 21 25 34;
+      --elevated: 22 26 34;
+      --elevated-hover: 27 32 42;
+      --ink: 255 255 255;
+      --fg: 241 245 249;
+      --fg-2: 203 213 225;
+      --fg-3: 148 163 184;
+      --fg-4: 100 116 139;
+      --brand-fg: 134 188 37;
+      --glow: rgba(134, 188, 37, 0.06);
+      --scroll-thumb: #1e242f;
+      --scroll-thumb-hover: #2e3646;
+    }
+
+    /* Status colors need more contrast on light backgrounds */
+    :root:not(.dark) .text-emerald-400 { color: #047857; }
+    :root:not(.dark) .text-emerald-300 { color: #065f46; }
+    :root:not(.dark) .text-amber-400 { color: #b45309; }
+    :root:not(.dark) .text-rose-400 { color: #be123c; }
+    :root:not(.dark) .text-rose-300 { color: #9f1239; }
+    :root:not(.dark) .hover\:text-rose-400:hover { color: #be123c; }
+
     /* Global Scrollbar Styles */
     * {
       scrollbar-width: thin;
-      scrollbar-color: #272d38 transparent;
+      scrollbar-color: var(--scroll-thumb) transparent;
     }
     *::-webkit-scrollbar {
       width: 8px;
@@ -46,102 +108,137 @@
       background: transparent;
     }
     *::-webkit-scrollbar-thumb {
-      background-color: #1e242f;
+      background-color: var(--scroll-thumb);
       border-radius: 9999px;
       border: 2px solid transparent;
       background-clip: content-box;
       transition: background-color 0.2s ease;
     }
     *::-webkit-scrollbar-thumb:hover {
-      background-color: #2e3646;
+      background-color: var(--scroll-thumb-hover);
     }
     *::-webkit-scrollbar-corner {
       background: transparent;
     }
 
     body {
-      background-color: #0b0d11;
-      background-image: radial-gradient(circle at 50% 0%, rgba(134, 188, 37, 0.05) 0%, transparent 45%);
+      background-color: rgb(var(--canvas));
+      background-image: radial-gradient(ellipse 80% 50% at 50% -10%, var(--glow) 0%, transparent 70%);
       background-repeat: no-repeat;
+      background-attachment: fixed;
+      transition: background-color 0.2s ease, color 0.2s ease;
     }
+    ::selection {
+      background: rgba(134, 188, 37, 0.3);
+    }
+    .font-mono, code {
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Card surface: subtle top highlight + depth */
+    .card {
+      background-color: rgb(var(--surface));
+      border: 1px solid rgb(var(--ink) / 0.08);
+      box-shadow: 0 1px 2px rgb(0 0 0 / 0.04), 0 1px 0 rgb(var(--ink) / 0.03) inset;
+    }
+    :root.dark .card {
+      box-shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 1px 0 rgb(255 255 255 / 0.03) inset;
+    }
+    .card-interactive {
+      transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
+    }
+    .card-interactive:hover {
+      background-color: rgb(var(--surface-hover));
+      border-color: rgba(134, 188, 37, 0.35);
+      box-shadow: 0 4px 16px -4px rgb(0 0 0 / 0.12);
+      transform: translateY(-1px);
+    }
+    :root.dark .card-interactive:hover {
+      box-shadow: 0 6px 20px -6px rgb(0 0 0 / 0.6);
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .card-interactive:hover { transform: none; }
+    }
+
     .digest-prose h1 {
-      font-size: 1.25rem;
+      font-size: 1.375rem;
       font-weight: 700;
-      color: #ffffff;
+      color: rgb(var(--fg));
       margin-bottom: 0.25rem;
-      letter-spacing: -0.01em;
+      letter-spacing: -0.02em;
     }
-    .digest-prose p:has(+ hr), 
+    .digest-prose p:has(+ hr),
     .digest-prose > p:first-of-type {
-      color: #94a3b8;
+      color: rgb(var(--fg-3));
       font-size: 0.8125rem;
       margin-bottom: 0.75rem;
     }
     .digest-prose hr {
       border: 0;
-      border-top: 1px solid rgba(255, 255, 255, 0.08);
+      border-top: 1px solid rgb(var(--ink) / 0.08);
       margin: 1rem 0 1.25rem 0;
     }
     .digest-prose h2 {
-      font-size: 0.8125rem;
+      font-size: 0.75rem;
       font-weight: 700;
       text-transform: uppercase;
-      letter-spacing: 0.06em;
-      color: #86BC25;
-      margin-top: 1.5rem;
+      letter-spacing: 0.08em;
+      color: rgb(var(--brand-fg));
+      margin-top: 1.75rem;
       margin-bottom: 0.75rem;
-      padding-bottom: 0.35rem;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      padding-bottom: 0.4rem;
+      border-bottom: 1px solid rgb(var(--ink) / 0.08);
     }
     .digest-prose h3 {
       font-size: 0.9375rem;
       font-weight: 600;
-      color: #f1f5f9;
+      color: rgb(var(--fg));
       margin-top: 1.25rem;
       margin-bottom: 0.25rem;
       line-height: 1.4;
     }
     .digest-prose h3 a {
-      color: #f1f5f9;
+      color: rgb(var(--fg));
       text-decoration: none;
       transition: color 0.15s ease;
     }
     .digest-prose h3 a:hover {
-      color: #86BC25;
+      color: rgb(var(--brand-fg));
       text-decoration: underline;
+      text-underline-offset: 3px;
     }
     .digest-prose p {
       font-size: 0.8125rem;
-      color: #94a3b8;
-      line-height: 1.6;
+      color: rgb(var(--fg-3));
+      line-height: 1.65;
       margin-top: 0.25rem;
       margin-bottom: 0.5rem;
     }
     .digest-prose strong {
-      color: #e2e8f0;
+      color: rgb(var(--fg-2));
       font-weight: 600;
     }
     .digest-prose code {
-      background-color: rgba(255, 255, 255, 0.05);
-      color: #a3e635;
+      background-color: rgb(var(--ink) / 0.05);
+      color: rgb(var(--brand-fg));
       padding: 0.125rem 0.375rem;
       border-radius: 0.375rem;
       font-size: 0.75rem;
-      font-family: monospace;
-      border: 1px solid rgba(255, 255, 255, 0.08);
+      font-family: 'JetBrains Mono', monospace;
+      border: 1px solid rgb(var(--ink) / 0.08);
     }
     .digest-prose blockquote {
       border-left: 2px solid #86BC25;
-      background-color: rgba(255, 255, 255, 0.02);
+      background-color: rgba(134, 188, 37, 0.05);
       padding: 0.75rem 1rem;
       margin: 0.75rem 0 1rem 0;
       border-radius: 0 0.5rem 0.5rem 0;
-      color: #cbd5e1;
+      color: rgb(var(--fg-2));
       font-size: 0.8125rem;
       font-style: normal;
     }
     .digest-prose blockquote p {
-      color: #cbd5e1;
+      color: rgb(var(--fg-2));
       margin: 0;
     }
 
@@ -169,37 +266,43 @@
     }
   </style>
 </head>
-<body class="h-full flex flex-col font-sans antialiased bg-[#0b0d11] text-slate-200">
+<body class="h-full flex flex-col font-sans antialiased bg-canvas text-fg-2">
   <!-- Header / Navigation -->
-  <header class="border-b border-white/[0.08] bg-[#0f1217]/80 backdrop-blur-md sticky top-0 z-30 shadow-sm shadow-black/20">
+  <header class="border-b border-ink/[0.08] bg-surface/80 backdrop-blur-md sticky top-0 z-30 shadow-sm shadow-black/[0.03] dark:shadow-black/20">
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-14 flex items-center justify-between">
       <div class="flex items-center space-x-6">
-        <a href="/" class="flex items-center space-x-3 text-slate-100 hover:text-white transition-colors group">
-          <span class="text-base font-bold tracking-tight text-white flex items-center gap-2.5">
+        <a href="/" class="flex items-center space-x-3 text-fg hover:text-fg transition-colors group">
+          <span class="text-base font-bold tracking-tight text-fg flex items-center gap-2.5">
             <span class="relative flex h-2 w-2">
-              <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#86BC25] opacity-40"></span>
-              <span class="relative inline-flex rounded-full h-2 w-2 bg-[#86BC25]"></span>
+              <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-brand opacity-40"></span>
+              <span class="relative inline-flex rounded-full h-2 w-2 bg-brand"></span>
             </span>
             D.GET
           </span>
-          <span class="text-xs uppercase tracking-wider text-slate-400 font-medium border-l border-white/10 pl-3">
+          <span class="text-xs uppercase tracking-wider text-fg-3 font-medium border-l border-ink/10 pl-3">
             Market & Tech Intel
           </span>
         </a>
 
-        <nav class="hidden md:flex items-center space-x-1 pl-4 border-l border-white/10">
-          <a href="/" class="px-3 py-1.5 rounded-md text-xs font-medium transition-colors {% if active_page == 'feed' or not active_page %}bg-white/10 text-white font-semibold{% else %}text-slate-400 hover:text-slate-200 hover:bg-white/5{% endif %}">
+        <nav class="hidden md:flex items-center space-x-1 pl-4 border-l border-ink/10">
+          <a href="/" class="px-3 py-1.5 rounded-md text-xs font-medium transition-colors {% if active_page == 'feed' or not active_page %}bg-ink/10 text-fg font-semibold{% else %}text-fg-3 hover:text-fg-2 hover:bg-ink/5{% endif %}">
             <i data-lucide="layout-grid" class="w-3.5 h-3.5 inline mr-1.5 -mt-0.5"></i>Feed & Digest
           </a>
-          <a href="/settings" class="px-3 py-1.5 rounded-md text-xs font-medium transition-colors {% if active_page == 'settings' %}bg-white/10 text-white font-semibold{% else %}text-slate-400 hover:text-slate-200 hover:bg-white/5{% endif %}">
+          <a href="/settings" class="px-3 py-1.5 rounded-md text-xs font-medium transition-colors {% if active_page == 'settings' %}bg-ink/10 text-fg font-semibold{% else %}text-fg-3 hover:text-fg-2 hover:bg-ink/5{% endif %}">
             <i data-lucide="settings" class="w-3.5 h-3.5 inline mr-1.5 -mt-0.5"></i>Settings
           </a>
         </nav>
       </div>
 
       <!-- Actions & Trigger -->
-      <div class="flex items-center space-x-3">
-        <a href="/settings" class="md:hidden p-2 text-slate-400 hover:text-white rounded-lg hover:bg-white/5 transition-colors" title="Settings">
+      <div class="flex items-center space-x-2">
+        <button type="button" onclick="toggleTheme()" id="theme-toggle"
+                class="p-2 text-fg-3 hover:text-fg rounded-lg hover:bg-ink/5 border border-transparent hover:border-ink/[0.08] transition-colors"
+                title="Toggle light/dark theme" aria-label="Toggle light/dark theme">
+          <i data-lucide="sun" class="w-4 h-4 hidden dark:block"></i>
+          <i data-lucide="moon" class="w-4 h-4 block dark:hidden"></i>
+        </button>
+        <a href="/settings" class="md:hidden p-2 text-fg-3 hover:text-fg rounded-lg hover:bg-ink/5 transition-colors" title="Settings">
           <i data-lucide="settings" class="w-4 h-4"></i>
         </a>
         <div id="run-button-container" hx-get="/run/status" hx-trigger="every 5s">
@@ -219,6 +322,18 @@
   <div id="modal-container"></div>
 
   <script>
+    function toggleTheme() {
+      const dark = !document.documentElement.classList.contains('dark');
+      document.documentElement.classList.toggle('dark', dark);
+      try { localStorage.setItem('theme', dark ? 'dark' : 'light'); } catch (e) {}
+    }
+    // Follow device changes live unless the user picked a theme explicitly
+    window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', (e) => {
+      let stored = null;
+      try { stored = localStorage.getItem('theme'); } catch (err) {}
+      if (!stored) document.documentElement.classList.toggle('dark', e.matches);
+    });
+
     document.addEventListener('DOMContentLoaded', () => {
       lucide.createIcons();
     });

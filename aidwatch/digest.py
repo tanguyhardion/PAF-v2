@@ -3,9 +3,9 @@ from datetime import datetime
 from typing import List, Dict, Any, Optional
 from collections import defaultdict
 
-from dget.db import get_top_items_by_date, save_digest
+from aidwatch.db import get_top_items_by_date, save_digest
 
-logger = logging.getLogger("dget.digest")
+logger = logging.getLogger("aidwatch.digest")
 
 def generate_daily_digest(target_date: Optional[str] = None, db_path: Optional[str] = None) -> Optional[str]:
     """

@@ -1,141 +1,670 @@
-import sqlite3
+"""
+Database abstraction layer for AI & Data Watch.
+
+Backend selection (resolved once at init_db()):
+  - DATABASE_URL env var is set  ->  PostgreSQL (e.g. Supabase)
+  - Otherwise                    ->  SQLite (local file, default)
+  - If PostgreSQL is unreachable ->  falls back to SQLite with a warning
+
+All public functions keep their original signatures. The optional `db_path`
+parameter is honoured by the SQLite backend and ignored by Postgres.
+"""
+
 import os
-from pathlib import Path
-from typing import List, Dict, Any, Optional
+import logging
+import sqlite3
+from abc import ABC, abstractmethod
 from datetime import datetime
+from typing import Any, Dict, List, Optional
 
-DEFAULT_DB_PATH = os.getenv("DATABASE_PATH", "dget.db")
+logger = logging.getLogger("aidwatch.db")
 
-def get_db_connection(db_path: Optional[str] = None) -> sqlite3.Connection:
-    path = db_path or DEFAULT_DB_PATH
-    conn = sqlite3.connect(path)
-    conn.row_factory = sqlite3.Row
-    # Enable foreign keys and journal mode WAL for concurrency
-    conn.execute("PRAGMA foreign_keys = ON;")
-    conn.execute("PRAGMA journal_mode = WAL;")
-    return conn
 
-def init_db(db_path: Optional[str] = None):
-    conn = get_db_connection(db_path)
-    cursor = conn.cursor()
+# ─────────────────────────────────────────────────────────────────────────────
+# Abstract backend interface
+# ─────────────────────────────────────────────────────────────────────────────
 
-    # Core items table
-    cursor.execute("""
-    CREATE TABLE IF NOT EXISTS items (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        canonical_url TEXT UNIQUE NOT NULL,
-        title TEXT NOT NULL,
-        source_name TEXT NOT NULL,
-        published_at TEXT NOT NULL,
-        ingested_date TEXT NOT NULL,
-        summary TEXT NOT NULL,
-        theme TEXT NOT NULL,
-        industry TEXT NOT NULL,
-        tier_score REAL NOT NULL,
-        relevance_score REAL NOT NULL,
-        recency_score REAL NOT NULL,
-        total_score REAL NOT NULL,
-        score_breakdown_json TEXT NOT NULL,
-        raw_text TEXT,
-        created_at TEXT NOT NULL
-    );
-    """)
+class _Backend(ABC):
+    @abstractmethod
+    def init_db(self) -> None: ...
 
-    # FTS5 virtual table for full-text search over title, summary, source_name, theme, industry
-    cursor.execute("""
-    CREATE VIRTUAL TABLE IF NOT EXISTS items_fts USING fts5(
-        title,
-        summary,
-        source_name,
-        theme,
-        industry,
-        content='items',
-        content_rowid='id'
-    );
-    """)
+    @abstractmethod
+    def is_url_ingested(self, canonical_url: str) -> bool: ...
 
-    # Triggers to keep FTS index synced with items table
-    cursor.execute("""
-    CREATE TRIGGER IF NOT EXISTS items_ai AFTER INSERT ON items BEGIN
-        INSERT INTO items_fts(rowid, title, summary, source_name, theme, industry)
-        VALUES (new.id, new.title, new.summary, new.source_name, new.theme, new.industry);
-    END;
-    """)
+    @abstractmethod
+    def insert_item(self, item_data: Dict[str, Any]) -> Optional[int]: ...
 
-    cursor.execute("""
-    CREATE TRIGGER IF NOT EXISTS items_ad AFTER DELETE ON items BEGIN
-        INSERT INTO items_fts(items_fts, rowid, title, summary, source_name, theme, industry)
-        VALUES ('delete', old.id, old.title, old.summary, old.source_name, old.theme, old.industry);
-    END;
-    """)
+    @abstractmethod
+    def get_items(
+        self,
+        query: Optional[str],
+        theme: Optional[str],
+        industry: Optional[str],
+        date: Optional[str],
+        min_score: Optional[float],
+        limit: int,
+        offset: int,
+    ) -> List[Dict[str, Any]]: ...
 
-    cursor.execute("""
-    CREATE TRIGGER IF NOT EXISTS items_au AFTER UPDATE ON items BEGIN
-        INSERT INTO items_fts(items_fts, rowid, title, summary, source_name, theme, industry)
-        VALUES ('delete', old.id, old.title, old.summary, old.source_name, old.theme, old.industry);
-        INSERT INTO items_fts(rowid, title, summary, source_name, theme, industry)
-        VALUES (new.id, new.title, new.summary, new.source_name, new.theme, new.industry);
-    END;
-    """)
+    @abstractmethod
+    def get_item_by_id(self, item_id: int) -> Optional[Dict[str, Any]]: ...
 
-    # Digests table
-    cursor.execute("""
-    CREATE TABLE IF NOT EXISTS digests (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        date TEXT UNIQUE NOT NULL,
-        markdown_content TEXT NOT NULL,
-        item_count INTEGER NOT NULL,
-        created_at TEXT NOT NULL
-    );
-    """)
+    @abstractmethod
+    def get_top_items_by_date(self, target_date: str, limit: int) -> List[Dict[str, Any]]: ...
 
-    # Ingestion run history table
-    cursor.execute("""
-    CREATE TABLE IF NOT EXISTS ingestion_runs (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        started_at TEXT NOT NULL,
-        finished_at TEXT,
-        status TEXT NOT NULL,
-        items_ingested INTEGER DEFAULT 0,
-        errors_logged TEXT
-    );
-    """)
+    @abstractmethod
+    def save_digest(self, date: str, markdown_content: str, item_count: int) -> None: ...
 
-    conn.commit()
-    conn.close()
+    @abstractmethod
+    def get_digest(self, date: str) -> Optional[Dict[str, Any]]: ...
+
+    @abstractmethod
+    def get_all_digests(self, limit: int) -> List[Dict[str, Any]]: ...
+
+    @abstractmethod
+    def start_ingestion_run(self, started_at: str) -> int: ...
+
+    @abstractmethod
+    def finish_ingestion_run(
+        self,
+        run_id: int,
+        finished_at: str,
+        status: str,
+        items_ingested: int,
+        errors_logged: str,
+    ) -> None: ...
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# SQLite backend
+# ─────────────────────────────────────────────────────────────────────────────
+
+class SQLiteBackend(_Backend):
+    def __init__(self, db_path: str) -> None:
+        self.db_path = db_path
+
+    def _connect(self) -> sqlite3.Connection:
+        conn = sqlite3.connect(self.db_path)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA foreign_keys = ON;")
+        conn.execute("PRAGMA journal_mode = WAL;")
+        return conn
+
+    def init_db(self) -> None:
+        conn = self._connect()
+        c = conn.cursor()
+
+        c.execute("""
+            CREATE TABLE IF NOT EXISTS items (
+                id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+                canonical_url       TEXT UNIQUE NOT NULL,
+                title               TEXT NOT NULL,
+                source_name         TEXT NOT NULL,
+                published_at        TEXT NOT NULL,
+                ingested_date       TEXT NOT NULL,
+                summary             TEXT NOT NULL,
+                theme               TEXT NOT NULL,
+                industry            TEXT NOT NULL,
+                tier_score          REAL NOT NULL,
+                relevance_score     REAL NOT NULL,
+                recency_score       REAL NOT NULL,
+                total_score         REAL NOT NULL,
+                score_breakdown_json TEXT NOT NULL,
+                raw_text            TEXT,
+                created_at          TEXT NOT NULL
+            );
+        """)
+
+        c.execute("""
+            CREATE VIRTUAL TABLE IF NOT EXISTS items_fts USING fts5(
+                title, summary, source_name, theme, industry,
+                content='items', content_rowid='id'
+            );
+        """)
+
+        c.execute("""
+            CREATE TRIGGER IF NOT EXISTS items_ai AFTER INSERT ON items BEGIN
+                INSERT INTO items_fts(rowid, title, summary, source_name, theme, industry)
+                VALUES (new.id, new.title, new.summary, new.source_name, new.theme, new.industry);
+            END;
+        """)
+
+        c.execute("""
+            CREATE TRIGGER IF NOT EXISTS items_ad AFTER DELETE ON items BEGIN
+                INSERT INTO items_fts(items_fts, rowid, title, summary, source_name, theme, industry)
+                VALUES ('delete', old.id, old.title, old.summary, old.source_name, old.theme, old.industry);
+            END;
+        """)
+
+        c.execute("""
+            CREATE TRIGGER IF NOT EXISTS items_au AFTER UPDATE ON items BEGIN
+                INSERT INTO items_fts(items_fts, rowid, title, summary, source_name, theme, industry)
+                VALUES ('delete', old.id, old.title, old.summary, old.source_name, old.theme, old.industry);
+                INSERT INTO items_fts(rowid, title, summary, source_name, theme, industry)
+                VALUES (new.id, new.title, new.summary, new.source_name, new.theme, new.industry);
+            END;
+        """)
+
+        c.execute("""
+            CREATE TABLE IF NOT EXISTS digests (
+                id               INTEGER PRIMARY KEY AUTOINCREMENT,
+                date             TEXT UNIQUE NOT NULL,
+                markdown_content TEXT NOT NULL,
+                item_count       INTEGER NOT NULL,
+                created_at       TEXT NOT NULL
+            );
+        """)
+
+        c.execute("""
+            CREATE TABLE IF NOT EXISTS ingestion_runs (
+                id              INTEGER PRIMARY KEY AUTOINCREMENT,
+                started_at      TEXT NOT NULL,
+                finished_at     TEXT,
+                status          TEXT NOT NULL,
+                items_ingested  INTEGER DEFAULT 0,
+                errors_logged   TEXT
+            );
+        """)
+
+        conn.commit()
+        conn.close()
+
+    def is_url_ingested(self, canonical_url: str) -> bool:
+        conn = self._connect()
+        c = conn.cursor()
+        c.execute("SELECT 1 FROM items WHERE canonical_url = ? LIMIT 1", (canonical_url,))
+        row = c.fetchone()
+        conn.close()
+        return row is not None
+
+    def insert_item(self, item_data: Dict[str, Any]) -> Optional[int]:
+        conn = self._connect()
+        c = conn.cursor()
+        try:
+            c.execute("""
+                INSERT INTO items (
+                    canonical_url, title, source_name, published_at, ingested_date,
+                    summary, theme, industry, tier_score, relevance_score, recency_score,
+                    total_score, score_breakdown_json, raw_text, created_at
+                ) VALUES (
+                    :canonical_url, :title, :source_name, :published_at, :ingested_date,
+                    :summary, :theme, :industry, :tier_score, :relevance_score, :recency_score,
+                    :total_score, :score_breakdown_json, :raw_text, :created_at
+                )
+            """, item_data)
+            item_id = c.lastrowid
+            conn.commit()
+            return item_id
+        except sqlite3.IntegrityError:
+            conn.rollback()
+            return None
+        finally:
+            conn.close()
+
+    def get_items(
+        self,
+        query: Optional[str] = None,
+        theme: Optional[str] = None,
+        industry: Optional[str] = None,
+        date: Optional[str] = None,
+        min_score: Optional[float] = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> List[Dict[str, Any]]:
+        conn = self._connect()
+        c = conn.cursor()
+        conditions: List[str] = []
+        params: List[Any] = []
+
+        if query and query.strip():
+            clean_q = " ".join([f'"{w}"' for w in query.strip().split() if w])
+            conditions.append("items.id IN (SELECT rowid FROM items_fts WHERE items_fts MATCH ?)")
+            params.append(clean_q)
+        if theme and theme.strip() and theme != "all":
+            conditions.append("items.theme = ?")
+            params.append(theme)
+        if industry and industry.strip() and industry != "all":
+            conditions.append("items.industry = ?")
+            params.append(industry)
+        if date and date.strip():
+            conditions.append("items.ingested_date = ?")
+            params.append(date)
+        if min_score is not None and min_score > 0:
+            conditions.append("items.total_score >= ?")
+            params.append(min_score)
+
+        where = f"WHERE {' AND '.join(conditions)}" if conditions else ""
+        sql = f"""
+            SELECT items.* FROM items
+            {where}
+            ORDER BY items.total_score DESC, items.id DESC
+            LIMIT ? OFFSET ?
+        """
+        params.extend([limit, offset])
+        c.execute(sql, params)
+        rows = c.fetchall()
+        conn.close()
+        return [dict(r) for r in rows]
+
+    def get_item_by_id(self, item_id: int) -> Optional[Dict[str, Any]]:
+        conn = self._connect()
+        c = conn.cursor()
+        c.execute("SELECT * FROM items WHERE id = ?", (item_id,))
+        row = c.fetchone()
+        conn.close()
+        return dict(row) if row else None
+
+    def get_top_items_by_date(self, target_date: str, limit: int = 10) -> List[Dict[str, Any]]:
+        conn = self._connect()
+        c = conn.cursor()
+        c.execute(
+            "SELECT * FROM items WHERE ingested_date = ? ORDER BY total_score DESC LIMIT ?",
+            (target_date, limit),
+        )
+        rows = c.fetchall()
+        conn.close()
+        return [dict(r) for r in rows]
+
+    def save_digest(self, date: str, markdown_content: str, item_count: int) -> None:
+        conn = self._connect()
+        c = conn.cursor()
+        now = datetime.now().isoformat()
+        c.execute("""
+            INSERT INTO digests (date, markdown_content, item_count, created_at)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(date) DO UPDATE SET
+                markdown_content = excluded.markdown_content,
+                item_count       = excluded.item_count,
+                created_at       = excluded.created_at
+        """, (date, markdown_content, item_count, now))
+        conn.commit()
+        conn.close()
+
+    def get_digest(self, date: str) -> Optional[Dict[str, Any]]:
+        conn = self._connect()
+        c = conn.cursor()
+        c.execute("SELECT * FROM digests WHERE date = ?", (date,))
+        row = c.fetchone()
+        conn.close()
+        return dict(row) if row else None
+
+    def get_all_digests(self, limit: int = 30) -> List[Dict[str, Any]]:
+        conn = self._connect()
+        c = conn.cursor()
+        c.execute(
+            "SELECT date, item_count, created_at FROM digests ORDER BY date DESC LIMIT ?",
+            (limit,),
+        )
+        rows = c.fetchall()
+        conn.close()
+        return [dict(r) for r in rows]
+
+    def start_ingestion_run(self, started_at: str) -> int:
+        conn = self._connect()
+        c = conn.cursor()
+        c.execute(
+            "INSERT INTO ingestion_runs (started_at, status) VALUES (?, ?)",
+            (started_at, "RUNNING"),
+        )
+        run_id = c.lastrowid
+        conn.commit()
+        conn.close()
+        return run_id
+
+    def finish_ingestion_run(
+        self,
+        run_id: int,
+        finished_at: str,
+        status: str,
+        items_ingested: int,
+        errors_logged: str,
+    ) -> None:
+        conn = self._connect()
+        c = conn.cursor()
+        c.execute(
+            """UPDATE ingestion_runs
+               SET finished_at = ?, status = ?, items_ingested = ?, errors_logged = ?
+               WHERE id = ?""",
+            (finished_at, status, items_ingested, errors_logged, run_id),
+        )
+        conn.commit()
+        conn.close()
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# PostgreSQL backend
+# ─────────────────────────────────────────────────────────────────────────────
+
+class PostgresBackend(_Backend):
+    def __init__(self, database_url: str) -> None:
+        import psycopg2
+        from psycopg2 import pool as pg_pool
+
+        self._pool = pg_pool.ThreadedConnectionPool(1, 5, dsn=database_url)
+
+    def _get_conn(self):
+        conn = self._pool.getconn()
+        conn.autocommit = False
+        return conn
+
+    def _put_conn(self, conn) -> None:
+        self._pool.putconn(conn)
+
+    @staticmethod
+    def _rows_to_dicts(cursor) -> List[Dict[str, Any]]:
+        if cursor.description is None:
+            return []
+        cols = [desc[0] for desc in cursor.description]
+        return [dict(zip(cols, row)) for row in cursor.fetchall()]
+
+    @staticmethod
+    def _row_to_dict(cursor, row) -> Dict[str, Any]:
+        cols = [desc[0] for desc in cursor.description]
+        return dict(zip(cols, row))
+
+    def init_db(self) -> None:
+        conn = self._get_conn()
+        try:
+            c = conn.cursor()
+
+            c.execute("""
+                CREATE TABLE IF NOT EXISTS items (
+                    id                   SERIAL PRIMARY KEY,
+                    canonical_url        TEXT UNIQUE NOT NULL,
+                    title                TEXT NOT NULL,
+                    source_name          TEXT NOT NULL,
+                    published_at         TEXT NOT NULL,
+                    ingested_date        TEXT NOT NULL,
+                    summary              TEXT NOT NULL,
+                    theme                TEXT NOT NULL,
+                    industry             TEXT NOT NULL,
+                    tier_score           REAL NOT NULL,
+                    relevance_score      REAL NOT NULL,
+                    recency_score        REAL NOT NULL,
+                    total_score          REAL NOT NULL,
+                    score_breakdown_json TEXT NOT NULL,
+                    raw_text             TEXT,
+                    created_at           TEXT NOT NULL
+                );
+            """)
+
+            c.execute("""
+                CREATE INDEX IF NOT EXISTS items_fts_idx ON items
+                USING GIN (
+                    to_tsvector('english',
+                        title || ' ' || COALESCE(summary, '') || ' ' ||
+                        source_name || ' ' || theme || ' ' || industry
+                    )
+                );
+            """)
+
+            c.execute("""
+                CREATE TABLE IF NOT EXISTS digests (
+                    id               SERIAL PRIMARY KEY,
+                    date             TEXT UNIQUE NOT NULL,
+                    markdown_content TEXT NOT NULL,
+                    item_count       INTEGER NOT NULL,
+                    created_at       TEXT NOT NULL
+                );
+            """)
+
+            c.execute("""
+                CREATE TABLE IF NOT EXISTS ingestion_runs (
+                    id             SERIAL PRIMARY KEY,
+                    started_at     TEXT NOT NULL,
+                    finished_at    TEXT,
+                    status         TEXT NOT NULL,
+                    items_ingested INTEGER DEFAULT 0,
+                    errors_logged  TEXT
+                );
+            """)
+
+            conn.commit()
+        finally:
+            self._put_conn(conn)
+
+    def is_url_ingested(self, canonical_url: str) -> bool:
+        conn = self._get_conn()
+        try:
+            c = conn.cursor()
+            c.execute("SELECT 1 FROM items WHERE canonical_url = %s LIMIT 1", (canonical_url,))
+            return c.fetchone() is not None
+        finally:
+            self._put_conn(conn)
+
+    def insert_item(self, item_data: Dict[str, Any]) -> Optional[int]:
+        conn = self._get_conn()
+        try:
+            c = conn.cursor()
+            c.execute("""
+                INSERT INTO items (
+                    canonical_url, title, source_name, published_at, ingested_date,
+                    summary, theme, industry, tier_score, relevance_score, recency_score,
+                    total_score, score_breakdown_json, raw_text, created_at
+                ) VALUES (
+                    %(canonical_url)s, %(title)s, %(source_name)s, %(published_at)s, %(ingested_date)s,
+                    %(summary)s, %(theme)s, %(industry)s, %(tier_score)s, %(relevance_score)s,
+                    %(recency_score)s, %(total_score)s, %(score_breakdown_json)s, %(raw_text)s,
+                    %(created_at)s
+                )
+                RETURNING id
+            """, item_data)
+            row = c.fetchone()
+            conn.commit()
+            return row[0] if row else None
+        except Exception as e:
+            conn.rollback()
+            err = str(e).lower()
+            if "unique" in err or "duplicate" in err:
+                return None
+            raise
+        finally:
+            self._put_conn(conn)
+
+    def get_items(
+        self,
+        query: Optional[str] = None,
+        theme: Optional[str] = None,
+        industry: Optional[str] = None,
+        date: Optional[str] = None,
+        min_score: Optional[float] = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> List[Dict[str, Any]]:
+        conn = self._get_conn()
+        try:
+            c = conn.cursor()
+            conditions: List[str] = []
+            params: List[Any] = []
+
+            if query and query.strip():
+                conditions.append("""
+                    to_tsvector('english',
+                        title || ' ' || COALESCE(summary, '') || ' ' ||
+                        source_name || ' ' || theme || ' ' || industry
+                    ) @@ plainto_tsquery('english', %s)
+                """)
+                params.append(query.strip())
+            if theme and theme.strip() and theme != "all":
+                conditions.append("theme = %s")
+                params.append(theme)
+            if industry and industry.strip() and industry != "all":
+                conditions.append("industry = %s")
+                params.append(industry)
+            if date and date.strip():
+                conditions.append("ingested_date = %s")
+                params.append(date)
+            if min_score is not None and min_score > 0:
+                conditions.append("total_score >= %s")
+                params.append(min_score)
+
+            where = f"WHERE {' AND '.join(conditions)}" if conditions else ""
+            sql = f"""
+                SELECT * FROM items
+                {where}
+                ORDER BY total_score DESC, id DESC
+                LIMIT %s OFFSET %s
+            """
+            params.extend([limit, offset])
+            c.execute(sql, params)
+            return self._rows_to_dicts(c)
+        finally:
+            self._put_conn(conn)
+
+    def get_item_by_id(self, item_id: int) -> Optional[Dict[str, Any]]:
+        conn = self._get_conn()
+        try:
+            c = conn.cursor()
+            c.execute("SELECT * FROM items WHERE id = %s", (item_id,))
+            row = c.fetchone()
+            return self._row_to_dict(c, row) if row else None
+        finally:
+            self._put_conn(conn)
+
+    def get_top_items_by_date(self, target_date: str, limit: int = 10) -> List[Dict[str, Any]]:
+        conn = self._get_conn()
+        try:
+            c = conn.cursor()
+            c.execute(
+                "SELECT * FROM items WHERE ingested_date = %s ORDER BY total_score DESC LIMIT %s",
+                (target_date, limit),
+            )
+            return self._rows_to_dicts(c)
+        finally:
+            self._put_conn(conn)
+
+    def save_digest(self, date: str, markdown_content: str, item_count: int) -> None:
+        conn = self._get_conn()
+        try:
+            c = conn.cursor()
+            now = datetime.now().isoformat()
+            c.execute("""
+                INSERT INTO digests (date, markdown_content, item_count, created_at)
+                VALUES (%s, %s, %s, %s)
+                ON CONFLICT (date) DO UPDATE SET
+                    markdown_content = EXCLUDED.markdown_content,
+                    item_count       = EXCLUDED.item_count,
+                    created_at       = EXCLUDED.created_at
+            """, (date, markdown_content, item_count, now))
+            conn.commit()
+        finally:
+            self._put_conn(conn)
+
+    def get_digest(self, date: str) -> Optional[Dict[str, Any]]:
+        conn = self._get_conn()
+        try:
+            c = conn.cursor()
+            c.execute("SELECT * FROM digests WHERE date = %s", (date,))
+            row = c.fetchone()
+            return self._row_to_dict(c, row) if row else None
+        finally:
+            self._put_conn(conn)
+
+    def get_all_digests(self, limit: int = 30) -> List[Dict[str, Any]]:
+        conn = self._get_conn()
+        try:
+            c = conn.cursor()
+            c.execute(
+                "SELECT date, item_count, created_at FROM digests ORDER BY date DESC LIMIT %s",
+                (limit,),
+            )
+            return self._rows_to_dicts(c)
+        finally:
+            self._put_conn(conn)
+
+    def start_ingestion_run(self, started_at: str) -> int:
+        conn = self._get_conn()
+        try:
+            c = conn.cursor()
+            c.execute(
+                "INSERT INTO ingestion_runs (started_at, status) VALUES (%s, %s) RETURNING id",
+                (started_at, "RUNNING"),
+            )
+            run_id = c.fetchone()[0]
+            conn.commit()
+            return run_id
+        finally:
+            self._put_conn(conn)
+
+    def finish_ingestion_run(
+        self,
+        run_id: int,
+        finished_at: str,
+        status: str,
+        items_ingested: int,
+        errors_logged: str,
+    ) -> None:
+        conn = self._get_conn()
+        try:
+            c = conn.cursor()
+            c.execute(
+                """UPDATE ingestion_runs
+                   SET finished_at = %s, status = %s, items_ingested = %s, errors_logged = %s
+                   WHERE id = %s""",
+                (finished_at, status, items_ingested, errors_logged, run_id),
+            )
+            conn.commit()
+        finally:
+            self._put_conn(conn)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Backend singleton & factory
+# ─────────────────────────────────────────────────────────────────────────────
+
+_backend: Optional[_Backend] = None
+
+
+def _make_sqlite(db_path: Optional[str] = None) -> _Backend:
+    path = db_path or os.getenv("DATABASE_PATH", "aidwatch.db")
+    logger.info(f"Using SQLite backend at: {path}")
+    return SQLiteBackend(path)
+
+
+def _make_backend(db_path: Optional[str] = None) -> _Backend:
+    database_url = os.getenv("DATABASE_URL", "").strip()
+    if database_url:
+        try:
+            backend = PostgresBackend(database_url)
+            logger.info("Using PostgreSQL backend (DATABASE_URL is set).")
+            return backend
+        except Exception as e:
+            logger.warning(f"PostgreSQL unavailable ({e}); falling back to SQLite.")
+    return _make_sqlite(db_path)
+
+
+def get_backend(db_path: Optional[str] = None) -> _Backend:
+    global _backend
+    if _backend is None:
+        _backend = _make_backend(db_path)
+    return _backend
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Public API  (signatures match existing callers)
+# ─────────────────────────────────────────────────────────────────────────────
+
+def init_db(db_path: Optional[str] = None) -> None:
+    """Initialize database and tables. Safe to call multiple times."""
+    global _backend
+    _backend = _make_backend(db_path)
+    try:
+        _backend.init_db()
+    except Exception as e:
+        if isinstance(_backend, SQLiteBackend):
+            raise
+        logger.warning(f"PostgreSQL init failed ({e}); falling back to SQLite.")
+        _backend = _make_sqlite(db_path)
+        _backend.init_db()
+
 
 def is_url_ingested(canonical_url: str, db_path: Optional[str] = None) -> bool:
-    conn = get_db_connection(db_path)
-    cursor = conn.cursor()
-    cursor.execute("SELECT 1 FROM items WHERE canonical_url = ? LIMIT 1", (canonical_url,))
-    row = cursor.fetchone()
-    conn.close()
-    return row is not None
+    return get_backend(db_path).is_url_ingested(canonical_url)
+
 
 def insert_item(item_data: Dict[str, Any], db_path: Optional[str] = None) -> Optional[int]:
-    conn = get_db_connection(db_path)
-    cursor = conn.cursor()
-    try:
-        cursor.execute("""
-        INSERT INTO items (
-            canonical_url, title, source_name, published_at, ingested_date,
-            summary, theme, industry, tier_score, relevance_score, recency_score,
-            total_score, score_breakdown_json, raw_text, created_at
-        ) VALUES (
-            :canonical_url, :title, :source_name, :published_at, :ingested_date,
-            :summary, :theme, :industry, :tier_score, :relevance_score, :recency_score,
-            :total_score, :score_breakdown_json, :raw_text, :created_at
-        )
-        """, item_data)
-        item_id = cursor.lastrowid
-        conn.commit()
-        return item_id
-    except sqlite3.IntegrityError:
-        # Duplicate canonical URL
-        conn.rollback()
-        return None
-    finally:
-        conn.close()
+    return get_backend(db_path).insert_item(item_data)
+
 
 def get_items(
     query: Optional[str] = None,
@@ -145,102 +674,46 @@ def get_items(
     min_score: Optional[float] = None,
     limit: int = 50,
     offset: int = 0,
-    db_path: Optional[str] = None
+    db_path: Optional[str] = None,
 ) -> List[Dict[str, Any]]:
-    conn = get_db_connection(db_path)
-    cursor = conn.cursor()
+    return get_backend(db_path).get_items(query, theme, industry, date, min_score, limit, offset)
 
-    conditions = []
-    params: List[Any] = []
-
-    if query and query.strip():
-        # FTS query match
-        # Clean query for FTS5 (surround tokens with quotes or escape)
-        clean_q = " ".join([f'"{word}"' for word in query.strip().split() if word])
-        conditions.append("items.id IN (SELECT rowid FROM items_fts WHERE items_fts MATCH ?)")
-        params.append(clean_q)
-
-    if theme and theme.strip() and theme != "all":
-        conditions.append("items.theme = ?")
-        params.append(theme)
-
-    if industry and industry.strip() and industry != "all":
-        conditions.append("items.industry = ?")
-        params.append(industry)
-
-    if date and date.strip():
-        conditions.append("items.ingested_date = ?")
-        params.append(date)
-
-    if min_score is not None and min_score > 0:
-        conditions.append("items.total_score >= ?")
-        params.append(min_score)
-
-    where_clause = f"WHERE {' AND '.join(conditions)}" if conditions else ""
-
-    sql = f"""
-    SELECT items.* FROM items
-    {where_clause}
-    ORDER BY items.total_score DESC, items.id DESC
-    LIMIT ? OFFSET ?
-    """
-    params.extend([limit, offset])
-
-    cursor.execute(sql, params)
-    rows = cursor.fetchall()
-    items = [dict(row) for row in rows]
-    conn.close()
-    return items
 
 def get_item_by_id(item_id: int, db_path: Optional[str] = None) -> Optional[Dict[str, Any]]:
-    conn = get_db_connection(db_path)
-    cursor = conn.cursor()
-    cursor.execute("SELECT * FROM items WHERE id = ?", (item_id,))
-    row = cursor.fetchone()
-    conn.close()
-    return dict(row) if row else None
+    return get_backend(db_path).get_item_by_id(item_id)
 
-def get_top_items_by_date(target_date: str, limit: int = 10, db_path: Optional[str] = None) -> List[Dict[str, Any]]:
-    conn = get_db_connection(db_path)
-    cursor = conn.cursor()
-    cursor.execute("""
-    SELECT * FROM items
-    WHERE ingested_date = ?
-    ORDER BY total_score DESC
-    LIMIT ?
-    """, (target_date, limit))
-    rows = cursor.fetchall()
-    conn.close()
-    return [dict(row) for row in rows]
 
-def save_digest(date: str, markdown_content: str, item_count: int, db_path: Optional[str] = None):
-    conn = get_db_connection(db_path)
-    cursor = conn.cursor()
-    now_str = datetime.now().isoformat()
-    cursor.execute("""
-    INSERT INTO digests (date, markdown_content, item_count, created_at)
-    VALUES (?, ?, ?, ?)
-    ON CONFLICT(date) DO UPDATE SET
-        markdown_content = excluded.markdown_content,
-        item_count = excluded.item_count,
-        created_at = excluded.created_at
-    """, (date, markdown_content, item_count, now_str))
-    conn.commit()
-    conn.close()
+def get_top_items_by_date(
+    target_date: str, limit: int = 10, db_path: Optional[str] = None
+) -> List[Dict[str, Any]]:
+    return get_backend(db_path).get_top_items_by_date(target_date, limit)
+
+
+def save_digest(
+    date: str, markdown_content: str, item_count: int, db_path: Optional[str] = None
+) -> None:
+    get_backend(db_path).save_digest(date, markdown_content, item_count)
+
 
 def get_digest(date: str, db_path: Optional[str] = None) -> Optional[Dict[str, Any]]:
-    conn = get_db_connection(db_path)
-    cursor = conn.cursor()
-    cursor.execute("SELECT * FROM digests WHERE date = ?", (date,))
-    row = cursor.fetchone()
-    conn.close()
-    return dict(row) if row else None
+    return get_backend(db_path).get_digest(date)
+
 
 def get_all_digests(limit: int = 30, db_path: Optional[str] = None) -> List[Dict[str, Any]]:
-    conn = get_db_connection(db_path)
-    cursor = conn.cursor()
-    cursor.execute("SELECT date, item_count, created_at FROM digests ORDER BY date DESC LIMIT ?", (limit,))
-    rows = cursor.fetchall()
-    conn.close()
-    return [dict(row) for row in rows]
+    return get_backend(db_path).get_all_digests(limit)
 
+
+def start_ingestion_run(started_at: str) -> int:
+    """Insert a new ingestion_runs row and return its id."""
+    return get_backend().start_ingestion_run(started_at)
+
+
+def finish_ingestion_run(
+    run_id: int,
+    finished_at: str,
+    status: str,
+    items_ingested: int,
+    errors_logged: str,
+) -> None:
+    """Update an ingestion_runs row with the final status."""
+    get_backend().finish_ingestion_run(run_id, finished_at, status, items_ingested, errors_logged)

@@ -3,10 +3,10 @@ from typing import Optional
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
 
-from dget.config import AppConfig, load_config
-from dget.ingest import IngestionPipeline
+from aidwatch.config import AppConfig, load_config
+from aidwatch.ingest import IngestionPipeline
 
-logger = logging.getLogger("dget.scheduler")
+logger = logging.getLogger("aidwatch.scheduler")
 
 _scheduler: Optional[BackgroundScheduler] = None
 _is_running_manual: bool = False
@@ -57,12 +57,12 @@ def init_scheduler(config: Optional[AppConfig] = None):
     _scheduler.add_job(
         run_ingestion_job,
         trigger=trigger,
-        id="daily_dget_ingestion",
-        name="Daily D.GET Intelligence Ingestion",
+        id="daily_aidwatch_ingestion",
+        name="Daily AI&D Watch Ingestion",
         replace_existing=True
     )
     _scheduler.start()
-    logger.info(f"D.GET background scheduler started (cron: {cfg.schedule.hour:02d}:{cfg.schedule.minute:02d}).")
+    logger.info(f"AI&D Watch background scheduler started (cron: {cfg.schedule.hour:02d}:{cfg.schedule.minute:02d}).")
     return _scheduler
 
 def reschedule_job(config: AppConfig) -> None:
@@ -73,7 +73,7 @@ def reschedule_job(config: AppConfig) -> None:
         
     try:
         new_trigger = CronTrigger(hour=config.schedule.hour, minute=config.schedule.minute)
-        _scheduler.reschedule_job("daily_dget_ingestion", trigger=new_trigger)
+        _scheduler.reschedule_job("daily_aidwatch_ingestion", trigger=new_trigger)
         logger.info(f"Rescheduled daily ingestion to {config.schedule.hour:02d}:{config.schedule.minute:02d}.")
     except Exception as e:
         logger.error(f"Failed to reschedule job: {e}")

@@ -1,106 +1,76 @@
+{% from "partials/score.html" import ring, band %}
 <div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 dark:bg-black/70 backdrop-blur-sm animate-fade-in"
      onclick="if(event.target === this) document.getElementById('modal-container').innerHTML=''">
-  <div class="bg-surface border border-ink/[0.1] w-full max-w-2xl rounded-2xl p-6 shadow-2xl shadow-black/10 dark:shadow-black/80 overflow-y-auto max-h-[90vh] text-fg-2 animate-modal-pop">
+  <div class="bg-surface w-full max-w-2xl rounded-2xl shadow-2xl shadow-black/10 dark:shadow-black/80 overflow-y-auto max-h-[90vh] text-fg-2 animate-modal-pop">
     <!-- Header -->
-    <div class="flex items-start justify-between gap-4 border-b border-ink/[0.08] pb-4">
-      <div>
-        <div class="flex items-center gap-2 text-xs font-semibold text-brand-fg mb-1.5">
-          <span>{{ item.source_name }}</span>
-          <span class="text-fg-4">•</span>
-          <span class="text-fg-3 font-normal">{{ item.ingested_date }}</span>
+    <div class="flex items-start gap-4 p-6 pb-2">
+      {{ ring(item.total_score, size='lg') }}
+      <div class="flex-1 min-w-0">
+        <div class="flex items-center gap-2 text-[11px] mb-1.5">
+          <span class="font-semibold text-brand-fg">{{ item.source_name }}</span>
+          <span class="text-fg-4">·</span>
+          <span class="text-fg-4 font-mono">{{ item.ingested_date }}</span>
         </div>
-        <h2 class="text-lg font-bold text-fg leading-snug">
+        <h2 class="text-lg font-bold text-fg leading-snug tracking-tight">
           {{ item.title }}
         </h2>
+        <div class="flex flex-wrap items-center gap-1.5 mt-2.5">
+          <span class="chip chip-brand">{{ item.theme }}</span>
+          <span class="chip">{{ item.industry }}</span>
+        </div>
       </div>
-      <button onclick="document.getElementById('modal-container').innerHTML=''" 
-              class="p-1.5 rounded-lg text-fg-3 hover:text-fg hover:bg-ink/[0.06] border border-transparent hover:border-ink/[0.08] transition-colors">
+      <button onclick="document.getElementById('modal-container').innerHTML=''" aria-label="Close"
+              class="p-1.5 -mr-1.5 -mt-1.5 rounded-lg text-fg-3 hover:text-fg hover:bg-ink/[0.06] transition-colors">
         <i data-lucide="x" class="w-4 h-4"></i>
       </button>
     </div>
 
-    <!-- Tags & External Link -->
-    <div class="flex items-center justify-between mt-4 text-xs">
-      <div class="flex gap-2">
-        <span class="px-2.5 py-1 rounded-md bg-brand/15 text-brand-fg font-semibold border border-brand/30">
-          {{ item.theme }}
-        </span>
-        <span class="px-2.5 py-1 rounded-md bg-ink/[0.05] text-fg-2 font-medium border border-ink/[0.06]">
-          {{ item.industry }}
-        </span>
-      </div>
-      <a href="{{ item.canonical_url }}" target="_blank" rel="noopener noreferrer"
-         class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-fg-2 bg-ink/[0.04] hover:bg-ink/[0.08] border border-ink/[0.08] hover:text-fg transition-colors">
-        <span>Original Source</span>
-        <i data-lucide="external-link" class="w-3.5 h-3.5 text-brand-fg"></i>
-      </a>
-    </div>
-
-    <!-- Executive Summary -->
-    <div class="mt-5">
-      <h4 class="text-[10px] font-bold uppercase tracking-wider text-fg-3 mb-2">Executive Summary</h4>
-      <div class="p-4 rounded-xl bg-canvas border border-ink/[0.06] text-xs leading-relaxed text-fg-2">
-        {{ item.summary }}
-      </div>
-    </div>
-
-    <!-- Score Breakdown -->
-    <div class="mt-6 border-t border-ink/[0.08] pt-4">
-      <div class="flex items-center justify-between mb-3">
-        <h4 class="text-[10px] font-bold uppercase tracking-wider text-fg-3">Score Breakdown</h4>
-        <span class="text-sm font-bold text-fg flex items-baseline gap-1">
-          <span class="text-base font-mono text-brand-fg">{{ item.total_score }}</span>
-          <span class="text-xs font-normal text-fg-4">/ 100</span>
-        </span>
+    <div class="p-6 pt-5 space-y-6">
+      <!-- Executive Summary -->
+      <div>
+        <h4 class="text-[10px] font-bold uppercase tracking-wider text-fg-3 mb-2">Executive Summary</h4>
+        <p class="text-sm leading-relaxed text-fg-2">
+          {{ item.summary }}
+        </p>
+        <a href="{{ item.canonical_url }}" target="_blank" rel="noopener noreferrer"
+           class="inline-flex items-center gap-1.5 mt-3 text-xs font-semibold text-brand-fg hover:underline underline-offset-4">
+          Read original source
+          <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
+        </a>
       </div>
 
-      <div class="grid grid-cols-3 gap-3 text-center">
-        <!-- Tier -->
-        <div class="p-3 rounded-xl bg-canvas border border-ink/[0.06]">
-          <div class="text-[11px] text-fg-3 font-medium">Source Tier</div>
-          <div class="text-lg font-mono font-bold text-fg mt-1">
-            {{ breakdown.tier.raw_score|default(item.tier_score)|round|int }}
-          </div>
-          <div class="text-[10px] text-fg-4 mt-0.5">
-            Weight: {{ (breakdown.tier.weight * 100)|default(30)|round|int }}%
-          </div>
-        </div>
-
-        <!-- Relevance -->
-        <div class="p-3 rounded-xl bg-canvas border border-ink/[0.06]">
-          <div class="text-[11px] text-fg-3 font-medium">LLM Relevance</div>
-          <div class="text-lg font-mono font-bold text-brand-fg mt-1">
-            {{ breakdown.relevance.raw_score|default(item.relevance_score)|round|int }}
-          </div>
-          <div class="text-[10px] text-fg-4 mt-0.5">
-            Weight: {{ (breakdown.relevance.weight * 100)|default(50)|round|int }}%
-          </div>
-        </div>
-
-        <!-- Recency -->
-        <div class="p-3 rounded-xl bg-canvas border border-ink/[0.06]">
-          <div class="text-[11px] text-fg-3 font-medium">Recency</div>
-          <div class="text-lg font-mono font-bold text-fg mt-1">
-            {{ breakdown.recency.raw_score|default(item.recency_score)|round|int }}
-          </div>
-          <div class="text-[10px] text-fg-4 mt-0.5">
-            Weight: {{ (breakdown.recency.weight * 100)|default(20)|round|int }}%
-          </div>
+      <!-- Score Breakdown -->
+      <div>
+        <h4 class="text-[10px] font-bold uppercase tracking-wider text-fg-3 mb-3">Score Breakdown</h4>
+        {% set parts = [
+          ('Source Tier', breakdown.tier.raw_score|default(item.tier_score), breakdown.tier.weight|default(0.3)),
+          ('LLM Relevance', breakdown.relevance.raw_score|default(item.relevance_score), breakdown.relevance.weight|default(0.5)),
+          ('Recency', breakdown.recency.raw_score|default(item.recency_score), breakdown.recency.weight|default(0.2)),
+        ] %}
+        <div class="space-y-3">
+          {% for label, raw, weight in parts %}
+            {% set v = raw|round|int %}
+            <div class="grid grid-cols-[7rem_1fr_2.5rem] items-center gap-3 {{ band(v) }}">
+              <div class="text-xs text-fg-2">
+                {{ label }}
+                <span class="text-[10px] text-fg-4 font-mono ml-0.5">×{{ (weight * 100)|round|int }}%</span>
+              </div>
+              <div class="score-bar"><div style="width: {{ v }}%"></div></div>
+              <div class="text-right text-xs font-mono font-bold text-fg">{{ v }}</div>
+            </div>
+          {% endfor %}
         </div>
       </div>
-    </div>
 
-    <!-- Raw text preview if present -->
-    {% if item.raw_text %}
-      <div class="mt-5 border-t border-ink/[0.08] pt-3.5">
-        <details class="text-xs text-fg-3">
-          <summary class="cursor-pointer font-medium hover:text-fg-2">Extracted Article Content Preview</summary>
-          <div class="mt-2.5 p-3 rounded-xl bg-canvas border border-ink/[0.06] text-fg-3 text-xs font-mono max-h-40 overflow-y-auto whitespace-pre-wrap">
+      <!-- Raw text preview if present -->
+      {% if item.raw_text %}
+        <details class="text-xs text-fg-3 pt-1">
+          <summary class="cursor-pointer font-medium hover:text-fg-2">Extracted article content</summary>
+          <div class="mt-2.5 p-3 rounded-xl bg-canvas text-fg-3 text-xs font-mono max-h-40 overflow-y-auto whitespace-pre-wrap">
             {{ item.raw_text }}
           </div>
         </details>
-      </div>
-    {% endif %}
+      {% endif %}
+    </div>
   </div>
 </div>
-

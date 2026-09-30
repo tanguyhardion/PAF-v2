@@ -12,7 +12,7 @@ from fastapi import FastAPI, Request, Query, BackgroundTasks
 from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
 
-from dget.config import (
+from aidwatch.config import (
     load_config,
     save_config,
     AppConfig,
@@ -22,17 +22,17 @@ from dget.config import (
     RSSSource,
     SearchQuerySource
 )
-from dget.db import (
+from aidwatch.db import (
     init_db,
     get_items,
     get_item_by_id,
     get_digest,
     get_all_digests
 )
-from dget.scheduler import init_scheduler, run_ingestion_job, get_scheduler_status, reschedule_job
+from aidwatch.scheduler import init_scheduler, run_ingestion_job, get_scheduler_status, reschedule_job
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
-logger = logging.getLogger("dget.main")
+logger = logging.getLogger("aidwatch.main")
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -45,7 +45,7 @@ async def lifespan(app: FastAPI):
     yield
     # Shutdown
 
-app = FastAPI(title="D.GET Intelligence Feed", lifespan=lifespan)
+app = FastAPI(title="AI & Data Watch", lifespan=lifespan)
 
 # Template setup
 templates = Jinja2Templates(directory="templates")

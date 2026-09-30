@@ -5,24 +5,26 @@ from typing import List, Dict, Any, Optional
 import feedparser
 from duckduckgo_search import DDGS
 
-from dget.config import AppConfig, load_config
-from dget.db import (
+from aidwatch.config import AppConfig, load_config
+from aidwatch.db import (
     is_url_ingested,
     insert_item,
-    get_db_connection,
-    init_db
+    init_db,
+    start_ingestion_run,
+    finish_ingestion_run,
 )
-from dget.parser import (
+from aidwatch.parser import (
     canonicalize_url,
     parse_date_to_utc,
     is_older_than_48h,
-    extract_article_text
+    extract_article_text,
 )
-from dget.scorer import compute_item_score
-from dget.llm import GeminiClient
-from dget.digest import generate_daily_digest
+from aidwatch.scorer import compute_item_score
+from aidwatch.llm import GeminiClient
+from aidwatch.digest import generate_daily_digest
 
-logger = logging.getLogger("dget.ingest")
+logger = logging.getLogger("aidwatch.ingest")
+
 
 class IngestionPipeline:
     def __init__(self, config: Optional[AppConfig] = None, db_path: Optional[str] = None):
@@ -52,7 +54,7 @@ class IngestionPipeline:
                     "url": link,
                     "title": title,
                     "snippet": summary,
-                    "published_at": published_dt
+                    "published_at": published_dt,
                 })
         except Exception as e:
             logger.error(f"Error reading RSS source {source_name}: {e}")
@@ -74,7 +76,7 @@ class IngestionPipeline:
                         "url": url,
                         "title": title,
                         "snippet": body,
-                        "published_at": datetime.now(timezone.utc)
+                        "published_at": datetime.now(timezone.utc),
                     })
         except Exception as e:
             logger.error(f"Error fetching DuckDuckGo query '{query}': {e}")
@@ -93,15 +95,7 @@ class IngestionPipeline:
         logger.info("Starting ingestion pipeline run...")
 
         # Record in ingestion_runs
-        conn = get_db_connection(self.db_path)
-        cursor = conn.cursor()
-        cursor.execute(
-            "INSERT INTO ingestion_runs (started_at, status) VALUES (?, ?)",
-            (start_time.isoformat(), "RUNNING")
-        )
-        run_id = cursor.lastrowid
-        conn.commit()
-        conn.close()
+        run_id = start_ingestion_run(start_time.isoformat())
 
         errors_logged = []
         items_ingested = 0
@@ -162,7 +156,7 @@ class IngestionPipeline:
                     source_name=item.get("source_name", "Unknown"),
                     interest_profile=self.config.interest_profile,
                     allowed_themes=self.config.themes,
-                    allowed_industries=self.config.industries
+                    allowed_industries=self.config.industries,
                 )
             except Exception as e:
                 msg = f"LLM parsing exception for {canonical_url}: {e}"
@@ -180,7 +174,7 @@ class IngestionPipeline:
                 relevance_score=llm_result["relevance_score"],
                 published_at_utc=published_dt,
                 weights_config=self.config.weights,
-                now_utc=now_utc
+                now_utc=now_utc,
             )
 
             # Persist item
@@ -200,7 +194,7 @@ class IngestionPipeline:
                 "total_score": scores["total_score"],
                 "score_breakdown_json": scores["score_breakdown_json"],
                 "raw_text": clean_text[:2000] if clean_text else "",
-                "created_at": datetime.now().isoformat()
+                "created_at": datetime.now().isoformat(),
             }
 
             inserted_id = insert_item(db_item, self.db_path)
@@ -217,22 +211,18 @@ class IngestionPipeline:
 
         # Update run status
         finish_time = datetime.now()
-        conn = get_db_connection(self.db_path)
-        cursor = conn.cursor()
-        cursor.execute(
-            """UPDATE ingestion_runs 
-               SET finished_at = ?, status = ?, items_ingested = ?, errors_logged = ? 
-               WHERE id = ?""",
-            (finish_time.isoformat(), "SUCCESS", items_ingested, "\n".join(errors_logged), run_id)
+        finish_ingestion_run(
+            run_id=run_id,
+            finished_at=finish_time.isoformat(),
+            status="SUCCESS",
+            items_ingested=items_ingested,
+            errors_logged="\n".join(errors_logged),
         )
-        conn.commit()
-        conn.close()
 
         logger.info(f"Ingestion run finished. Ingested {items_ingested} items. Errors: {len(errors_logged)}")
         return {
             "run_id": run_id,
             "items_ingested": items_ingested,
             "errors_count": len(errors_logged),
-            "duration_seconds": (finish_time - start_time).total_seconds()
+            "duration_seconds": (finish_time - start_time).total_seconds(),
         }
-

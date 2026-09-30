@@ -3,10 +3,10 @@ import os
 from datetime import datetime, timezone, timedelta
 
 def run_tests():
-    print("=== D.GET Test Suite ===")
+    print("=== AI & Data Watch Test Suite ===")
     
     # 1. Config Test
-    from dget.config import load_config
+    from aidwatch.config import load_config
     cfg = load_config("config.yaml")
     assert len(cfg.themes) > 0, "Themes list should not be empty"
     assert len(cfg.industries) > 0, "Industries list should not be empty"
@@ -14,7 +14,7 @@ def run_tests():
     print("✔ Config loaded successfully.")
 
     # 2. Canonical URL & Date Parser Test
-    from dget.parser import canonicalize_url, parse_date_to_utc, is_older_than_48h
+    from aidwatch.parser import canonicalize_url, parse_date_to_utc, is_older_than_48h
     test_url = "https://example.com/article?utm_source=twitter&utm_medium=social&id=123#comments"
     clean_url = canonicalize_url(test_url)
     assert "utm_source" not in clean_url
@@ -30,11 +30,11 @@ def run_tests():
     print("✔ 48-hour recency filter verified.")
 
     # 3. Database & FTS5 Test
-    test_db = "test_dget.db"
+    test_db = "test_aidwatch.db"
     if os.path.exists(test_db):
         os.remove(test_db)
 
-    from dget.db import init_db, insert_item, get_items, is_url_ingested
+    from aidwatch.db import init_db, insert_item, get_items, is_url_ingested
     init_db(test_db)
 
     dummy_item = {
@@ -66,7 +66,7 @@ def run_tests():
     print("✔ SQLite FTS5 full-text search verified.")
 
     # 4. Scorer Test
-    from dget.scorer import compute_item_score
+    from aidwatch.scorer import compute_item_score
     scores = compute_item_score(
         tier_name="tier_1",
         tier_weights_config=cfg.tiers,

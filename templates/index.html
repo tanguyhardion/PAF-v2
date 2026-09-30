@@ -3,15 +3,17 @@
 {% block content %}
 <div class="space-y-6">
   <!-- Tabs Header -->
-  <div class="flex items-center justify-between border-b border-ink/[0.08] pb-1">
-    <div class="flex gap-2">
-      <button id="tab-feed-btn" onclick="switchTab('feed')" 
-              class="px-3 py-1.5 text-xs font-semibold rounded-md border border-brand/30 bg-brand/10 text-brand-fg transition-colors">
-        Intelligence Feed
+  <div class="flex items-end justify-between gap-4">
+    <div>
+      <h1 class="text-xl font-bold tracking-tight text-fg">Intelligence</h1>
+      <p class="text-xs text-fg-3 mt-1">Scored market &amp; tech signals, plus a daily top-10 digest.</p>
+    </div>
+    <div class="segmented" role="tablist">
+      <button id="tab-feed-btn" type="button" role="tab" aria-selected="true" onclick="switchTab('feed')">
+        <i data-lucide="rss" class="w-3.5 h-3.5"></i>Feed
       </button>
-      <button id="tab-digest-btn" onclick="switchTab('digest')" 
-              class="px-3 py-1.5 text-xs font-semibold rounded-md border border-transparent text-fg-3 hover:text-fg hover:bg-ink/[0.04] transition-colors">
-        Daily Digest
+      <button id="tab-digest-btn" type="button" role="tab" aria-selected="false" onclick="switchTab('digest')">
+        <i data-lucide="newspaper" class="w-3.5 h-3.5"></i>Daily Digest
       </button>
     </div>
   </div>
@@ -27,7 +29,7 @@
             <label class="block text-[10px] uppercase tracking-wider text-fg-3 font-bold mb-1.5">Search Keywords</label>
             <div class="relative">
               <input type="text" id="search-input" name="query" placeholder="e.g. agent, multimodal, latency..."
-                     class="w-full px-3 py-1.5 text-xs rounded-lg bg-elevated border border-ink/[0.08] text-fg placeholder-fg-4 focus:outline-none focus:border-brand focus:ring-1 focus:ring-brand/30 transition-colors">
+                     class="w-full px-3 py-1.5 text-xs rounded-lg bg-elevated border border-transparent text-fg placeholder-fg-4 focus:outline-none focus:border-brand focus:ring-1 focus:ring-brand/30 transition-colors">
             </div>
           </div>
 
@@ -38,21 +40,21 @@
             <button type="button" 
                     id="btn-theme" 
                     onclick="toggleDropdown('theme')"
-                    class="w-full flex items-center justify-between px-3 py-1.5 text-xs rounded-lg bg-elevated border border-ink/[0.08] text-fg-2 hover:border-ink/20 hover:bg-elevated-hover focus:outline-none focus:border-brand focus:ring-1 focus:ring-brand/30 transition-all text-left">
+                    class="w-full flex items-center justify-between px-3 py-1.5 text-xs rounded-lg bg-elevated border border-transparent text-fg-2 hover:bg-elevated-hover focus:outline-none focus:border-brand focus:ring-1 focus:ring-brand/30 transition-all text-left">
               <span id="label-theme" class="truncate">All Themes</span>
               <svg class="h-3.5 w-3.5 text-fg-3 transition-transform duration-200 ml-1.5 shrink-0 dropdown-arrow" viewBox="0 0 20 20" fill="currentColor">
                 <path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clip-rule="evenodd" />
               </svg>
             </button>
             <!-- Custom Menu -->
-            <div id="menu-theme" class="hidden absolute left-0 right-0 z-50 mt-1.5 py-1 bg-elevated border border-ink/10 rounded-xl shadow-2xl shadow-black/10 dark:shadow-black/80 backdrop-blur-md max-h-60 overflow-y-auto">
+            <div id="menu-theme" class="hidden absolute left-0 right-0 z-50 mt-1.5 py-1 bg-elevated rounded-xl shadow-xl shadow-black/10 dark:shadow-black/50 max-h-60 overflow-y-auto">
               <div onclick="selectOption('theme', 'all', 'All Themes')" class="px-3 py-1.5 text-xs text-fg-2 hover:text-fg hover:bg-ink/[0.06] cursor-pointer flex items-center justify-between transition-colors group">
-                <span class="group-hover:translate-x-0.5 transition-transform">All Themes</span>
+                <span>All Themes</span>
                 <span class="check-theme text-brand-fg text-xs font-bold" data-val="all">✓</span>
               </div>
               {% for t in themes %}
                 <div onclick="selectOption('theme', '{{ t }}', '{{ t }}')" class="px-3 py-1.5 text-xs text-fg-2 hover:text-fg hover:bg-ink/[0.06] cursor-pointer flex items-center justify-between transition-colors group">
-                  <span class="group-hover:translate-x-0.5 transition-transform truncate mr-2">{{ t }}</span>
+                  <span class="truncate mr-2">{{ t }}</span>
                   <span class="check-theme text-brand-fg text-xs font-bold hidden" data-val="{{ t }}">✓</span>
                 </div>
               {% endfor %}
@@ -66,21 +68,21 @@
             <button type="button" 
                     id="btn-industry" 
                     onclick="toggleDropdown('industry')"
-                    class="w-full flex items-center justify-between px-3 py-1.5 text-xs rounded-lg bg-elevated border border-ink/[0.08] text-fg-2 hover:border-ink/20 hover:bg-elevated-hover focus:outline-none focus:border-brand focus:ring-1 focus:ring-brand/30 transition-all text-left">
+                    class="w-full flex items-center justify-between px-3 py-1.5 text-xs rounded-lg bg-elevated border border-transparent text-fg-2 hover:bg-elevated-hover focus:outline-none focus:border-brand focus:ring-1 focus:ring-brand/30 transition-all text-left">
               <span id="label-industry" class="truncate">All Industries</span>
               <svg class="h-3.5 w-3.5 text-fg-3 transition-transform duration-200 ml-1.5 shrink-0 dropdown-arrow" viewBox="0 0 20 20" fill="currentColor">
                 <path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clip-rule="evenodd" />
               </svg>
             </button>
             <!-- Custom Menu -->
-            <div id="menu-industry" class="hidden absolute left-0 right-0 z-50 mt-1.5 py-1 bg-elevated border border-ink/10 rounded-xl shadow-2xl shadow-black/10 dark:shadow-black/80 backdrop-blur-md max-h-60 overflow-y-auto">
+            <div id="menu-industry" class="hidden absolute left-0 right-0 z-50 mt-1.5 py-1 bg-elevated rounded-xl shadow-xl shadow-black/10 dark:shadow-black/50 max-h-60 overflow-y-auto">
               <div onclick="selectOption('industry', 'all', 'All Industries')" class="px-3 py-1.5 text-xs text-fg-2 hover:text-fg hover:bg-ink/[0.06] cursor-pointer flex items-center justify-between transition-colors group">
-                <span class="group-hover:translate-x-0.5 transition-transform">All Industries</span>
+                <span>All Industries</span>
                 <span class="check-industry text-brand-fg text-xs font-bold" data-val="all">✓</span>
               </div>
               {% for i in industries %}
                 <div onclick="selectOption('industry', '{{ i }}', '{{ i }}')" class="px-3 py-1.5 text-xs text-fg-2 hover:text-fg hover:bg-ink/[0.06] cursor-pointer flex items-center justify-between transition-colors group">
-                  <span class="group-hover:translate-x-0.5 transition-transform truncate mr-2">{{ i }}</span>
+                  <span class="truncate mr-2">{{ i }}</span>
                   <span class="check-industry text-brand-fg text-xs font-bold hidden" data-val="{{ i }}">✓</span>
                 </div>
               {% endfor %}
@@ -94,28 +96,28 @@
             <button type="button" 
                     id="btn-min_score" 
                     onclick="toggleDropdown('min_score')"
-                    class="w-full flex items-center justify-between px-3 py-1.5 text-xs rounded-lg bg-elevated border border-ink/[0.08] text-fg-2 hover:border-ink/20 hover:bg-elevated-hover focus:outline-none focus:border-brand focus:ring-1 focus:ring-brand/30 transition-all text-left">
+                    class="w-full flex items-center justify-between px-3 py-1.5 text-xs rounded-lg bg-elevated border border-transparent text-fg-2 hover:bg-elevated-hover focus:outline-none focus:border-brand focus:ring-1 focus:ring-brand/30 transition-all text-left">
               <span id="label-min_score" class="truncate">All Scores (0+)</span>
               <svg class="h-3.5 w-3.5 text-fg-3 transition-transform duration-200 ml-1.5 shrink-0 dropdown-arrow" viewBox="0 0 20 20" fill="currentColor">
                 <path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clip-rule="evenodd" />
               </svg>
             </button>
             <!-- Custom Menu -->
-            <div id="menu-min_score" class="hidden absolute left-0 right-0 z-50 mt-1.5 py-1 bg-elevated border border-ink/10 rounded-xl shadow-2xl shadow-black/10 dark:shadow-black/80 backdrop-blur-md max-h-60 overflow-y-auto">
+            <div id="menu-min_score" class="hidden absolute left-0 right-0 z-50 mt-1.5 py-1 bg-elevated rounded-xl shadow-xl shadow-black/10 dark:shadow-black/50 max-h-60 overflow-y-auto">
               <div onclick="selectOption('min_score', '0', 'All Scores (0+)')" class="px-3 py-1.5 text-xs text-fg-2 hover:text-fg hover:bg-ink/[0.06] cursor-pointer flex items-center justify-between transition-colors group">
-                <span class="group-hover:translate-x-0.5 transition-transform">All Scores (0+)</span>
+                <span>All Scores (0+)</span>
                 <span class="check-min_score text-brand-fg text-xs font-bold" data-val="0">✓</span>
               </div>
               <div onclick="selectOption('min_score', '50', 'Medium (50+)')" class="px-3 py-1.5 text-xs text-fg-2 hover:text-fg hover:bg-ink/[0.06] cursor-pointer flex items-center justify-between transition-colors group">
-                <span class="group-hover:translate-x-0.5 transition-transform">Medium (50+)</span>
+                <span>Medium (50+)</span>
                 <span class="check-min_score text-brand-fg text-xs font-bold hidden" data-val="50">✓</span>
               </div>
               <div onclick="selectOption('min_score', '70', 'High (70+)')" class="px-3 py-1.5 text-xs text-fg-2 hover:text-fg hover:bg-ink/[0.06] cursor-pointer flex items-center justify-between transition-colors group">
-                <span class="group-hover:translate-x-0.5 transition-transform">High (70+)</span>
+                <span>High (70+)</span>
                 <span class="check-min_score text-brand-fg text-xs font-bold hidden" data-val="70">✓</span>
               </div>
               <div onclick="selectOption('min_score', '85', 'Top Tier (85+)')" class="px-3 py-1.5 text-xs text-fg-2 hover:text-fg hover:bg-ink/[0.06] cursor-pointer flex items-center justify-between transition-colors group">
-                <span class="group-hover:translate-x-0.5 transition-transform">Top Tier (85+)</span>
+                <span>Top Tier (85+)</span>
                 <span class="check-min_score text-brand-fg text-xs font-bold hidden" data-val="85">✓</span>
               </div>
             </div>
@@ -142,14 +144,14 @@
               <button 
                 hx-get="/digest/{{ d.date }}" 
                 hx-target="#digest-viewer"
-                class="w-full text-left px-2.5 py-2 rounded-lg text-xs font-medium text-fg-2 hover:text-fg hover:bg-ink/[0.04] flex items-center justify-between border border-transparent hover:border-ink/[0.05] transition-colors">
+                class="w-full text-left px-2.5 py-2 rounded-lg text-xs font-medium text-fg-2 hover:text-fg hover:bg-ink/[0.04] flex items-center justify-between transition-colors">
                 <span>{{ d.date }}</span>
                 <span class="text-[10px] px-1.5 py-0.5 rounded bg-ink/[0.04] text-fg-3">{{ d.item_count }} items</span>
               </button>
             {% endfor %}
           </div>
         {% else %}
-          <p class="text-xs text-fg-4 px-1">No digests generated yet.</p>
+          <p class="text-xs text-fg-4 px-1 py-2">No digests generated yet.</p>
         {% endif %}
       </div>
 
@@ -160,8 +162,12 @@
             {{ current_digest_html | safe }}
           </div>
         {% else %}
-          <div class="text-center py-12 text-fg-4 text-xs">
-            No digest available. Run ingestion to automatically generate today's top 10 digest.
+          <div class="text-center py-14">
+            <div class="w-11 h-11 rounded-xl bg-brand/10 text-brand-fg grid place-items-center mx-auto mb-3">
+              <i data-lucide="newspaper" class="w-5 h-5"></i>
+            </div>
+            <p class="text-sm font-semibold text-fg-2">No digest yet</p>
+            <p class="text-xs text-fg-4 mt-1 max-w-xs mx-auto">Hit <span class="font-semibold text-fg-3">Run Now</span> to ingest sources and generate today's top-10 digest.</p>
           </div>
         {% endif %}
       </div>
@@ -176,20 +182,11 @@
     const feedBtn = document.getElementById('tab-feed-btn');
     const digestBtn = document.getElementById('tab-digest-btn');
 
-    const activeClasses = 'px-3 py-1.5 text-xs font-semibold rounded-md border border-brand/30 bg-brand/10 text-brand-fg transition-colors';
-    const inactiveClasses = 'px-3 py-1.5 text-xs font-semibold rounded-md border border-transparent text-fg-3 hover:text-fg hover:bg-ink/[0.04] transition-colors';
-
-    if (tab === 'feed') {
-      feedContent.classList.remove('hidden');
-      digestContent.classList.add('hidden');
-      feedBtn.className = activeClasses;
-      digestBtn.className = inactiveClasses;
-    } else {
-      feedContent.classList.add('hidden');
-      digestContent.classList.remove('hidden');
-      digestBtn.className = activeClasses;
-      feedBtn.className = inactiveClasses;
-    }
+    const isFeed = tab === 'feed';
+    feedContent.classList.toggle('hidden', !isFeed);
+    digestContent.classList.toggle('hidden', isFeed);
+    feedBtn.setAttribute('aria-selected', String(isFeed));
+    digestBtn.setAttribute('aria-selected', String(!isFeed));
   }
 
   function toggleDropdown(name) {

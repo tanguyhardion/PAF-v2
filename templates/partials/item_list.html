@@ -1,3 +1,4 @@
+{% from "partials/score.html" import ring %}
 {% if items %}
   <div class="space-y-2 animate-fade-in">
     {% for item in items %}
@@ -5,43 +6,38 @@
            hx-get="/items/{{ item.id }}"
            hx-target="#modal-container"
            hx-swap="innerHTML">
-        <div class="flex items-start justify-between gap-4">
+        <div class="flex items-start gap-4">
+          <!-- Total score -->
+          <div class="flex flex-col items-center gap-1 pt-0.5">
+            {{ ring(item.total_score, title='Tier ' ~ (item.tier_score|round|int) ~ ' · Relevance ' ~ (item.relevance_score|round|int)) }}
+            <span class="text-[10px] text-fg-4 font-mono tracking-tight whitespace-nowrap">
+              T{{ item.tier_score|round|int }}·R{{ item.relevance_score|round|int }}
+            </span>
+          </div>
+
           <div class="flex-1 min-w-0">
-            <!-- Meta tags -->
-            <div class="flex items-center gap-2 mb-1.5 text-xs">
-              <span class="font-semibold text-brand-fg">{{ item.source_name }}</span>
-              <span class="text-fg-4">•</span>
-              <span class="px-2 py-0.5 rounded-md bg-ink/[0.05] text-fg-2 font-medium text-[11px] border border-ink/[0.06]">{{ item.theme }}</span>
-              <span class="text-fg-4">•</span>
-              <span class="text-fg-3 text-[11px]">{{ item.industry }}</span>
-              <span class="text-fg-4">•</span>
-              <span class="text-fg-4 text-[11px]">{{ item.ingested_date }}</span>
+            <!-- Source & date -->
+            <div class="flex items-center gap-2 mb-1 text-[11px]">
+              <span class="font-semibold text-brand-fg truncate">{{ item.source_name }}</span>
+              <span class="text-fg-4">·</span>
+              <span class="text-fg-4 font-mono whitespace-nowrap">{{ item.ingested_date }}</span>
             </div>
 
             <!-- Title -->
-            <h3 class="text-sm font-semibold text-fg hover:text-fg leading-snug">
+            <h3 class="text-[15px] font-semibold text-fg leading-snug tracking-tight">
               {{ item.title }}
             </h3>
 
             <!-- Summary -->
-            <p class="mt-1 text-xs text-fg-3 line-clamp-2 leading-relaxed">
+            <p class="mt-1 text-[13px] text-fg-3 line-clamp-2 leading-relaxed">
               {{ item.summary }}
             </p>
-          </div>
 
-          <!-- Total Score Badge with Breakdown Hint -->
-          <div class="flex flex-col items-end flex-shrink-0">
-            {% set s = item.total_score %}
-            <div class="px-2.5 py-0.5 rounded-md text-xs font-mono font-bold tracking-tight border 
-              {% if s >= 80 %} bg-brand/15 text-brand-fg border-brand/30
-              {% elif s >= 60 %} bg-emerald-500/10 text-emerald-400 border-emerald-500/20
-              {% elif s >= 40 %} bg-amber-500/10 text-amber-400 border-amber-500/20
-              {% else %} bg-ink/[0.04] text-fg-3 border-ink/[0.08] {% endif %}">
-              {{ s|round|int }}
+            <!-- Classification -->
+            <div class="flex flex-wrap items-center gap-1.5 mt-2.5">
+              <span class="chip chip-brand">{{ item.theme }}</span>
+              <span class="chip">{{ item.industry }}</span>
             </div>
-            <span class="text-[10px] text-fg-4 mt-1 font-mono tracking-tight">
-              T:{{ item.tier_score|round|int }} R:{{ item.relevance_score|round|int }}
-            </span>
           </div>
         </div>
       </div>
@@ -49,11 +45,10 @@
   </div>
 {% else %}
   <div class="p-12 text-center rounded-xl card">
-    <div class="w-10 h-10 rounded-full bg-ink/[0.04] border border-ink/[0.08] flex items-center justify-center mx-auto mb-3 text-fg-4">
-      <i data-lucide="inbox" class="w-5 h-5"></i>
+    <div class="w-11 h-11 rounded-xl bg-ink/[0.04] grid place-items-center mx-auto mb-3 text-fg-4">
+      <i data-lucide="search-x" class="w-5 h-5"></i>
     </div>
-    <p class="text-sm font-semibold text-fg-2">No items match your filter criteria.</p>
-    <p class="text-xs text-fg-4 mt-1 max-w-sm mx-auto">Try adjusting the keywords, selected theme, or threshold.</p>
+    <p class="text-sm font-semibold text-fg-2">No items match your filters</p>
+    <p class="text-xs text-fg-4 mt-1 max-w-sm mx-auto">Try other keywords, a different theme or industry, or a lower minimum score.</p>
   </div>
 {% endif %}
-

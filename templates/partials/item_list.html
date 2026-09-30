@@ -1,7 +1,7 @@
 {% if items %}
   <div class="space-y-2 animate-fade-in">
     {% for item in items %}
-      <div class="p-4 rounded-xl bg-[#11141b] border border-white/[0.07] hover:border-white/[0.16] hover:bg-[#141822] cursor-pointer shadow-sm shadow-black/20 hover:shadow-black/40 transition duration-150 ease-out"
+      <div class="p-4 rounded-xl card card-interactive cursor-pointer"
            hx-get="/items/{{ item.id }}"
            hx-target="#modal-container"
            hx-swap="innerHTML">
@@ -9,22 +9,22 @@
           <div class="flex-1 min-w-0">
             <!-- Meta tags -->
             <div class="flex items-center gap-2 mb-1.5 text-xs">
-              <span class="font-semibold text-[#86BC25]">{{ item.source_name }}</span>
-              <span class="text-slate-600">•</span>
-              <span class="px-2 py-0.5 rounded-md bg-white/[0.05] text-slate-300 font-medium text-[11px] border border-white/[0.06]">{{ item.theme }}</span>
-              <span class="text-slate-600">•</span>
-              <span class="text-slate-400 text-[11px]">{{ item.industry }}</span>
-              <span class="text-slate-600">•</span>
-              <span class="text-slate-500 text-[11px]">{{ item.ingested_date }}</span>
+              <span class="font-semibold text-brand-fg">{{ item.source_name }}</span>
+              <span class="text-fg-4">•</span>
+              <span class="px-2 py-0.5 rounded-md bg-ink/[0.05] text-fg-2 font-medium text-[11px] border border-ink/[0.06]">{{ item.theme }}</span>
+              <span class="text-fg-4">•</span>
+              <span class="text-fg-3 text-[11px]">{{ item.industry }}</span>
+              <span class="text-fg-4">•</span>
+              <span class="text-fg-4 text-[11px]">{{ item.ingested_date }}</span>
             </div>
 
             <!-- Title -->
-            <h3 class="text-sm font-semibold text-slate-100 hover:text-white leading-snug">
+            <h3 class="text-sm font-semibold text-fg hover:text-fg leading-snug">
               {{ item.title }}
             </h3>
 
             <!-- Summary -->
-            <p class="mt-1 text-xs text-slate-400 line-clamp-2 leading-relaxed">
+            <p class="mt-1 text-xs text-fg-3 line-clamp-2 leading-relaxed">
               {{ item.summary }}
             </p>
           </div>
@@ -32,14 +32,14 @@
           <!-- Total Score Badge with Breakdown Hint -->
           <div class="flex flex-col items-end flex-shrink-0">
             {% set s = item.total_score %}
-            <div class="px-2.5 py-0.5 rounded-md text-xs font-bold tracking-tight border 
-              {% if s >= 80 %} bg-[#86BC25]/15 text-[#86BC25] border-[#86BC25]/30
+            <div class="px-2.5 py-0.5 rounded-md text-xs font-mono font-bold tracking-tight border 
+              {% if s >= 80 %} bg-brand/15 text-brand-fg border-brand/30
               {% elif s >= 60 %} bg-emerald-500/10 text-emerald-400 border-emerald-500/20
               {% elif s >= 40 %} bg-amber-500/10 text-amber-400 border-amber-500/20
-              {% else %} bg-white/[0.04] text-slate-400 border-white/[0.08] {% endif %}">
+              {% else %} bg-ink/[0.04] text-fg-3 border-ink/[0.08] {% endif %}">
               {{ s|round|int }}
             </div>
-            <span class="text-[10px] text-slate-500 mt-1 font-mono tracking-tight">
+            <span class="text-[10px] text-fg-4 mt-1 font-mono tracking-tight">
               T:{{ item.tier_score|round|int }} R:{{ item.relevance_score|round|int }}
             </span>
           </div>
@@ -48,12 +48,12 @@
     {% endfor %}
   </div>
 {% else %}
-  <div class="p-12 text-center rounded-xl bg-[#11141b] border border-white/[0.07] shadow-sm shadow-black/20">
-    <div class="w-10 h-10 rounded-full bg-white/[0.04] border border-white/[0.08] flex items-center justify-center mx-auto mb-3 text-slate-500">
+  <div class="p-12 text-center rounded-xl card">
+    <div class="w-10 h-10 rounded-full bg-ink/[0.04] border border-ink/[0.08] flex items-center justify-center mx-auto mb-3 text-fg-4">
       <i data-lucide="inbox" class="w-5 h-5"></i>
     </div>
-    <p class="text-sm font-semibold text-slate-300">No items match your filter criteria.</p>
-    <p class="text-xs text-slate-500 mt-1 max-w-sm mx-auto">Try adjusting the keywords, selected theme, or threshold.</p>
+    <p class="text-sm font-semibold text-fg-2">No items match your filter criteria.</p>
+    <p class="text-xs text-fg-4 mt-1 max-w-sm mx-auto">Try adjusting the keywords, selected theme, or threshold.</p>
   </div>
 {% endif %}
 

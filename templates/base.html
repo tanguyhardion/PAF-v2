@@ -209,6 +209,12 @@
       color: rgb(var(--brand-fg));
       background-color: rgba(134, 188, 37, 0.14);
     }
+    .chip-success { color: #047857; background-color: rgba(16, 185, 129, 0.12); }
+    .chip-danger  { color: #be123c; background-color: rgba(244, 63, 94, 0.12); }
+    .chip-warning { color: #b45309; background-color: rgba(245, 158, 11, 0.14); }
+    .dark .chip-success { color: #34d399; }
+    .dark .chip-danger  { color: #fb7185; }
+    .dark .chip-warning { color: #fbbf24; }
 
     /* Segmented control (tabs) */
     .segmented {
@@ -372,7 +378,7 @@
       <div class="flex items-center gap-6">
         <a href="/" class="flex items-center gap-2.5 text-fg" aria-label="AI & Data Watch home">
           {% with logo_class='w-8 h-8 shrink-0' %}{% include "partials/logo.svg" %}{% endwith %}
-          <span class="text-[15px] font-semibold tracking-tight text-fg">
+          <span class="text-[15px] font-semibold tracking-tight text-fg whitespace-nowrap">
             <span class="sm:hidden">AI&amp;D Watch</span>
             <span class="hidden sm:inline">AI &amp; Data Watch</span>
           </span>
@@ -381,6 +387,9 @@
         <nav class="hidden md:flex items-center gap-1">
           <a href="/" class="px-3.5 py-1.5 rounded-full text-[13px] font-medium transition-colors {% if active_page == 'feed' or not active_page %}bg-fg text-canvas{% else %}text-fg-3 hover:text-fg hover:bg-ink/5{% endif %}">
             Feed &amp; Digest
+          </a>
+          <a href="/runs" class="px-3.5 py-1.5 rounded-full text-[13px] font-medium transition-colors {% if active_page == 'runs' %}bg-fg text-canvas{% else %}text-fg-3 hover:text-fg hover:bg-ink/5{% endif %}">
+            Runs
           </a>
           <a href="/settings" class="px-3.5 py-1.5 rounded-full text-[13px] font-medium transition-colors {% if active_page == 'settings' %}bg-fg text-canvas{% else %}text-fg-3 hover:text-fg hover:bg-ink/5{% endif %}">
             Settings
@@ -396,6 +405,9 @@
           <i data-lucide="sun" class="w-4 h-4 hidden dark:block"></i>
           <i data-lucide="moon" class="w-4 h-4 block dark:hidden"></i>
         </button>
+        <a href="/runs" class="md:hidden grid place-items-center w-9 h-9 text-fg-3 hover:text-fg rounded-full hover:bg-ink/5 transition-colors" title="Runs">
+          <i data-lucide="activity" class="w-4 h-4"></i>
+        </a>
         <a href="/settings" class="md:hidden grid place-items-center w-9 h-9 text-fg-3 hover:text-fg rounded-full hover:bg-ink/5 transition-colors" title="Settings">
           <i data-lucide="settings" class="w-4 h-4"></i>
         </a>

@@ -62,7 +62,7 @@ class _Backend(ABC):
     def get_all_digests(self, limit: int) -> List[Dict[str, Any]]: ...
 
     @abstractmethod
-    def start_ingestion_run(self, started_at: str) -> int: ...
+    def start_ingestion_run(self, started_at: str, trigger: str) -> int: ...
 
     @abstractmethod
     def finish_ingestion_run(
@@ -72,7 +72,14 @@ class _Backend(ABC):
         status: str,
         items_ingested: int,
         errors_logged: str,
+        llm_usage: str,
     ) -> None: ...
+
+    @abstractmethod
+    def get_ingestion_runs(self, limit: int) -> List[Dict[str, Any]]: ...
+
+    @abstractmethod
+    def mark_interrupted_runs(self, finished_at: str) -> int: ...
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -165,6 +172,12 @@ class SQLiteBackend(_Backend):
                 errors_logged   TEXT
             );
         """)
+
+        # Columns added after the first release
+        existing = {row["name"] for row in c.execute("PRAGMA table_info(ingestion_runs)")}
+        for column in ("triggered_by", "llm_usage"):
+            if column not in existing:
+                c.execute(f"ALTER TABLE ingestion_runs ADD COLUMN {column} TEXT")
 
         conn.commit()
         conn.close()
@@ -299,12 +312,12 @@ class SQLiteBackend(_Backend):
         conn.close()
         return [dict(r) for r in rows]
 
-    def start_ingestion_run(self, started_at: str) -> int:
+    def start_ingestion_run(self, started_at: str, trigger: str) -> int:
         conn = self._connect()
         c = conn.cursor()
         c.execute(
-            "INSERT INTO ingestion_runs (started_at, status) VALUES (?, ?)",
-            (started_at, "RUNNING"),
+            "INSERT INTO ingestion_runs (started_at, status, triggered_by) VALUES (?, ?, ?)",
+            (started_at, "RUNNING", trigger),
         )
         run_id = c.lastrowid
         conn.commit()
@@ -318,17 +331,38 @@ class SQLiteBackend(_Backend):
         status: str,
         items_ingested: int,
         errors_logged: str,
+        llm_usage: str,
     ) -> None:
         conn = self._connect()
         c = conn.cursor()
         c.execute(
             """UPDATE ingestion_runs
-               SET finished_at = ?, status = ?, items_ingested = ?, errors_logged = ?
+               SET finished_at = ?, status = ?, items_ingested = ?, errors_logged = ?, llm_usage = ?
                WHERE id = ?""",
-            (finished_at, status, items_ingested, errors_logged, run_id),
+            (finished_at, status, items_ingested, errors_logged, llm_usage, run_id),
         )
         conn.commit()
         conn.close()
+
+    def get_ingestion_runs(self, limit: int = 50) -> List[Dict[str, Any]]:
+        conn = self._connect()
+        c = conn.cursor()
+        c.execute("SELECT * FROM ingestion_runs ORDER BY id DESC LIMIT ?", (limit,))
+        rows = c.fetchall()
+        conn.close()
+        return [dict(r) for r in rows]
+
+    def mark_interrupted_runs(self, finished_at: str) -> int:
+        conn = self._connect()
+        c = conn.cursor()
+        c.execute(
+            "UPDATE ingestion_runs SET status = 'INTERRUPTED', finished_at = ? WHERE status = 'RUNNING'",
+            (finished_at,),
+        )
+        count = c.rowcount
+        conn.commit()
+        conn.close()
+        return count
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -418,6 +452,10 @@ class PostgresBackend(_Backend):
                     errors_logged  TEXT
                 );
             """)
+
+            # Columns added after the first release
+            c.execute("ALTER TABLE ingestion_runs ADD COLUMN IF NOT EXISTS triggered_by TEXT;")
+            c.execute("ALTER TABLE ingestion_runs ADD COLUMN IF NOT EXISTS llm_usage TEXT;")
 
             conn.commit()
         finally:
@@ -572,13 +610,13 @@ class PostgresBackend(_Backend):
         finally:
             self._put_conn(conn)
 
-    def start_ingestion_run(self, started_at: str) -> int:
+    def start_ingestion_run(self, started_at: str, trigger: str) -> int:
         conn = self._get_conn()
         try:
             c = conn.cursor()
             c.execute(
-                "INSERT INTO ingestion_runs (started_at, status) VALUES (%s, %s) RETURNING id",
-                (started_at, "RUNNING"),
+                "INSERT INTO ingestion_runs (started_at, status, triggered_by) VALUES (%s, %s, %s) RETURNING id",
+                (started_at, "RUNNING", trigger),
             )
             run_id = c.fetchone()[0]
             conn.commit()
@@ -593,17 +631,41 @@ class PostgresBackend(_Backend):
         status: str,
         items_ingested: int,
         errors_logged: str,
+        llm_usage: str,
     ) -> None:
         conn = self._get_conn()
         try:
             c = conn.cursor()
             c.execute(
                 """UPDATE ingestion_runs
-                   SET finished_at = %s, status = %s, items_ingested = %s, errors_logged = %s
+                   SET finished_at = %s, status = %s, items_ingested = %s, errors_logged = %s, llm_usage = %s
                    WHERE id = %s""",
-                (finished_at, status, items_ingested, errors_logged, run_id),
+                (finished_at, status, items_ingested, errors_logged, llm_usage, run_id),
             )
             conn.commit()
+        finally:
+            self._put_conn(conn)
+
+    def get_ingestion_runs(self, limit: int = 50) -> List[Dict[str, Any]]:
+        conn = self._get_conn()
+        try:
+            c = conn.cursor()
+            c.execute("SELECT * FROM ingestion_runs ORDER BY id DESC LIMIT %s", (limit,))
+            return self._rows_to_dicts(c)
+        finally:
+            self._put_conn(conn)
+
+    def mark_interrupted_runs(self, finished_at: str) -> int:
+        conn = self._get_conn()
+        try:
+            c = conn.cursor()
+            c.execute(
+                "UPDATE ingestion_runs SET status = 'INTERRUPTED', finished_at = %s WHERE status = 'RUNNING'",
+                (finished_at,),
+            )
+            count = c.rowcount
+            conn.commit()
+            return count
         finally:
             self._put_conn(conn)
 
@@ -703,9 +765,9 @@ def get_all_digests(limit: int = 30, db_path: Optional[str] = None) -> List[Dict
     return get_backend(db_path).get_all_digests(limit)
 
 
-def start_ingestion_run(started_at: str) -> int:
+def start_ingestion_run(started_at: str, trigger: str = "manual") -> int:
     """Insert a new ingestion_runs row and return its id."""
-    return get_backend().start_ingestion_run(started_at)
+    return get_backend().start_ingestion_run(started_at, trigger)
 
 
 def finish_ingestion_run(
@@ -714,6 +776,17 @@ def finish_ingestion_run(
     status: str,
     items_ingested: int,
     errors_logged: str,
+    llm_usage: str = "",
 ) -> None:
     """Update an ingestion_runs row with the final status."""
-    get_backend().finish_ingestion_run(run_id, finished_at, status, items_ingested, errors_logged)
+    get_backend().finish_ingestion_run(run_id, finished_at, status, items_ingested, errors_logged, llm_usage)
+
+
+def get_ingestion_runs(limit: int = 50) -> List[Dict[str, Any]]:
+    """Most recent ingestion runs, newest first."""
+    return get_backend().get_ingestion_runs(limit)
+
+
+def mark_interrupted_runs() -> int:
+    """Flag runs left as RUNNING by a previous process (crash or restart) as INTERRUPTED."""
+    return get_backend().mark_interrupted_runs(datetime.now().isoformat())

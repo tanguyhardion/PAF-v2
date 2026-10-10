@@ -1,7 +1,9 @@
+import json
 import logging
 import time
 from datetime import datetime, timezone
-from typing import List, Dict, Any, Optional
+from collections import Counter
+from typing import Callable, List, Dict, Any, Optional
 import feedparser
 from duckduckgo_search import DDGS
 
@@ -82,50 +84,115 @@ class IngestionPipeline:
             logger.error(f"Error fetching DuckDuckGo query '{query}': {e}")
         return raw_items
 
-    def run_pipeline(self) -> Dict[str, Any]:
+    def run_pipeline(
+        self,
+        triggered_by: str = "manual",
+        progress: Optional[Callable[[Dict[str, Any]], None]] = None,
+    ) -> Dict[str, Any]:
         """
         Executes full ingestion run:
         1. Collects candidates from RSS and DuckDuckGo.
         2. Pre-parses (canonical URL, 48h check, dedupe against DB).
-        3. LLM analysis (with fallback models).
+        3. LLM analysis (with provider/model fallback).
         4. Scoring & DB storage.
         5. Generates daily digest.
+
+        `progress`, if given, is called with partial state updates as the run advances.
         """
+        report = progress or (lambda update: None)
         start_time = datetime.now()
         logger.info("Starting ingestion pipeline run...")
 
         # Record in ingestion_runs
-        run_id = start_ingestion_run(start_time.isoformat())
+        run_id = start_ingestion_run(start_time.isoformat(), triggered_by)
 
-        errors_logged = []
+        errors_logged: List[str] = []
+        llm_usage: Counter = Counter()
         items_ingested = 0
-        candidates = []
+
+        def log_error(msg: str) -> None:
+            errors_logged.append(msg)
+            report({"errors": len(errors_logged)})
+
+        try:
+            candidates = self._collect_candidates(report, log_error)
+            items_ingested = self._process_candidates(candidates, report, log_error, llm_usage)
+
+            # 6. Generate Daily Digest
+            report({"stage": "Generating digest", "current_item": None})
+            try:
+                generate_daily_digest(target_date=datetime.now().strftime("%Y-%m-%d"), db_path=self.db_path)
+            except Exception as e:
+                msg = f"Failed to generate daily digest: {e}"
+                logger.error(msg)
+                log_error(msg)
+            status = "SUCCESS"
+        except Exception as e:
+            logger.exception("Ingestion run crashed")
+            errors_logged.append(f"Run aborted: {e}")
+            status = "FAILED"
+
+        # Update run status
+        finish_time = datetime.now()
+        finish_ingestion_run(
+            run_id=run_id,
+            finished_at=finish_time.isoformat(),
+            status=status,
+            items_ingested=items_ingested,
+            errors_logged="\n".join(errors_logged),
+            llm_usage=json.dumps(dict(llm_usage)),
+        )
+
+        logger.info(f"Ingestion run finished ({status}). Ingested {items_ingested} items. Errors: {len(errors_logged)}")
+        return {
+            "run_id": run_id,
+            "status": status,
+            "items_ingested": items_ingested,
+            "errors_count": len(errors_logged),
+            "duration_seconds": (finish_time - start_time).total_seconds(),
+        }
+
+    def _collect_candidates(self, report, log_error) -> List[Dict[str, Any]]:
+        candidates: List[Dict[str, Any]] = []
+        sources_total = len(self.config.sources.rss) + len(self.config.sources.search_queries)
+        sources_done = 0
+        report({"stage": "Collecting sources", "sources_done": 0, "sources_total": sources_total})
 
         # 1. RSS Feeds
         for rss in self.config.sources.rss:
+            report({"current_item": rss.name})
             try:
-                feed_items = self.fetch_rss_items(rss.name, rss.url, rss.tier)
-                candidates.extend(feed_items)
+                candidates.extend(self.fetch_rss_items(rss.name, rss.url, rss.tier))
             except Exception as e:
                 msg = f"RSS Source {rss.name} failed: {e}"
                 logger.error(msg)
-                errors_logged.append(msg)
+                log_error(msg)
+            sources_done += 1
+            report({"sources_done": sources_done, "candidates": len(candidates)})
 
         # 2. DuckDuckGo Queries
         for q in self.config.sources.search_queries:
+            report({"current_item": q.name})
             try:
-                search_items = self.fetch_duckduckgo_items(q.name, q.query, q.tier, q.max_results)
-                candidates.extend(search_items)
+                candidates.extend(self.fetch_duckduckgo_items(q.name, q.query, q.tier, q.max_results))
             except Exception as e:
                 msg = f"Search Source {q.name} failed: {e}"
                 logger.error(msg)
-                errors_logged.append(msg)
+                log_error(msg)
+            sources_done += 1
+            report({"sources_done": sources_done, "candidates": len(candidates)})
 
+        return candidates
+
+    def _process_candidates(self, candidates, report, log_error, llm_usage: Counter) -> int:
         now_utc = datetime.now(timezone.utc)
         today_str = datetime.now().strftime("%Y-%m-%d")
+        items_ingested = 0
+        report({"stage": "Analyzing items", "processed": 0, "current_item": None})
 
         # 3. Deterministic Pre-parsing & Processing
-        for item in candidates:
+        for processed, item in enumerate(candidates, start=1):
+            report({"processed": processed - 1})
             raw_url = item.get("url", "")
             canonical_url = canonicalize_url(raw_url)
             if not canonical_url:
@@ -144,6 +211,8 @@ class IngestionPipeline:
             if not raw_title:
                 continue
 
+            report({"current_item": raw_title})
+
             # Extract clean body text
             clean_text = extract_article_text(canonical_url, fallback_snippet=item.get("snippet", ""))
 
@@ -161,11 +230,14 @@ class IngestionPipeline:
             except Exception as e:
                 msg = f"LLM parsing exception for {canonical_url}: {e}"
                 logger.warning(msg)
-                errors_logged.append(msg)
+                log_error(msg)
 
             if not llm_result:
                 # LLM failed or malformed twice, skip item as per requirements
                 continue
+
+            llm_usage[llm_result["llm_model"]] += 1
+            report({"current_model": llm_result["llm_model"], "llm_usage": dict(llm_usage)})
 
             # 5. Compute Scoring
             scores = compute_item_score(
@@ -200,29 +272,7 @@ class IngestionPipeline:
             inserted_id = insert_item(db_item, self.db_path)
             if inserted_id:
                 items_ingested += 1
+                report({"items_ingested": items_ingested})
 
-        # 6. Generate Daily Digest
-        try:
-            generate_daily_digest(target_date=today_str, db_path=self.db_path)
-        except Exception as e:
-            msg = f"Failed to generate daily digest: {e}"
-            logger.error(msg)
-            errors_logged.append(msg)
-
-        # Update run status
-        finish_time = datetime.now()
-        finish_ingestion_run(
-            run_id=run_id,
-            finished_at=finish_time.isoformat(),
-            status="SUCCESS",
-            items_ingested=items_ingested,
-            errors_logged="\n".join(errors_logged),
-        )
-
-        logger.info(f"Ingestion run finished. Ingested {items_ingested} items. Errors: {len(errors_logged)}")
-        return {
-            "run_id": run_id,
-            "items_ingested": items_ingested,
-            "errors_count": len(errors_logged),
-            "duration_seconds": (finish_time - start_time).total_seconds(),
-        }
+        report({"processed": len(candidates)})
+        return items_ingested

@@ -91,7 +91,7 @@ class LLMProvider(ABC):
                 result = self._chain_for(model_name).invoke(inputs)
                 if result:
                     self._current_model_index = idx
-                    return normalize(result)
+                    return {**normalize(result), "llm_model": f"{self.name}/{model_name}"}
             except Exception as e:
                 logger.warning(f"[{self.name}] Model {model_name} failed: {e}. Trying next model...")
 

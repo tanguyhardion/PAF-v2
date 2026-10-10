@@ -1,0 +1,52 @@
+{% set status_styles = {
+  'SUCCESS': 'chip-success',
+  'RUNNING': 'chip-brand',
+  'FAILED': 'chip-danger',
+  'INTERRUPTED': 'chip-warning',
+} %}
+{% if runs %}
+  <div class="space-y-2.5">
+    {% for run in runs %}
+      {% set errors = (run.errors_logged or '').split('\n') | select | list %}
+      {% set usage = run.llm_usage | parse_json if run.llm_usage else {} %}
+      <details class="card rounded-2xl group">
+        <summary class="p-4 sm:p-5 cursor-pointer list-none flex flex-wrap items-center gap-x-5 gap-y-2">
+          <span class="chip {{ status_styles.get(run.status, '') }}">{{ run.status | title }}</span>
+          <span class="font-mono text-sm text-fg">{{ run.started_at | datetime }}</span>
+          <span class="text-xs text-fg-3">{{ (run.triggered_by or 'unknown') | title }}</span>
+          <span class="flex-1"></span>
+          <span class="text-xs text-fg-3"><span class="font-mono text-fg-2">{{ run.items_ingested or 0 }}</span> item{{ '' if (run.items_ingested or 0) == 1 else 's' }}</span>
+          <span class="text-xs {{ 'text-rose-600 dark:text-rose-400' if errors else 'text-fg-3' }}"><span class="font-mono">{{ errors | length }}</span> error{{ '' if errors | length == 1 else 's' }}</span>
+          <span class="text-xs text-fg-3 font-mono w-16 text-right">{{ run | run_duration }}</span>
+        </summary>
+        <div class="px-4 sm:px-5 pb-5 space-y-4 text-sm">
+          <div>
+            <p class="text-xs text-fg-4 mb-1.5">AI models used</p>
+            {% if usage %}
+              <div class="flex flex-wrap gap-1.5">
+                {% for model, count in usage | dictsort(by='value', reverse=true) %}
+                  <span class="chip font-mono">{{ model }} · {{ count }}</span>
+                {% endfor %}
+              </div>
+            {% else %}
+              <p class="text-fg-3">{{ 'Not recorded for this run.' if run.llm_usage is none else 'No items were analyzed.' }}</p>
+            {% endif %}
+          </div>
+          <div>
+            <p class="text-xs text-fg-4 mb-1.5">Errors</p>
+            {% if errors %}
+              <ul class="space-y-1 font-mono text-xs text-fg-2 max-h-64 overflow-y-auto">
+                {% for e in errors %}<li class="break-words">{{ e }}</li>{% endfor %}
+              </ul>
+            {% else %}
+              <p class="text-fg-3">None.</p>
+            {% endif %}
+          </div>
+          <p class="text-xs text-fg-4">Finished {{ run.finished_at | datetime }}</p>
+        </div>
+      </details>
+    {% endfor %}
+  </div>
+{% else %}
+  <div class="card rounded-2xl p-8 text-center text-sm text-fg-3">No runs yet.</div>
+{% endif %}

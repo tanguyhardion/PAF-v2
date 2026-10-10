@@ -1,5 +1,7 @@
 import logging
-from typing import Optional
+import threading
+from datetime import datetime
+from typing import Any, Dict, Optional
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
 
@@ -9,30 +11,71 @@ from aidwatch.ingest import IngestionPipeline
 logger = logging.getLogger("aidwatch.scheduler")
 
 _scheduler: Optional[BackgroundScheduler] = None
-_is_running_manual: bool = False
-_last_run_info: dict = {"status": "IDLE", "last_run_time": None, "items": 0}
+JOB_ID = "daily_aidwatch_ingestion"
+
+# Only one ingestion (manual or scheduled) may run at a time.
+_run_lock = threading.Lock()
+_state_lock = threading.Lock()
+_current_run: Optional[Dict[str, Any]] = None
+_last_run_info: dict = {"status": "IDLE", "duration_seconds": None, "items": 0}
+
 
 def get_scheduler_status() -> dict:
-    global _is_running_manual, _last_run_info
     return {
-        "is_running": _is_running_manual,
+        "is_running": _run_lock.locked(),
         **_last_run_info
     }
 
-def run_ingestion_job():
-    global _is_running_manual, _last_run_info
-    if _is_running_manual:
+
+def get_current_run() -> Optional[Dict[str, Any]]:
+    """Snapshot of the in-progress run's live progress, or None when idle."""
+    with _state_lock:
+        if _current_run is None:
+            return None
+        return {**_current_run, "llm_usage": dict(_current_run.get("llm_usage", {}))}
+
+
+def get_next_run_time() -> Optional[datetime]:
+    if _scheduler is None or not _scheduler.running:
+        return None
+    job = _scheduler.get_job(JOB_ID)
+    return job.next_run_time if job else None
+
+
+def _update_progress(update: Dict[str, Any]) -> None:
+    with _state_lock:
+        if _current_run is not None:
+            _current_run.update(update)
+
+
+def run_ingestion_job(triggered_by: str = "scheduled"):
+    global _current_run, _last_run_info
+    if not _run_lock.acquire(blocking=False):
         logger.warning("Ingestion job is already running.")
         return
 
-    _is_running_manual = True
+    with _state_lock:
+        _current_run = {
+            "triggered_by": triggered_by,
+            "started_at": datetime.now(),
+            "stage": "Starting",
+            "sources_done": 0,
+            "sources_total": 0,
+            "candidates": 0,
+            "processed": 0,
+            "items_ingested": 0,
+            "errors": 0,
+            "current_item": None,
+            "current_model": None,
+            "llm_usage": {},
+        }
     _last_run_info["status"] = "RUNNING"
     try:
         pipeline = IngestionPipeline()
-        result = pipeline.run_pipeline()
+        result = pipeline.run_pipeline(triggered_by=triggered_by, progress=_update_progress)
         _last_run_info = {
-            "status": "COMPLETED",
-            "last_run_time": result.get("duration_seconds"),
+            "status": result.get("status", "COMPLETED"),
+            "duration_seconds": result.get("duration_seconds"),
             "items": result.get("items_ingested", 0),
             "errors": result.get("errors_count", 0)
         }
@@ -43,7 +86,9 @@ def run_ingestion_job():
             "error": str(e)
         }
     finally:
-        _is_running_manual = False
+        with _state_lock:
+            _current_run = None
+        _run_lock.release()
 
 def init_scheduler(config: Optional[AppConfig] = None):
     global _scheduler
@@ -57,7 +102,7 @@ def init_scheduler(config: Optional[AppConfig] = None):
     _scheduler.add_job(
         run_ingestion_job,
         trigger=trigger,
-        id="daily_aidwatch_ingestion",
+        id=JOB_ID,
         name="Daily AI&D Watch Ingestion",
         replace_existing=True
     )
@@ -73,7 +118,7 @@ def reschedule_job(config: AppConfig) -> None:
         
     try:
         new_trigger = CronTrigger(hour=config.schedule.hour, minute=config.schedule.minute)
-        _scheduler.reschedule_job("daily_aidwatch_ingestion", trigger=new_trigger)
+        _scheduler.reschedule_job(JOB_ID, trigger=new_trigger)
         logger.info(f"Rescheduled daily ingestion to {config.schedule.hour:02d}:{config.schedule.minute:02d}.")
     except Exception as e:
         logger.error(f"Failed to reschedule job: {e}")

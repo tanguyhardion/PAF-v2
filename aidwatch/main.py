@@ -2,6 +2,7 @@ import os
 import json
 import logging
 import markdown as md_parser
+from datetime import datetime
 from contextlib import asynccontextmanager
 from typing import Optional
 
@@ -28,9 +29,18 @@ from aidwatch.db import (
     get_items,
     get_item_by_id,
     get_digest,
-    get_all_digests
+    get_all_digests,
+    get_ingestion_runs,
+    mark_interrupted_runs,
 )
-from aidwatch.scheduler import init_scheduler, run_ingestion_job, get_scheduler_status, reschedule_job
+from aidwatch.scheduler import (
+    init_scheduler,
+    run_ingestion_job,
+    get_scheduler_status,
+    get_current_run,
+    get_next_run_time,
+    reschedule_job,
+)
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
 logger = logging.getLogger("aidwatch.main")
@@ -39,6 +49,10 @@ logger = logging.getLogger("aidwatch.main")
 async def lifespan(app: FastAPI):
     # Startup: init db & scheduler
     init_db()
+    # Runs still marked RUNNING belong to a previous process that stopped mid-run
+    interrupted = mark_interrupted_runs()
+    if interrupted:
+        logger.warning(f"Marked {interrupted} unfinished ingestion run(s) as INTERRUPTED.")
     try:
         init_scheduler()
     except Exception as e:
@@ -61,6 +75,66 @@ def parse_json(value: str):
         return {}
 
 templates.env.filters["parse_json"] = parse_json
+
+
+def _to_datetime(value) -> Optional[datetime]:
+    if not value:
+        return None
+    if isinstance(value, datetime):
+        return value
+    try:
+        return datetime.fromisoformat(value)
+    except ValueError:
+        return None
+
+
+def format_datetime(value) -> str:
+    dt = _to_datetime(value)
+    return dt.strftime("%Y-%m-%d %H:%M") if dt else "—"
+
+
+def format_duration(seconds) -> str:
+    if seconds is None:
+        return "—"
+    seconds = int(seconds)
+    if seconds < 60:
+        return f"{seconds}s"
+    minutes, seconds = divmod(seconds, 60)
+    if minutes < 60:
+        return f"{minutes}m {seconds:02d}s"
+    hours, minutes = divmod(minutes, 60)
+    return f"{hours}h {minutes:02d}m"
+
+
+def run_duration(run: dict) -> str:
+    start, end = _to_datetime(run.get("started_at")), _to_datetime(run.get("finished_at"))
+    if not start or not end:
+        return "—"
+    return format_duration((end - start).total_seconds())
+
+
+def time_until(value) -> str:
+    dt = _to_datetime(value)
+    if not dt:
+        return ""
+    now = datetime.now(dt.tzinfo) if dt.tzinfo else datetime.now()
+    seconds = (dt - now).total_seconds()
+    return "now" if seconds <= 0 else "in " + format_duration(seconds)
+
+
+def time_since(value) -> str:
+    dt = _to_datetime(value)
+    if not dt:
+        return ""
+    now = datetime.now(dt.tzinfo) if dt.tzinfo else datetime.now()
+    return format_duration(max((now - dt).total_seconds(), 0))
+
+
+templates.env.filters["datetime"] = format_datetime
+templates.env.filters["duration"] = format_duration
+templates.env.filters["run_duration"] = run_duration
+templates.env.filters["time_until"] = time_until
+templates.env.filters["time_since"] = time_since
 
 @app.get("/", response_class=HTMLResponse)
 async def index(request: Request):
@@ -148,7 +222,7 @@ async def view_digest(request: Request, target_date: str):
 async def trigger_run(request: Request, background_tasks: BackgroundTasks):
     status = get_scheduler_status()
     if not status.get("is_running"):
-        background_tasks.add_task(run_ingestion_job)
+        background_tasks.add_task(run_ingestion_job, triggered_by="manual")
     return templates.TemplateResponse(
         request=request,
         name="partials/run_button.html",
@@ -162,6 +236,35 @@ async def check_run_status(request: Request):
         request=request,
         name="partials/run_button.html",
         context={"status": status}
+    )
+
+def _live_run_context() -> dict:
+    return {"current_run": get_current_run(), "next_run_time": get_next_run_time()}
+
+
+@app.get("/runs", response_class=HTMLResponse)
+async def runs_page(request: Request):
+    return templates.TemplateResponse(
+        request=request,
+        name="runs.html",
+        context={**_live_run_context(), "runs": get_ingestion_runs(limit=50), "active_page": "runs"}
+    )
+
+@app.get("/runs/live", response_class=HTMLResponse)
+async def runs_live(request: Request, was_running: int = Query(0)):
+    context = _live_run_context()
+    response = templates.TemplateResponse(request=request, name="partials/run_live.html", context=context)
+    # A run started or finished since the last poll: tell the history table to reload
+    if bool(was_running) != (context["current_run"] is not None):
+        response.headers["HX-Trigger"] = "runs-changed"
+    return response
+
+@app.get("/runs/history", response_class=HTMLResponse)
+async def runs_history(request: Request):
+    return templates.TemplateResponse(
+        request=request,
+        name="partials/run_history.html",
+        context={"runs": get_ingestion_runs(limit=50)}
     )
 
 @app.get("/settings", response_class=HTMLResponse)

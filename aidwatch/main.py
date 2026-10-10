@@ -10,6 +10,7 @@ load_dotenv()
 
 from fastapi import FastAPI, Request, Query, BackgroundTasks
 from fastapi.responses import HTMLResponse
+from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from aidwatch.config import (
@@ -46,6 +47,8 @@ async def lifespan(app: FastAPI):
     # Shutdown
 
 app = FastAPI(title="AI & Data Watch", lifespan=lifespan)
+
+app.mount("/static", StaticFiles(directory="static"), name="static")
 
 # Template setup
 templates = Jinja2Templates(directory="templates")

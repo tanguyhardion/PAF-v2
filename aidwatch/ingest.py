@@ -20,7 +20,7 @@ from aidwatch.parser import (
     extract_article_text,
 )
 from aidwatch.scorer import compute_item_score
-from aidwatch.llm import GeminiClient
+from aidwatch.llm import LLMClient
 from aidwatch.digest import generate_daily_digest
 
 logger = logging.getLogger("aidwatch.ingest")
@@ -30,7 +30,7 @@ class IngestionPipeline:
     def __init__(self, config: Optional[AppConfig] = None, db_path: Optional[str] = None):
         self.config = config or load_config()
         self.db_path = db_path
-        self.llm = GeminiClient()
+        self.llm = LLMClient()
         init_db(self.db_path)
 
     def fetch_rss_items(self, source_name: str, feed_url: str, tier: str) -> List[Dict[str, Any]]:

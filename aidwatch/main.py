@@ -9,11 +9,20 @@ from typing import Optional
 from dotenv import load_dotenv
 load_dotenv()
 
-from fastapi import FastAPI, Request, Query, BackgroundTasks
-from fastapi.responses import HTMLResponse
+from fastapi import FastAPI, Request, Query, BackgroundTasks, Depends, Form
+from fastapi.responses import HTMLResponse, RedirectResponse
+from starlette.middleware.sessions import SessionMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
+from aidwatch.auth import (
+    check_credentials,
+    is_admin,
+    login_redirect,
+    require_admin,
+    safe_next,
+    session_secret,
+)
 from aidwatch.config import (
     load_config,
     save_config,
@@ -62,6 +71,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="AI & Data Watch", lifespan=lifespan)
 
+app.add_middleware(SessionMiddleware, secret_key=session_secret(), same_site="lax")
 app.mount("/static", StaticFiles(directory="static"), name="static")
 
 # Template setup
@@ -75,6 +85,8 @@ def parse_json(value: str):
         return {}
 
 templates.env.filters["parse_json"] = parse_json
+# Every template can check `is_admin(request)` to show or hide admin controls
+templates.env.globals["is_admin"] = is_admin
 
 
 def _to_datetime(value) -> Optional[datetime]:
@@ -218,7 +230,39 @@ async def view_digest(request: Request, target_date: str):
         context={"digest": digest, "html_content": html_content}
     )
 
-@app.post("/run", response_class=HTMLResponse)
+@app.get("/login", response_class=HTMLResponse)
+async def login_page(request: Request, next: str = Query("/")):
+    if is_admin(request):
+        return RedirectResponse(safe_next(next), status_code=303)
+    return templates.TemplateResponse(
+        request=request,
+        name="login.html",
+        context={"next": safe_next(next), "active_page": "login"}
+    )
+
+@app.post("/login", response_class=HTMLResponse)
+async def login(
+    request: Request,
+    username: str = Form(""),
+    password: str = Form(""),
+    next: str = Form("/"),
+):
+    if check_credentials(username, password):
+        request.session["is_admin"] = True
+        return RedirectResponse(safe_next(next), status_code=303)
+    return templates.TemplateResponse(
+        request=request,
+        name="login.html",
+        context={"next": safe_next(next), "username": username, "error": "Wrong username or password.", "active_page": "login"},
+        status_code=401,
+    )
+
+@app.post("/logout")
+async def logout(request: Request):
+    request.session.clear()
+    return RedirectResponse("/", status_code=303)
+
+@app.post("/run", response_class=HTMLResponse, dependencies=[Depends(require_admin)])
 async def trigger_run(request: Request, background_tasks: BackgroundTasks):
     status = get_scheduler_status()
     if not status.get("is_running"):
@@ -269,6 +313,8 @@ async def runs_history(request: Request):
 
 @app.get("/settings", response_class=HTMLResponse)
 async def settings_page(request: Request):
+    if not is_admin(request):
+        return login_redirect(request)
     config = load_config()
     return templates.TemplateResponse(
         request=request,
@@ -279,7 +325,7 @@ async def settings_page(request: Request):
         }
     )
 
-@app.post("/settings", response_class=HTMLResponse)
+@app.post("/settings", response_class=HTMLResponse, dependencies=[Depends(require_admin)])
 async def save_settings(request: Request):
     form = await request.form()
     success_message = None

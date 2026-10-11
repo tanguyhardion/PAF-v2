@@ -391,9 +391,11 @@
           <a href="/runs" class="px-3.5 py-1.5 rounded-full text-[13px] font-medium transition-colors {% if active_page == 'runs' %}bg-fg text-canvas{% else %}text-fg-3 hover:text-fg hover:bg-ink/5{% endif %}">
             Runs
           </a>
+          {% if is_admin(request) %}
           <a href="/settings" class="px-3.5 py-1.5 rounded-full text-[13px] font-medium transition-colors {% if active_page == 'settings' %}bg-fg text-canvas{% else %}text-fg-3 hover:text-fg hover:bg-ink/5{% endif %}">
             Settings
           </a>
+          {% endif %}
         </nav>
       </div>
 
@@ -408,12 +410,26 @@
         <a href="/runs" class="md:hidden grid place-items-center w-9 h-9 text-fg-3 hover:text-fg rounded-full hover:bg-ink/5 transition-colors" title="Runs">
           <i data-lucide="activity" class="w-4 h-4"></i>
         </a>
+        {% if is_admin(request) %}
         <a href="/settings" class="md:hidden grid place-items-center w-9 h-9 text-fg-3 hover:text-fg rounded-full hover:bg-ink/5 transition-colors" title="Settings">
           <i data-lucide="settings" class="w-4 h-4"></i>
         </a>
+        {# On mobile, logging out lives on the Settings page to keep the header on one line #}
+        <form method="post" action="/logout" class="hidden md:block">
+          <button type="submit" class="grid place-items-center w-9 h-9 text-fg-3 hover:text-fg rounded-full hover:bg-ink/5 transition-colors" title="Log out" aria-label="Log out">
+            <i data-lucide="log-out" class="w-4 h-4"></i>
+          </button>
+        </form>
         <div id="run-button-container" hx-get="/run/status" hx-trigger="every 5s">
           {% include "partials/run_button.html" %}
         </div>
+        {% elif active_page != 'login' %}
+        <a href="/login?next={{ request.url.path | urlencode }}"
+           class="inline-flex items-center gap-2 h-9 px-4 whitespace-nowrap text-[13px] font-medium rounded-full text-fg-2 bg-ink/5 hover:bg-ink/10 hover:text-fg transition-colors">
+          <i data-lucide="log-in" class="w-4 h-4"></i>
+          Log in
+        </a>
+        {% endif %}
       </div>
     </div>
   </header>

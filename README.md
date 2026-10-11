@@ -12,7 +12,8 @@ Turn market and tech intelligence into searchable knowledge and a daily digest r
 - **Weighted 0-100 Scoring:** Source Tier + LLM Relevance + Recency with transparent breakdown display in the UI.
 - **SQLite + FTS5:** High-performance local search engine.
 - **Daily Markdown Digest:** Aggregates top 10 items grouped by theme with direct links and executive summaries.
-- **Single-User Minimal UI:** HTMX + Tailwind CSS interface with live filters (Theme, Industry, Score, Keywords) and manual "Run Now" trigger.
+- **Minimal UI:** HTMX + Tailwind CSS interface with live filters (Theme, Industry, Score, Keywords) and manual "Run Now" trigger.
+- **Visitor & Admin Roles:** Anyone can browse the feed, digest and run history without logging in. Logging in as admin (`ADMIN_USERNAME` / `ADMIN_PASSWORD`, default `admin` / `admin`) unlocks "Run Now" and Settings. Set `SESSION_SECRET` so admin sessions survive restarts.
 
 ---
 
@@ -34,6 +35,9 @@ GEMINI_API_KEY=your_gemini_api_key_here
 LLM_PROVIDERS=gemini,ollama
 OLLAMA_BASE_URL=http://localhost:11434
 OLLAMA_MODELS=llama3.1:8b
+ADMIN_USERNAME=admin
+ADMIN_PASSWORD=admin
+SESSION_SECRET=a-long-random-string
 DATABASE_PATH=aidwatch.db
 CONFIG_PATH=config.yaml
 ```

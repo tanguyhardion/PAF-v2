@@ -48,8 +48,9 @@
       <div>
         <h4 class="text-[13px] font-medium text-fg-3 mb-1">How the score is calculated</h4>
         <p class="text-[13px] text-fg-4 mb-4">
-          A weighted mix of three signals, each scored 0–100. You set the weights in
-          <a href="/settings" class="text-fg-3 underline underline-offset-2 hover:text-fg">Settings</a>.
+          A weighted mix of three signals, each scored 0–100.
+          {% if is_admin(request) %}You set the weights in
+          <a href="/settings" class="text-fg-3 underline underline-offset-2 hover:text-fg">Settings</a>.{% endif %}
         </p>
         {% set tier_label = (breakdown.tier.tier_name|default('')|replace('_', ' ')|capitalize) %}
         {# (label, origin, origin icon, description, raw score, weight) #}

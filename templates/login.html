@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="max-w-sm mx-auto pt-6 animate-fade-in">
+  <div class="card rounded-3xl p-6 sm:p-7 space-y-6">
+    <div class="flex items-center gap-3">
+      <span class="grid place-items-center w-8 h-8 rounded-xl bg-brand/15 text-brand-fg"><i data-lucide="shield-check" class="w-4 h-4"></i></span>
+      <div>
+        <h1 class="text-base font-semibold text-fg tracking-[-0.01em]">Admin login</h1>
+        <p class="text-xs text-fg-3 mt-0.5">Required to run ingestion and change settings.</p>
+      </div>
+    </div>
+
+    {% if error %}
+    <div class="p-3 rounded-2xl bg-rose-500/10 text-rose-700 dark:text-rose-400 text-sm flex items-center gap-2">
+      <i data-lucide="alert-triangle" class="w-4 h-4 shrink-0"></i>{{ error }}
+    </div>
+    {% endif %}
+
+    <form method="post" action="/login" class="space-y-4">
+      <input type="hidden" name="next" value="{{ next }}">
+      <div>
+        <label for="username" class="block text-[13px] font-medium text-fg-2 mb-2">Username</label>
+        <input id="username" name="username" type="text" autocomplete="username" required autofocus
+               value="{{ username or '' }}" class="field">
+      </div>
+      <div>
+        <label for="password" class="block text-[13px] font-medium text-fg-2 mb-2">Password</label>
+        <input id="password" name="password" type="password" autocomplete="current-password" required class="field">
+      </div>
+      <button type="submit"
+              class="w-full h-10 rounded-full text-[13px] font-semibold bg-brand text-black hover:bg-brand-hover transition-colors flex items-center justify-center gap-2">
+        <i data-lucide="log-in" class="w-4 h-4"></i>
+        Log in
+      </button>
+    </form>
+  </div>
+</div>
+{% endblock %}

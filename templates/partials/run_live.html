@@ -1,0 +1,78 @@
+{# Polled every few seconds; `was_running` lets the server tell the history table to reload when a run starts or ends #}
+<div id="run-live" class="grid grid-cols-1 sm:grid-cols-3 gap-4"
+     hx-get="/runs/live?was_running={{ 1 if current_run else 0 }}" hx-trigger="every 3s" hx-swap="outerHTML">
+
+  <!-- Current run -->
+  <div class="card rounded-3xl p-6 sm:col-span-2 space-y-4">
+    <div class="flex items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <span class="grid place-items-center w-8 h-8 rounded-xl bg-brand/15 text-brand-fg">
+          <i data-lucide="{{ 'loader-2' if current_run else 'check' }}" class="w-4 h-4 {{ 'animate-spin' if current_run }}"></i>
+        </span>
+        <h2 class="text-base font-semibold text-fg tracking-[-0.01em]">Current run</h2>
+      </div>
+      {% if current_run %}
+        <span class="chip chip-brand">{{ 'Manual' if current_run.triggered_by == 'manual' else 'Scheduled' }}</span>
+      {% endif %}
+    </div>
+
+    {% if current_run %}
+      {% set r = current_run %}
+      {% if r.stage == 'Collecting sources' and r.sources_total %}
+        {% set done, total = r.sources_done, r.sources_total %}
+      {% elif r.stage == 'Analyzing items' and r.candidates %}
+        {% set done, total = r.processed, r.candidates %}
+      {% else %}
+        {% set done, total = 0, 0 %}
+      {% endif %}
+
+      <div>
+        <div class="flex items-baseline justify-between gap-3 text-sm">
+          <span class="font-medium text-fg">{{ r.stage }}</span>
+          {% if total %}<span class="font-mono text-xs text-fg-3">{{ done }} / {{ total }}</span>{% endif %}
+        </div>
+        <div class="mt-2 h-1.5 rounded-full bg-ink/10 overflow-hidden">
+          <div class="h-full bg-brand rounded-full transition-all duration-500 {{ 'animate-pulse' if not total }}"
+               style="width: {{ ((done / total * 100) if total else 100) | round(1) }}%"></div>
+        </div>
+        {% if r.current_item %}
+          <p class="mt-2 text-xs text-fg-3 truncate" title="{{ r.current_item }}">{{ r.current_item }}</p>
+        {% endif %}
+      </div>
+
+      <dl class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
+        <div><dt class="text-xs text-fg-4">Started</dt><dd class="font-mono text-fg-2">{{ r.started_at.strftime('%H:%M:%S') }}</dd></div>
+        <div><dt class="text-xs text-fg-4">Elapsed</dt><dd class="font-mono text-fg-2">{{ r.started_at | time_since }}</dd></div>
+        <div><dt class="text-xs text-fg-4">Ingested</dt><dd class="font-mono text-fg-2">{{ r.items_ingested }}</dd></div>
+        <div><dt class="text-xs text-fg-4">Errors</dt><dd class="font-mono {{ 'text-rose-600 dark:text-rose-400' if r.errors else 'text-fg-2' }}">{{ r.errors }}</dd></div>
+      </dl>
+
+      {% if r.current_model %}
+        <p class="text-xs text-fg-3 flex items-center gap-1.5">
+          <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>Analyzing with <span class="font-mono text-fg-2">{{ r.current_model }}</span>
+        </p>
+      {% endif %}
+    {% else %}
+      <p class="text-sm text-fg-3">No run in progress.{% if is_admin(request) %} Use <span class="font-medium text-fg-2">Run now</span> to start one manually.{% endif %}</p>
+    {% endif %}
+  </div>
+
+  <!-- Next scheduled run -->
+  <div class="card rounded-3xl p-6 space-y-4">
+    <div class="flex items-center gap-3">
+      <span class="grid place-items-center w-8 h-8 rounded-xl bg-brand/15 text-brand-fg"><i data-lucide="clock" class="w-4 h-4"></i></span>
+      <h2 class="text-base font-semibold text-fg tracking-[-0.01em]">Next run</h2>
+    </div>
+    {% if next_run_time %}
+      <div>
+        <p class="text-2xl font-semibold tracking-[-0.02em] text-fg font-mono">{{ next_run_time.strftime('%H:%M') }}</p>
+        <p class="text-xs text-fg-3 mt-1">{{ next_run_time.strftime('%a %d %b %Y') }} · {{ next_run_time | time_until }}</p>
+      </div>
+      {% if is_admin(request) %}
+      <a href="/settings" class="text-xs text-fg-3 hover:text-fg underline underline-offset-2">Change schedule</a>
+      {% endif %}
+    {% else %}
+      <p class="text-sm text-fg-3">The scheduler isn't running, so no automatic run is planned.</p>
+    {% endif %}
+  </div>
+</div>

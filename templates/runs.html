@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="max-w-4xl mx-auto space-y-8 animate-fade-in pb-16">
+  <!-- Page Header -->
+  <div>
+    <h1 class="text-3xl sm:text-4xl font-semibold tracking-[-0.035em] text-fg">Runs</h1>
+    <p class="text-[15px] text-fg-3 mt-2">Live status of the ingestion pipeline, the next scheduled run, and past runs.</p>
+  </div>
+
+  {% include "partials/run_live.html" %}
+
+  <!-- History -->
+  <div class="space-y-3">
+    <h2 class="text-base font-semibold text-fg tracking-[-0.01em]">History</h2>
+    <div id="run-history" hx-get="/runs/history" hx-trigger="runs-changed from:body">
+      {% include "partials/run_history.html" %}
+    </div>
+  </div>
+</div>
+{% endblock %}

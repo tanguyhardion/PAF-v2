@@ -164,7 +164,7 @@
     .card-interactive:hover {
       background-color: rgb(var(--surface-hover));
       box-shadow: 0 10px 28px -14px rgb(0 0 0 / 0.22);
-      transform: translateY(-1px);
+      transform: scale(1.003);
     }
     :root.dark .card-interactive:hover {
       box-shadow: 0 12px 28px -14px rgb(0 0 0 / 0.8);
@@ -180,7 +180,7 @@
     /* Staggered entrance for list cards */
     .card-enter { animation: cardIn 0.4s cubic-bezier(0.16, 1, 0.3, 1) backwards; }
     @keyframes cardIn {
-      from { opacity: 0; transform: translateY(6px); }
+      from { opacity: 0; transform: scale(0.985); }
     }
     /* Score ring fills in on load */
     .score-ring .value { animation: ringFill 0.9s cubic-bezier(0.16, 1, 0.3, 1) backwards; }
@@ -226,9 +226,57 @@
     #items-skeleton { display: none; }
     #items-skeleton.htmx-request { display: block; opacity: 1; }
 
+    /* Signal bars grow in, a beat after the card */
+    .signal-bar > i { animation: barGrow 0.7s cubic-bezier(0.16, 1, 0.3, 1) 0.15s backwards; }
+    @keyframes barGrow { from { width: 0 !important; } }
+
+    /* Dropdown menus ease open */
+    [id^="menu-"]:not(.hidden) { animation: menuIn 0.16s cubic-bezier(0.16, 1, 0.3, 1); transform-origin: top; }
+    @keyframes menuIn { from { opacity: 0; transform: scale(0.97); } }
+
+    /* Tab panels fade in when switched to */
+    #feed-tab-content:not(.hidden), #digest-tab-content:not(.hidden) { animation: fadeIn 0.25s ease; }
+
+    /* Tactile press feedback on pills and buttons */
+    header a, header button, .segmented button, [id^="btn-"], #run-button-container button {
+      transition-property: color, background-color, transform, opacity;
+      transition-duration: 0.15s;
+    }
+    header a:active, header button:active, .segmented button:active, [id^="btn-"]:active, #run-button-container button:active {
+      transform: scale(0.96);
+    }
+
+    /* Theme toggle: icon turns as it swaps */
+    #theme-toggle svg { transition: transform 0.4s cubic-bezier(0.16, 1, 0.3, 1); }
+    #theme-toggle:hover svg { transform: rotate(25deg); }
+
+    /* Keep list rows and menu items from jumping on hover */
+    .chip { transition: background-color 0.15s ease, color 0.15s ease; }
+    .source-mark { transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1); }
+    .card-interactive:hover .source-mark { transform: scale(1.12) rotate(-4deg); }
+    .card-interactive:active { transform: scale(0.995); }
+
+    /* Cursor spotlight: a soft lime glow follows the pointer across a hovered card */
+    .card-interactive { position: relative; isolation: isolate; }
+    .card-interactive::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      z-index: -1;
+      border-radius: inherit;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.3s ease;
+      background: radial-gradient(14rem circle at var(--mx, 50%) var(--my, 50%), rgba(134, 188, 37, 0.12), transparent 70%);
+      will-change: background;
+    }
+    .card-interactive:hover::before { opacity: 1; }
+
     @media (prefers-reduced-motion: reduce) {
-      .card-enter, .score-ring .value, .skeleton { animation: none; }
-      .card-interactive:hover { transform: none; }
+      .card-enter, .score-ring .value, .skeleton, .signal-bar > i,
+      [id^="menu-"], #feed-tab-content, #digest-tab-content { animation: none !important; }
+      .card-interactive:hover, .card-interactive:active, a:active, button:active,
+      #theme-toggle:hover svg, .card-interactive:hover .source-mark { transform: none !important; }
     }
 
     /* Score scale: ring stroke + label color per band, tuned per theme */
@@ -538,6 +586,28 @@
       try { stored = localStorage.getItem('theme'); } catch (err) {}
       if (!stored) document.documentElement.classList.toggle('dark', e.matches);
     });
+
+    // Spotlight: batch to one write per frame, and measure the card once on entry
+    // (reading layout on every move forced a reflow each time, which made the glow lag)
+    (function () {
+      let card = null, rect = null, x = 0, y = 0, queued = false;
+      const paint = () => {
+        queued = false;
+        if (card) {
+          card.style.setProperty('--mx', x + 'px');
+          card.style.setProperty('--my', y + 'px');
+        }
+      };
+      document.addEventListener('pointermove', (e) => {
+        const c = e.target.closest && e.target.closest('.card-interactive');
+        if (c !== card) { card = c; rect = c ? c.getBoundingClientRect() : null; }
+        if (!card) return;
+        x = e.clientX - rect.left;
+        y = e.clientY - rect.top;
+        if (!queued) { queued = true; requestAnimationFrame(paint); }
+      }, { passive: true });
+      window.addEventListener('scroll', () => { rect = card ? card.getBoundingClientRect() : null; }, { passive: true });
+    })();
 
     document.addEventListener('DOMContentLoaded', () => {
       lucide.createIcons();

@@ -1,67 +1,114 @@
-{% from "partials/score.html" import ring %}
-{% if items %}
-  <div class="space-y-2.5 animate-fade-in">
-    {% for item in items %}
-      <div class="p-5 rounded-2xl card card-interactive cursor-pointer"
-           hx-get="/items/{{ item.id }}"
-           hx-target="#modal-container"
-           hx-swap="innerHTML">
-        <div class="flex items-start gap-5">
-          <!-- Total score -->
-          <div class="flex flex-col items-center gap-1 pt-0.5">
-            {{ ring(item.total_score, title='Overall score out of 100: a weighted mix of AI relevance, your source tier and freshness. Click for the breakdown.') }}
-            <span class="text-[11px] text-fg-4">score</span>
-          </div>
+{% from "partials/score.html" import ring, band %}
+{% macro source_mark(name) -%}
+  {% set idx = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'.find((name or '?')[0]|upper) %}
+  <span class="source-mark" style="--h: {{ ((idx if idx >= 0 else 7) * 37 + (name or '')|length * 53) % 360 }}" aria-hidden="true">{{ (name or '?')[0]|upper }}</span>
+{%- endmacro %}
 
+{% macro signal_bars(item) -%}
+  <div class="signal-bars" title="AI relevance {{ item.relevance_score|round|int }} · Source tier {{ item.tier_score|round|int }} · Freshness {{ item.recency_score|round|int }}. Click for the full breakdown.">
+    {% for label, icon, val in [('AI relevance', 'sparkles', item.relevance_score), ('Source tier', 'user-round', item.tier_score), ('Freshness', 'clock', item.recency_score)] %}
+      <span class="signal" title="{{ label }}: {{ val|round|int }}">
+        <i data-lucide="{{ icon }}" class="w-3 h-3"></i>
+        <span class="signal-bar"><i style="width: {{ val|round|int }}%"></i></span>
+      </span>
+    {% endfor %}
+  </div>
+{%- endmacro %}
+
+{% if items %}
+  {% set top_n = items|selectattr('total_score', 'ge', 80)|list|length %}
+  <div class="flex items-center gap-2 mb-3 px-1 text-[13px] text-fg-3 animate-fade-in">
+    <span class="font-mono font-medium text-fg-2">{{ items|length }}</span> signals
+    {% if top_n %}
+      <span class="text-fg-4">·</span>
+      <span class="inline-flex items-center gap-1.5"><span class="w-1.5 h-1.5 rounded-full bg-brand"></span><span class="font-mono font-medium text-fg-2">{{ top_n }}</span> scoring 80+</span>
+    {% endif %}
+    <span class="text-fg-4">·</span>
+    <span>latest <span class="font-mono">{{ items[0].ingested_date }}</span></span>
+  </div>
+
+  <div class="space-y-2.5">
+    {% for item in items %}
+      {% set s = item.total_score|round|int %}
+      {% set delay = [loop.index0 * 25, 300]|min %}
+      {% if s >= 80 %}
+      {# Featured: top-scoring signal #}
+      <div class="card-enter card-featured p-6 rounded-3xl card card-interactive cursor-pointer"
+           style="animation-delay: {{ delay }}ms"
+           hx-get="/items/{{ item.id }}" hx-target="#modal-container" hx-swap="innerHTML">
+        <div class="flex items-start gap-5">
+          <div class="flex flex-col items-center gap-1 pt-0.5">
+            {{ ring(item.total_score, size='lg', title='Overall score out of 100: a weighted mix of AI relevance, your source tier and freshness. Click for the breakdown.') }}
+          </div>
           <div class="flex-1 min-w-0">
-            <!-- Source & date -->
-            <div class="flex items-center gap-2 mb-1.5 text-xs">
+            <div class="flex items-center gap-2 mb-2 text-xs">
+              {{ source_mark(item.source_name) }}
               <span class="font-semibold text-brand-fg truncate">{{ item.source_name }}</span>
               <span class="text-fg-4">·</span>
               <span class="text-fg-4 font-mono whitespace-nowrap">{{ item.ingested_date }}</span>
+              <span class="chip chip-brand ml-auto !py-0.5"><i data-lucide="flame" class="w-3 h-3"></i>Top signal</span>
             </div>
-
-            <!-- Title -->
-            <h3 class="text-base font-semibold text-fg leading-snug tracking-[-0.015em]">
-              {{ item.title }}
-            </h3>
-
-            <!-- Summary -->
-            <p class="mt-1.5 text-sm text-fg-3 line-clamp-2 leading-relaxed">
-              {{ item.summary }}
-            </p>
-
-            <!-- Classification -->
-            <div class="flex flex-wrap items-center gap-x-4 gap-y-2 mt-3">
-              <div class="flex flex-wrap items-center gap-1.5">
-                <span class="chip chip-brand">{{ item.theme }}</span>
-                <span class="chip">{{ item.industry }}</span>
-              </div>
-              <!-- Score components, spelled out -->
-              <div class="flex items-center gap-3.5 text-xs text-fg-4 sm:ml-auto">
-                <span class="inline-flex items-center gap-1" title="AI relevance, judged by AI: how closely the article matches your interest profile (0–100)">
-                  <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>AI relevance
-                  <span class="font-mono font-medium text-fg-2">{{ item.relevance_score|round|int }}</span>
-                </span>
-                <span class="inline-flex items-center gap-1" title="Source tier, set by you: the value of the tier you assigned to this source in Settings (0–100)">
-                  <i data-lucide="user-round" class="w-3.5 h-3.5"></i>Source tier
-                  <span class="font-mono font-medium text-fg-2">{{ item.tier_score|round|int }}</span>
-                </span>
-                <span class="inline-flex items-center gap-1" title="Freshness, automatic: 100 when just published, falling to 0 after 48 hours">
-                  <i data-lucide="clock" class="w-3.5 h-3.5"></i>Freshness
-                  <span class="font-mono font-medium text-fg-2">{{ item.recency_score|round|int }}</span>
-                </span>
-              </div>
+            <h3 class="text-xl font-semibold text-fg leading-snug tracking-[-0.02em]">{{ item.title }}</h3>
+            <p class="mt-2 text-[15px] text-fg-3 line-clamp-3 leading-relaxed">{{ item.summary }}</p>
+            <div class="flex flex-wrap items-center gap-2 mt-4">
+              <span class="chip chip-brand">{{ item.theme }}</span>
+              <span class="chip">{{ item.industry }}</span>
+              <div class="sm:ml-auto">{{ signal_bars(item) }}</div>
             </div>
           </div>
         </div>
       </div>
+      {% elif s >= 40 %}
+      {# Standard #}
+      <div class="card-enter p-5 rounded-2xl card card-interactive cursor-pointer"
+           style="animation-delay: {{ delay }}ms"
+           hx-get="/items/{{ item.id }}" hx-target="#modal-container" hx-swap="innerHTML">
+        <div class="flex items-start gap-4">
+          <div class="pt-0.5">
+            {{ ring(item.total_score, title='Overall score out of 100: a weighted mix of AI relevance, your source tier and freshness. Click for the breakdown.') }}
+          </div>
+          <div class="flex-1 min-w-0">
+            <div class="flex items-center gap-2 mb-1.5 text-xs">
+              {{ source_mark(item.source_name) }}
+              <span class="font-semibold text-fg-2 truncate">{{ item.source_name }}</span>
+              <span class="text-fg-4">·</span>
+              <span class="text-fg-4 font-mono whitespace-nowrap">{{ item.ingested_date }}</span>
+            </div>
+            <h3 class="text-base font-semibold text-fg leading-snug tracking-[-0.015em]">{{ item.title }}</h3>
+            <p class="mt-1.5 text-sm text-fg-3 line-clamp-2 leading-relaxed">{{ item.summary }}</p>
+            <div class="flex flex-wrap items-center gap-2 mt-3">
+              <span class="chip chip-brand">{{ item.theme }}</span>
+              <span class="chip">{{ item.industry }}</span>
+              <div class="sm:ml-auto">{{ signal_bars(item) }}</div>
+            </div>
+          </div>
+        </div>
+      </div>
+      {% else %}
+      {# Compact: low-scoring signal #}
+      <div class="card-enter px-5 py-3 rounded-2xl card card-interactive cursor-pointer"
+           style="animation-delay: {{ delay }}ms"
+           hx-get="/items/{{ item.id }}" hx-target="#modal-container" hx-swap="innerHTML">
+        <div class="flex items-center gap-3.5">
+          {{ ring(item.total_score, title='Overall score out of 100. Click for the breakdown.') }}
+          <div class="flex-1 min-w-0">
+            <h3 class="text-sm font-medium text-fg-2 leading-snug truncate">{{ item.title }}</h3>
+            <div class="flex items-center gap-2 mt-0.5 text-xs text-fg-4">
+              <span class="truncate">{{ item.source_name }}</span>
+              <span>·</span>
+              <span class="font-mono whitespace-nowrap">{{ item.ingested_date }}</span>
+            </div>
+          </div>
+          <span class="chip hidden sm:inline-flex">{{ item.theme }}</span>
+        </div>
+      </div>
+      {% endif %}
     {% endfor %}
   </div>
 {% else %}
-  <div class="py-16 px-6 text-center rounded-3xl card">
-    <div class="w-12 h-12 rounded-2xl bg-ink/[0.05] grid place-items-center mx-auto mb-3 text-fg-4">
-      <i data-lucide="search-x" class="w-5 h-5"></i>
+  <div class="py-16 px-6 text-center rounded-3xl card animate-fade-in">
+    <div class="w-14 h-14 rounded-2xl bg-brand/15 text-brand-fg grid place-items-center mx-auto mb-4">
+      <i data-lucide="search-x" class="w-6 h-6"></i>
     </div>
     <p class="text-base font-semibold text-fg">No items match your filters</p>
     <p class="text-sm text-fg-3 mt-1 max-w-sm mx-auto">Try other keywords, a different theme or industry, or a lower minimum score.</p>

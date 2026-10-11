@@ -24,7 +24,7 @@
       <span class="inline-flex items-center gap-1.5"><span class="w-1.5 h-1.5 rounded-full bg-brand"></span><span class="font-mono font-medium text-fg-2">{{ top_n }}</span> scoring 80+</span>
     {% endif %}
     <span class="text-fg-4">·</span>
-    <span>latest <span class="font-mono">{{ items[0].ingested_date }}</span></span>
+    <span>newest <span class="font-mono">{{ items|map(attribute="ingested_date")|max }}</span></span>
   </div>
 
   <div class="space-y-2.5">

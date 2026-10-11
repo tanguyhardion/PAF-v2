@@ -44,7 +44,11 @@ class _Backend(ABC):
         min_score: Optional[float],
         limit: int,
         offset: int,
+        date_from: Optional[str] = None,
     ) -> List[Dict[str, Any]]: ...
+
+    @abstractmethod
+    def get_latest_item_date(self) -> Optional[str]: ...
 
     @abstractmethod
     def get_item_by_id(self, item_id: int) -> Optional[Dict[str, Any]]: ...
@@ -223,6 +227,7 @@ class SQLiteBackend(_Backend):
         min_score: Optional[float] = None,
         limit: int = 50,
         offset: int = 0,
+        date_from: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
         conn = self._connect()
         c = conn.cursor()
@@ -242,6 +247,9 @@ class SQLiteBackend(_Backend):
         if date and date.strip():
             conditions.append("items.ingested_date = ?")
             params.append(date)
+        if date_from and date_from.strip():
+            conditions.append("items.ingested_date >= ?")
+            params.append(date_from)
         if min_score is not None and min_score > 0:
             conditions.append("items.total_score >= ?")
             params.append(min_score)
@@ -258,6 +266,14 @@ class SQLiteBackend(_Backend):
         rows = c.fetchall()
         conn.close()
         return [dict(r) for r in rows]
+
+    def get_latest_item_date(self) -> Optional[str]:
+        conn = self._connect()
+        c = conn.cursor()
+        c.execute("SELECT MAX(ingested_date) FROM items")
+        row = c.fetchone()
+        conn.close()
+        return row[0] if row and row[0] else None
 
     def get_item_by_id(self, item_id: int) -> Optional[Dict[str, Any]]:
         conn = self._connect()
@@ -508,6 +524,7 @@ class PostgresBackend(_Backend):
         min_score: Optional[float] = None,
         limit: int = 50,
         offset: int = 0,
+        date_from: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
         conn = self._get_conn()
         try:
@@ -532,6 +549,9 @@ class PostgresBackend(_Backend):
             if date and date.strip():
                 conditions.append("ingested_date = %s")
                 params.append(date)
+            if date_from and date_from.strip():
+                conditions.append("ingested_date >= %s")
+                params.append(date_from)
             if min_score is not None and min_score > 0:
                 conditions.append("total_score >= %s")
                 params.append(min_score)
@@ -546,6 +566,16 @@ class PostgresBackend(_Backend):
             params.extend([limit, offset])
             c.execute(sql, params)
             return self._rows_to_dicts(c)
+        finally:
+            self._put_conn(conn)
+
+    def get_latest_item_date(self) -> Optional[str]:
+        conn = self._get_conn()
+        try:
+            c = conn.cursor()
+            c.execute("SELECT MAX(ingested_date) FROM items")
+            row = c.fetchone()
+            return str(row[0]) if row and row[0] else None
         finally:
             self._put_conn(conn)
 
@@ -737,8 +767,15 @@ def get_items(
     limit: int = 50,
     offset: int = 0,
     db_path: Optional[str] = None,
+    date_from: Optional[str] = None,
 ) -> List[Dict[str, Any]]:
-    return get_backend(db_path).get_items(query, theme, industry, date, min_score, limit, offset)
+    return get_backend(db_path).get_items(
+        query, theme, industry, date, min_score, limit, offset, date_from
+    )
+
+
+def get_latest_item_date(db_path: Optional[str] = None) -> Optional[str]:
+    return get_backend(db_path).get_latest_item_date()
 
 
 def get_item_by_id(item_id: int, db_path: Optional[str] = None) -> Optional[Dict[str, Any]]:

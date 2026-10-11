@@ -30,6 +30,30 @@
                class="field h-10 !rounded-full !pl-10 !bg-surface">
       </div>
       <div class="flex flex-wrap items-center gap-2">
+        <!-- Period Filter -->
+        <div class="relative custom-dropdown" id="dropdown-period-wrapper">
+          <input type="hidden" name="period" id="input-period" value="latest">
+          <button type="button" id="btn-period" onclick="toggleDropdown('period')" aria-label="Period"
+                  class="h-10 flex items-center gap-2 pl-4 pr-3 rounded-full bg-surface text-[13px] hover:bg-surface-hover focus:outline-none focus-visible:ring-4 focus-visible:ring-brand/20 transition-colors">
+            <span class="text-fg-3">Date</span>
+            <span id="label-period" class="font-medium text-fg max-w-[10rem] truncate">Latest day</span>
+            <svg class="h-4 w-4 text-fg-4 transition-transform duration-200 shrink-0 dropdown-arrow" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clip-rule="evenodd" /></svg>
+          </button>
+          <div id="menu-period" class="hidden absolute right-0 md:left-0 md:right-auto z-50 mt-2 min-w-[14rem] p-1.5 bg-surface rounded-2xl shadow-xl shadow-black/10 dark:shadow-black/60 max-h-72 overflow-y-auto">
+              <div onclick="selectOption('period', 'latest', 'Latest day')" class="px-3 py-2 rounded-lg text-[13px] text-fg-2 hover:text-fg hover:bg-ink/[0.05] cursor-pointer flex items-center justify-between gap-3 transition-colors">
+                <span class="truncate">Latest day</span>
+                <i data-lucide="check" class="check-period w-4 h-4 text-brand-fg shrink-0" data-val="latest"></i>
+              </div>
+              <div onclick="selectOption('period', '7d', 'Last 7 days')" class="px-3 py-2 rounded-lg text-[13px] text-fg-2 hover:text-fg hover:bg-ink/[0.05] cursor-pointer flex items-center justify-between gap-3 transition-colors">
+                <span class="truncate">Last 7 days</span>
+                <i data-lucide="check" class="check-period w-4 h-4 text-brand-fg shrink-0 hidden" data-val="7d"></i>
+              </div>
+              <div onclick="selectOption('period', 'all', 'All time')" class="px-3 py-2 rounded-lg text-[13px] text-fg-2 hover:text-fg hover:bg-ink/[0.05] cursor-pointer flex items-center justify-between gap-3 transition-colors">
+                <span class="truncate">All time</span>
+                <i data-lucide="check" class="check-period w-4 h-4 text-brand-fg shrink-0 hidden" data-val="all"></i>
+              </div>
+          </div>
+        </div>
         <!-- Theme Filter -->
         <div class="relative custom-dropdown" id="dropdown-theme-wrapper">
           <input type="hidden" name="theme" id="input-theme" value="all">
@@ -119,7 +143,7 @@
   <div id="digest-tab-content" class="hidden">
     <div class="grid grid-cols-1 md:grid-cols-[15rem_1fr] gap-6">
       <!-- Digest Archive Sidebar -->
-      <div class="h-fit">
+      <div class="h-fit md:sticky md:top-24 md:max-h-[calc(100vh-7rem)] md:overflow-y-auto">
         <h3 class="text-[13px] font-medium text-fg-3 mb-2 px-3">History</h3>
         {% if digests %}
           <div class="space-y-0.5">
@@ -138,6 +162,9 @@
         {% else %}
           <p class="text-[13px] text-fg-4 px-3 py-2">No digests yet.</p>
         {% endif %}
+
+        <!-- Table of contents for the open digest (built from its headings) -->
+        <nav id="digest-toc" class="hidden md:block mt-6" aria-label="Digest contents"></nav>
       </div>
 
       <!-- Digest Main View -->
@@ -178,6 +205,64 @@
     digestBtn.setAttribute('aria-selected', String(!isFeed));
   }
 
+  // Table of contents: built from the open digest's headings, with scroll-spy
+  let tocObserver = null;
+  function buildToc() {
+    const toc = document.getElementById('digest-toc');
+    const prose = document.querySelector('#digest-viewer .digest-prose');
+    if (tocObserver) { tocObserver.disconnect(); tocObserver = null; }
+    if (!toc) return;
+    const heads = prose ? [...prose.querySelectorAll('h2, h3')] : [];
+    if (!heads.length) { toc.innerHTML = ''; return; }
+
+    const list = document.createElement('div');
+    list.className = 'space-y-0.5';
+    const title = document.createElement('h3');
+    title.className = 'text-[13px] font-medium text-fg-3 mb-2 px-3';
+    title.textContent = 'On this page';
+    const links = new Map();
+
+    heads.forEach((h, i) => {
+      h.id = h.id || `digest-h-${i}`;
+      h.style.scrollMarginTop = '6rem';
+      const a = document.createElement('a');
+      a.href = `#${h.id}`;
+      a.textContent = h.textContent.trim();
+      const isGroup = h.tagName === 'H2';
+      a.className = isGroup
+        ? 'block px-3 pt-3 pb-1 text-[11px] font-semibold uppercase tracking-wide text-fg-4 hover:text-fg transition-colors'
+        : 'toc-link block pl-5 pr-3 py-1.5 rounded-lg text-[13px] leading-snug text-fg-3 hover:text-fg hover:bg-ink/[0.04] transition-colors line-clamp-2';
+      a.addEventListener('click', (e) => {
+        e.preventDefault();
+        h.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+      list.appendChild(a);
+      if (!isGroup) links.set(h, a);
+    });
+    toc.replaceChildren(title, list);
+
+    const setActive = (h) => {
+      links.forEach((a, el) => {
+        const on = el === h;
+        a.classList.toggle('text-fg', on);
+        a.classList.toggle('bg-surface', on);
+        a.classList.toggle('text-fg-3', !on);
+      });
+    };
+    const visible = new Set();
+    tocObserver = new IntersectionObserver((entries) => {
+      entries.forEach(en => en.isIntersecting ? visible.add(en.target) : visible.delete(en.target));
+      const first = [...links.keys()].find(h => visible.has(h));
+      if (first) setActive(first);
+    }, { rootMargin: '-90px 0px -60% 0px' });
+    links.forEach((_, h) => tocObserver.observe(h));
+    setActive([...links.keys()][0]);
+  }
+  document.addEventListener('DOMContentLoaded', buildToc);
+  document.body.addEventListener('htmx:afterSwap', (e) => {
+    if (e.detail.target && e.detail.target.id === 'digest-viewer') buildToc();
+  });
+
   function markDigest(el) {
     document.querySelectorAll('.digest-link').forEach(b => b.setAttribute('aria-current', String(b === el)));
   }
@@ -199,7 +284,7 @@
   }
 
   function closeAllDropdowns() {
-    ['theme', 'industry', 'min_score'].forEach(name => {
+    ['period', 'theme', 'industry', 'min_score'].forEach(name => {
       const menu = document.getElementById(`menu-${name}`);
       const btn = document.getElementById(`btn-${name}`);
       if (menu && !menu.classList.contains('hidden')) {

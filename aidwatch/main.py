@@ -36,6 +36,7 @@ from aidwatch.config import (
 from aidwatch.db import (
     init_db,
     get_items,
+    get_latest_item_date,
     get_item_by_id,
     get_digest,
     get_all_digests,
@@ -148,10 +149,24 @@ templates.env.filters["run_duration"] = run_duration
 templates.env.filters["time_until"] = time_until
 templates.env.filters["time_since"] = time_since
 
+PERIODS = {"latest": "Latest day", "7d": "Last 7 days", "all": "All time"}
+
+
+def resolve_period(period: Optional[str]) -> dict:
+    """Map a feed period to get_items date filters. Unknown values fall back to the latest day."""
+    from datetime import datetime, timedelta
+    if period == "all":
+        return {}
+    if period == "7d":
+        return {"date_from": (datetime.now() - timedelta(days=6)).strftime("%Y-%m-%d")}
+    latest = get_latest_item_date()
+    return {"date": latest} if latest else {}
+
+
 @app.get("/", response_class=HTMLResponse)
 async def index(request: Request):
     config = load_config()
-    items = get_items(limit=30)
+    items = get_items(limit=50, **resolve_period("latest"))
     digests = get_all_digests(limit=10)
     
     # Load today's digest if available
@@ -172,6 +187,7 @@ async def index(request: Request):
             "items": items,
             "themes": config.themes,
             "industries": config.industries,
+            "periods": PERIODS,
             "digests": digests,
             "current_digest": latest_digest,
             "current_digest_html": digest_html,
@@ -187,15 +203,18 @@ async def list_items(
     theme: Optional[str] = Query(None),
     industry: Optional[str] = Query(None),
     date: Optional[str] = Query(None),
-    min_score: Optional[float] = Query(None)
+    min_score: Optional[float] = Query(None),
+    period: Optional[str] = Query(None),
 ):
+    # An explicit date wins; otherwise the period decides the window
+    window = {"date": date} if date else resolve_period(period)
     items = get_items(
         query=query,
         theme=theme,
         industry=industry,
-        date=date,
         min_score=min_score,
-        limit=50
+        limit=50,
+        **window,
     )
     return templates.TemplateResponse(
         request=request,

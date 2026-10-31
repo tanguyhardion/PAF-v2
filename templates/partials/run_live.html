@@ -12,7 +12,10 @@
         <h2 class="text-base font-semibold text-fg tracking-[-0.01em]">Current run</h2>
       </div>
       {% if current_run %}
-        <span class="chip chip-brand">{{ 'Manual' if current_run.triggered_by == 'manual' else 'Scheduled' }}</span>
+        <span class="flex items-center gap-1.5">
+          <span class="chip">{{ 'Prospect Watch' if current_run.job == 'prospects' else 'News' }}</span>
+          <span class="chip chip-brand">{{ 'Manual' if current_run.triggered_by == 'manual' else 'Scheduled' }}</span>
+        </span>
       {% endif %}
     </div>
 

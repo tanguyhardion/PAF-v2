@@ -7,6 +7,7 @@ from apscheduler.triggers.cron import CronTrigger
 
 from aidwatch.config import AppConfig, load_config
 from aidwatch.ingest import IngestionPipeline
+from aidwatch.prospects import ProspectPipeline
 
 logger = logging.getLogger("aidwatch.scheduler")
 
@@ -48,14 +49,11 @@ def _update_progress(update: Dict[str, Any]) -> None:
             _current_run.update(update)
 
 
-def run_ingestion_job(triggered_by: str = "scheduled"):
-    global _current_run, _last_run_info
-    if not _run_lock.acquire(blocking=False):
-        logger.warning("Ingestion job is already running.")
-        return
-
+def _start_progress(triggered_by: str, job: str) -> None:
+    global _current_run
     with _state_lock:
         _current_run = {
+            "job": job,
             "triggered_by": triggered_by,
             "started_at": datetime.now(),
             "stage": "Starting",
@@ -69,10 +67,29 @@ def run_ingestion_job(triggered_by: str = "scheduled"):
             "current_model": None,
             "llm_usage": {},
         }
+
+
+def run_ingestion_job(triggered_by: str = "scheduled", jobs: tuple = ("news", "prospects")):
+    """
+    Runs the news pipeline and/or Prospect Watch, one after the other, under a single lock.
+    Prospect Watch only runs when enabled in config.
+    """
+    global _current_run, _last_run_info
+    if not _run_lock.acquire(blocking=False):
+        logger.warning("Ingestion job is already running.")
+        return
+
     _last_run_info["status"] = "RUNNING"
     try:
-        pipeline = IngestionPipeline()
-        result = pipeline.run_pipeline(triggered_by=triggered_by, progress=_update_progress)
+        result: Dict[str, Any] = {}
+        if "news" in jobs:
+            _start_progress(triggered_by, "news")
+            result = IngestionPipeline().run_pipeline(triggered_by=triggered_by, progress=_update_progress)
+        if "prospects" in jobs:
+            config = load_config()
+            if config.prospects.enabled:
+                _start_progress(triggered_by, "prospects")
+                result = ProspectPipeline(config).run_pipeline(triggered_by=triggered_by, progress=_update_progress)
         _last_run_info = {
             "status": result.get("status", "COMPLETED"),
             "duration_seconds": result.get("duration_seconds"),

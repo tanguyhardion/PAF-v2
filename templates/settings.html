@@ -407,6 +407,67 @@
       </div>
     </div>
 
+    <!-- Section 7: Prospect Watch -->
+    {% set pw = config.prospects %}
+    <div class="card rounded-3xl p-6 sm:p-7 space-y-5">
+      <div class="flex items-center justify-between gap-3 pb-1">
+        <div class="flex items-center gap-3">
+          <span class="grid place-items-center w-8 h-8 rounded-xl bg-brand/15 text-brand-fg"><i data-lucide="radar" class="w-4 h-4"></i></span>
+          <h2 class="text-base font-semibold text-fg tracking-[-0.01em]">Prospect Watch</h2>
+        </div>
+        <label class="inline-flex items-center gap-2 text-[13px] text-fg-2 cursor-pointer">
+          <input type="checkbox" name="prospects_enabled" value="1" {{ 'checked' if pw.enabled }} class="accent-[#86BC25] w-4 h-4">
+          Enabled
+        </label>
+      </div>
+      <p class="text-[13px] text-fg-3">Watches companies' public news, extracts need signals and drafts proposals for review. Runs after the daily news ingestion. Track companies, not people: only company names and roles are stored.</p>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-5">
+        <div class="space-y-2">
+          <label class="text-xs font-medium text-fg-2">Countries <span class="text-fg-4">(ISO codes, comma-separated)</span></label>
+          <input type="text" name="prospects_countries" value="{{ pw.countries | join(', ') }}" placeholder="FR, BE, CH" class="field font-mono !text-[13px]">
+        </div>
+        <div class="space-y-2">
+          <label class="text-xs font-medium text-fg-2">Signal keywords <span class="text-fg-4">(added to every search)</span></label>
+          <input type="text" name="prospects_keywords" value="{{ pw.signal_keywords }}" class="field font-mono !text-[13px]">
+        </div>
+      </div>
+
+      <div class="space-y-2">
+        <label class="text-xs font-medium text-fg-2">Industries to discover <span class="text-fg-4">(one per line; searched in every country)</span></label>
+        <textarea name="prospects_industries" rows="3" class="field font-mono !text-[13px] !p-3.5">{{ pw.industries | join('\n') }}</textarea>
+      </div>
+
+      <div class="space-y-2">
+        <label class="text-xs font-medium text-fg-2">Watched companies <span class="text-fg-4">(one per line: Name | website | industry | country | feed URLs, comma-separated)</span></label>
+        <textarea name="prospects_targets" rows="4" placeholder="Acme Logistics | acme.com | Logistics | FR | https://acme.com/news/rss" class="field font-mono !text-[13px] !p-3.5">{{ pw.targets | format_targets }}</textarea>
+      </div>
+
+      <div class="space-y-2">
+        <label class="text-xs font-medium text-fg-2">Our service lines <span class="text-fg-4">(one per line: Name | description; proposals are matched to these)</span></label>
+        <textarea name="prospects_offers" rows="4" placeholder="Data platform | Design and build of cloud data platforms and governance" class="field font-mono !text-[13px] !p-3.5">{{ pw.offers | format_offers }}</textarea>
+      </div>
+
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-5">
+        <div class="space-y-2">
+          <label class="text-xs font-medium text-fg-2">Results / query</label>
+          <input type="number" min="1" max="25" name="prospects_max_results" value="{{ pw.max_results_per_query }}" class="field font-mono !text-[13px]">
+        </div>
+        <div class="space-y-2">
+          <label class="text-xs font-medium text-fg-2">Lookback (days)</label>
+          <input type="number" min="1" max="90" name="prospects_lookback" value="{{ pw.lookback_days }}" class="field font-mono !text-[13px]">
+        </div>
+        <div class="space-y-2">
+          <label class="text-xs font-medium text-fg-2">Min. confidence</label>
+          <input type="number" min="0" max="100" name="prospects_min_confidence" value="{{ pw.min_confidence }}" class="field font-mono !text-[13px]">
+        </div>
+        <div class="space-y-2">
+          <label class="text-xs font-medium text-fg-2">Retention (days)</label>
+          <input type="number" min="1" max="1095" name="prospects_retention" value="{{ pw.retention_days }}" class="field font-mono !text-[13px]">
+        </div>
+      </div>
+    </div>
+
     <!-- Submit Bar -->
     <div class="sticky bottom-4 z-20 flex items-center justify-between gap-4 py-3 pl-5 pr-3 bg-surface/80 backdrop-blur-xl rounded-2xl shadow-[0_8px_30px_-12px_rgb(0_0_0/0.25)] dark:shadow-[0_8px_30px_-12px_rgb(0_0_0/0.9)]">
       <div class="hidden sm:flex items-center gap-2 text-[13px] text-fg-3">

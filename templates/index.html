@@ -8,12 +8,12 @@
       <h1 class="text-3xl sm:text-4xl font-semibold tracking-[-0.035em] text-fg">Intelligence</h1>
       <p class="text-[15px] text-fg-3 mt-2">Scored market &amp; tech signals, plus a daily top-10 digest.</p>
     </div>
-    <div class="segmented self-start sm:self-auto" role="tablist">
-      <button id="tab-feed-btn" type="button" role="tab" aria-selected="true" onclick="switchTab('feed')">
-        <i data-lucide="rss" class="w-4 h-4"></i>Feed
+    <div class="segmented self-start sm:self-auto" role="tablist" data-pills="tabs">
+      <button id="tab-feed-btn" class="pill" type="button" role="tab" aria-selected="true" onclick="switchTab('feed')">
+        <span class="pill-thumb"></span><span class="pill-label"><i data-lucide="rss" class="w-4 h-4"></i>Feed</span>
       </button>
-      <button id="tab-digest-btn" type="button" role="tab" aria-selected="false" onclick="switchTab('digest')">
-        <i data-lucide="newspaper" class="w-4 h-4"></i>Digest
+      <button id="tab-digest-btn" class="pill" type="button" role="tab" aria-selected="false" onclick="switchTab('digest')">
+        <span class="pill-label"><i data-lucide="newspaper" class="w-4 h-4"></i>Digest</span>
       </button>
     </div>
   </div>
@@ -199,10 +199,13 @@
     const digestBtn = document.getElementById('tab-digest-btn');
 
     const isFeed = tab === 'feed';
+    // Only the tab bar slides; the content swaps outside the transition so it isn't delayed
     feedContent.classList.toggle('hidden', !isFeed);
     digestContent.classList.toggle('hidden', isFeed);
-    feedBtn.setAttribute('aria-selected', String(isFeed));
-    digestBtn.setAttribute('aria-selected', String(!isFeed));
+    movePillThumb(isFeed ? feedBtn : digestBtn, () => {
+      feedBtn.setAttribute('aria-selected', String(isFeed));
+      digestBtn.setAttribute('aria-selected', String(!isFeed));
+    });
   }
 
   // Table of contents: built from the open digest's headings, with scroll-spy

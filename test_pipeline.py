@@ -79,11 +79,96 @@ def run_tests():
     assert "score_breakdown_json" in scores
     print(f"✔ Scorer verified. Total score: {scores['total_score']}/100")
 
+    # 5. Prospect Watch (offline: fake search, fetcher and LLM)
+    test_prospects(cfg, test_db)
+
     # Clean up test db
-    if os.path.exists(test_db):
-        os.remove(test_db)
+    for suffix in ("", "-wal", "-shm"):
+        if os.path.exists(test_db + suffix):
+            os.remove(test_db + suffix)
 
     print("\nAll component tests passed successfully!")
+
+def test_prospects(cfg, test_db):
+    import urllib.robotparser
+    from aidwatch.config import parse_targets, format_targets, parse_offers, parse_countries
+    from aidwatch.prospects import ProspectPipeline, PoliteFetcher, company_key, heat_score, USER_AGENT
+    from aidwatch.db import get_prospects, get_signals, get_proposals, set_proposal_status, delete_company
+
+    assert company_key("ACME Group SA") == company_key("Acme") == "acme"
+    targets = parse_targets("Acme | acme.com | Logistics | fr | https://acme.com/rss, https://acme.com/rss2")
+    assert targets[0].country == "FR" and len(targets[0].rss) == 2
+    assert parse_targets(format_targets(targets))[0] == targets[0]
+    assert parse_offers("Data | platforms\nAI")[1].name == "AI"
+    assert parse_countries("fr, be\nch") == ["FR", "BE", "CH"]
+
+    now = datetime.now(timezone.utc)
+    fresh = heat_score({"top_confidence": 80, "signal_count": 3, "last_signal_at": now.isoformat()}, now)
+    stale = heat_score({"top_confidence": 80, "signal_count": 3, "last_signal_at": (now - timedelta(days=28)).isoformat()}, now)
+    assert fresh > stale > 0
+    print(f"✔ Prospect helpers verified (heat fresh {fresh}, 4 weeks old {stale}).")
+
+    # Compliance checks
+    assert PoliteFetcher.reserves_tdm('<meta name="tdm-reservation" content="1">')
+    assert not PoliteFetcher.reserves_tdm('<meta name="description" content="1">')
+    fetcher = PoliteFetcher()
+    blocked = urllib.robotparser.RobotFileParser()
+    blocked.parse(["User-agent: *", "Disallow: /news/"])
+    fetcher._robots["https://blocked.example"] = blocked
+    page = fetcher.fetch_text("https://blocked.example/news/a", "snippet text")
+    assert page == {"text": "snippet text", "mode": "snippet:robots"}
+    assert blocked.can_fetch(USER_AGENT, "https://blocked.example/about")
+    print("✔ robots.txt and TDM opt-out respected.")
+
+    # End-to-end with fakes
+    class FakeLLM:
+        def structured(self, prompt, schema, inputs):
+            if schema.__name__ == "SignalOutput":
+                relevant = "Acme" in inputs["raw_title"]
+                return {"is_relevant": relevant, "company": "Acme SA" if relevant else "", "signal_type": "funding",
+                        "title": inputs["raw_title"], "summary": "Acme raised funds to modernise its data stack.",
+                        "evidence": "x" * 500, "inferred_need": "Data platform", "confidence": 80, "llm_model": "fake/m"}
+            return {"title": "Data platform for Acme", "need": "Modern data stack", "project": "Build it",
+                    "why_now": "Funding [1]", "scope": "3 months", "contact_angle": "Congratulate on funding",
+                    "matched_offer": "Data platform", "confidence": 75, "llm_model": "fake/m"}
+
+    class FakeFetcher:
+        def fetch_text(self, url, snippet):
+            return {"text": snippet, "mode": "snippet:tdm"}
+
+    pcfg = cfg.model_copy(deep=True)
+    pcfg.prospects.enabled = True
+    pcfg.prospects.targets = targets[:1]
+    pcfg.prospects.targets[0].rss = []
+    pcfg.prospects.countries, pcfg.prospects.industries = ["FR"], ["Logistics"]
+    pipeline = ProspectPipeline(pcfg, db_path=test_db, llm=FakeLLM(), fetcher=FakeFetcher())
+    queries = pipeline.build_queries()
+    assert len(queries) == 2 and queries[0]["region"] == "fr-fr"
+    pipeline.search_news = lambda query, region: [
+        {"url": "https://news.example/acme-funding?utm_source=x", "title": "Acme raises EUR 20m", "snippet": "Acme...",
+         "source_name": "News", "published_at": now},
+        {"url": "https://news.example/market", "title": "Logistics market overview", "snippet": "...",
+         "source_name": "News", "published_at": now},
+        {"url": "https://news.example/old", "title": "Acme old news", "snippet": "...",
+         "source_name": "News", "published_at": now - timedelta(days=60)},
+    ]
+    result = pipeline.run_pipeline(triggered_by="test")
+    assert result["status"] == "SUCCESS", result
+    assert result["items_ingested"] == 1 and result["proposals"] == 1, result
+    signal = get_signals(company_key="acme")[0]
+    assert signal["company"] == "Acme" and signal["is_target"] == 1 and signal["fetch_mode"] == "snippet:tdm"
+    assert len(signal["evidence"]) <= 300 and "utm_source" not in signal["source_url"]
+    assert get_prospects(country="FR")[0]["draft_count"] == 1
+    proposal = get_proposals(status="draft")[0]
+    set_proposal_status(proposal["id"], "approved")
+    assert get_proposals(status="approved")[0]["id"] == proposal["id"]
+
+    # A second run finds nothing new
+    assert pipeline.run_pipeline(triggered_by="test")["items_ingested"] == 0
+    delete_company("acme")
+    assert not get_signals(company_key="acme") and not get_proposals(company_key="acme")
+    print("✔ Prospect Watch pipeline verified (signals, proposals, review, erasure).")
+
 
 if __name__ == "__main__":
     run_tests()

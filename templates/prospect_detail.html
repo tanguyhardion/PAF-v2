@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="max-w-4xl mx-auto space-y-8 pb-16">
+  <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+    <div>
+      <a href="/prospects" class="text-xs text-fg-3 hover:text-fg inline-flex items-center gap-1"><i data-lucide="arrow-left" class="w-3.5 h-3.5"></i>Prospects</a>
+      <h1 class="mt-2 text-3xl sm:text-4xl font-semibold tracking-[-0.035em] text-fg">{{ company.company }}</h1>
+      <p class="text-[15px] text-fg-3 mt-2">
+        {{ company.industry or 'Industry unknown' }} · {{ company.country | country_name if company.country else 'Country unknown' }}
+        {% if company.is_target %} · <span class="text-brand-fg">Watched company</span>{% endif %}
+      </p>
+    </div>
+    <form method="post" action="/prospects/company/{{ company.company_key }}/delete"
+          onsubmit="return confirm('Delete all signals and proposals about {{ company.company }}? This cannot be undone.')">
+      <button type="submit" class="text-xs font-medium text-fg-3 hover:text-rose-400 bg-surface px-3 py-1.5 rounded-full inline-flex items-center gap-1.5 transition-colors"
+              title="Use this to honour an objection or erasure request">
+        <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>Erase company data
+      </button>
+    </form>
+  </div>
+
+  {% if proposals %}
+  <section class="space-y-3">
+    <h2 class="text-base font-semibold text-fg tracking-[-0.01em]">Proposals</h2>
+    {% for p in proposals %}{% include "partials/proposal_card.html" %}{% endfor %}
+  </section>
+  {% endif %}
+
+  <section class="space-y-3">
+    <h2 class="text-base font-semibold text-fg tracking-[-0.01em]">Signals <span class="text-fg-4 font-normal">· {{ signals | length }}</span></h2>
+    {% for s in signals %}
+      <article class="card rounded-2xl p-5 space-y-2">
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="chip chip-brand">{{ s.signal_type | replace('_', ' ') | replace('m and a', 'M&A') | title }}</span>
+          <span class="chip font-mono" title="Confidence">{{ s.confidence }}/100</span>
+          <span class="text-xs text-fg-3 font-mono">{{ (s.published_at or s.created_at) | datetime }}</span>
+        </div>
+        <h3 class="font-medium text-fg">{{ s.title }}</h3>
+        <p class="text-sm text-fg-2">{{ s.summary }}</p>
+        {% if s.evidence %}<blockquote class="text-sm text-fg-3 italic border-l-2 border-brand/50 pl-3">“{{ s.evidence }}”</blockquote>{% endif %}
+        {% if s.inferred_need %}<p class="text-sm"><span class="text-fg-4">Likely need:</span> <span class="text-fg-2">{{ s.inferred_need }}</span></p>{% endif %}
+        <p class="text-xs text-fg-4">
+          <a href="{{ s.source_url }}" target="_blank" rel="noopener noreferrer" class="underline underline-offset-2 hover:text-fg">{{ s.source_name or 'Source' }}</a>
+          {% if s.fetch_mode and s.fetch_mode != 'full' %}
+            · <span title="Full text not read: {{ 'robots.txt disallows it' if s.fetch_mode == 'snippet:robots' else 'publisher reserves text-and-data-mining rights' if s.fetch_mode == 'snippet:tdm' else 'page unavailable' }}">snippet only</span>
+          {% endif %}
+        </p>
+      </article>
+    {% endfor %}
+  </section>
+</div>
+{% endblock %}

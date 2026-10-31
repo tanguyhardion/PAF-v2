@@ -15,6 +15,8 @@ Turn market and tech intelligence into searchable knowledge and a daily digest r
 - **Minimal UI:** HTMX + Tailwind CSS interface with live filters (Theme, Industry, Score, Keywords) and manual "Run Now" trigger.
 - **Visitor & Admin Roles:** Anyone can browse the feed, digest and run history without logging in. Logging in as admin (`ADMIN_USERNAME` / `ADMIN_PASSWORD`, default `admin` / `admin`) unlocks "Run Now" and Settings. Set `SESSION_SECRET` so admin sessions survive restarts.
 
+- **Prospect Watch (admin only):** Monitors companies in chosen industries and countries, plus a list of watched companies, through news search and company feeds. The LLM turns relevant items into need signals (funding, M&A, leadership change, expansion…) and drafts project proposals matched to your service lines. Proposals wait on the **Prospects** page for approval, can be exported as Markdown, and are never sent automatically. See [Prospect Watch](#prospect-watch).
+
 ---
 
 ## Quick Start
@@ -53,6 +55,35 @@ Customize [config.yaml](file:///d:/dev/Projects/PAF-v2/config.yaml) to configure
 uvicorn aidwatch.main:app --reload --port 8000
 ```
 Open your browser at `http://127.0.0.1:8000`.
+
+---
+
+## Prospect Watch
+
+Enable it in **Settings → Prospect Watch** (or the `prospects` section of `config.yaml`):
+
+| Setting | Meaning |
+|---|---|
+| Countries | ISO codes (`FR, BE, CH`). Used for discovery searches and the news region |
+| Industries to discover | Each industry is searched in each country to find new companies |
+| Watched companies | `Name \| website \| industry \| country \| feed URLs` — always monitored |
+| Service lines | `Name \| description` — proposals are matched to these |
+| Lookback / min. confidence / retention | News window, signal threshold for proposals, days before data is purged |
+
+It runs after the daily news ingestion, or on demand with **Run Prospect Watch**. Each run appears on the Runs page.
+
+### Compliance guardrails
+
+Built for EU/French rules (GDPR, CNIL guidance on prospecting and web scraping, the text-and-data-mining opt-out of the DSM Directive / CPI L.122-5-3):
+
+- **Companies, not people.** The LLM is told to refer to people by role only; no contact details are collected.
+- **Public pages, used politely.** `robots.txt` is honoured, pages declaring a TDM reservation (`tdm-reservation` meta) are not read in full (only the search snippet), fetches are identified and rate-limited, nothing behind a login or paywall is accessed.
+- **Summarise and link.** Only the summary, a short quote (≤300 chars) and the source link are stored, never the article text.
+- **Retention and erasure.** Data older than `retention_days` is purged at each run; *Erase company data* on a company page handles objection requests.
+- **Human in the loop.** Proposals are drafts; check sources before any outreach and include an opt-out in every message.
+- **LLM data.** The free Gemini tier may use prompts to improve Google's products. Use a paid tier or set `LLM_PROVIDERS=ollama` for prospect data.
+
+This is not legal advice; have counsel review before production use, especially outside the EU.
 
 ---
 

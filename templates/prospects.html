@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="space-y-8 pb-16">
+  <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-5">
+    <div>
+      <h1 class="text-3xl sm:text-4xl font-semibold tracking-[-0.035em] text-fg">Prospects</h1>
+      <p class="text-[15px] text-fg-3 mt-2">Need signals from companies' public news, and AI-drafted proposals to review.</p>
+    </div>
+    <div class="flex items-center gap-2" id="prospects-run">
+      {% if not config.enabled %}
+        <a href="/settings" class="chip chip-warning">Disabled · enable in Settings</a>
+      {% elif status.is_running %}
+        <span class="chip chip-brand">A run is in progress</span>
+      {% else %}
+        <button hx-post="/prospects/run" hx-target="#prospects-run"
+                class="inline-flex items-center gap-2 h-9 px-4 text-[13px] font-semibold rounded-full bg-brand hover:bg-brand-hover text-black transition-colors">
+          <i data-lucide="radar" class="w-4 h-4"></i>Run Prospect Watch
+        </button>
+      {% endif %}
+    </div>
+  </div>
+
+  <!-- Filters -->
+  <form method="get" action="/prospects" class="flex flex-wrap items-center gap-2">
+    <input type="hidden" name="status" value="{{ filters.status }}">
+    <select name="country" onchange="this.form.submit()" aria-label="Country"
+            class="h-10 pl-4 pr-8 rounded-full bg-surface text-[13px] text-fg">
+      <option value="">All countries</option>
+      {% for c in countries %}<option value="{{ c }}" {{ 'selected' if filters.country == c }}>{{ c | country_name }}</option>{% endfor %}
+    </select>
+    <select name="industry" onchange="this.form.submit()" aria-label="Industry"
+            class="h-10 pl-4 pr-8 rounded-full bg-surface text-[13px] text-fg">
+      <option value="">All industries</option>
+      {% for i in industries %}<option value="{{ i }}" {{ 'selected' if filters.industry == i }}>{{ i }}</option>{% endfor %}
+    </select>
+  </form>
+
+  <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+    <!-- Prospects ranked by heat -->
+    <section class="space-y-3">
+      <h2 class="text-base font-semibold text-fg tracking-[-0.01em]">Companies <span class="text-fg-4 font-normal">· {{ prospects | length }}</span></h2>
+      {% for p in prospects %}
+        <a href="/prospects/company/{{ p.company_key }}" class="card card-interactive rounded-2xl p-4 flex items-center gap-3">
+          <span class="grid place-items-center w-10 h-10 rounded-xl font-mono text-sm font-semibold shrink-0
+                       {{ 'bg-brand/20 text-brand-fg' if p.heat >= 60 else 'bg-ink/5 text-fg-2' }}" title="Heat score">{{ p.heat }}</span>
+          <span class="min-w-0 flex-1">
+            <span class="flex items-center gap-1.5">
+              <span class="font-medium text-fg truncate">{{ p.company }}</span>
+              {% if p.is_target %}<i data-lucide="star" class="w-3.5 h-3.5 text-brand-fg shrink-0" title="Watched company"></i>{% endif %}
+            </span>
+            <span class="block text-xs text-fg-3 truncate">
+              {{ p.industry or '—' }} · {{ p.country | country_name if p.country else '—' }} ·
+              {{ p.signal_count }} signal{{ '' if p.signal_count == 1 else 's' }}
+            </span>
+          </span>
+          {% if p.draft_count %}<span class="chip chip-warning shrink-0">{{ p.draft_count }} draft{{ '' if p.draft_count == 1 else 's' }}</span>{% endif %}
+        </a>
+      {% else %}
+        <p class="text-sm text-fg-3">No signals yet. Configure Prospect Watch in Settings, then run it.</p>
+      {% endfor %}
+    </section>
+
+    <!-- Proposals -->
+    <section class="lg:col-span-2 space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <h2 class="text-base font-semibold text-fg tracking-[-0.01em]">Proposals</h2>
+        <div class="segmented" role="tablist" data-pills="status">
+          {% for s in statuses %}
+            <a href="/prospects?status={{ s }}&country={{ filters.country }}&industry={{ filters.industry | urlencode }}"
+               class="pill" role="tab" aria-selected="{{ 'true' if filters.status == s else 'false' }}">
+              {%- if filters.status == s %}<span class="pill-thumb"></span>{% endif %}<span class="pill-label">{{ s | title }}</span></a>
+          {% endfor %}
+        </div>
+      </div>
+      {% for p in proposals %}
+        {% include "partials/proposal_card.html" %}
+      {% else %}
+        <p class="text-sm text-fg-3">No {{ '' if filters.status == 'all' else filters.status }} proposals.</p>
+      {% endfor %}
+      <p class="text-xs text-fg-4 pt-2 flex items-start gap-1.5">
+        <i data-lucide="shield-check" class="w-3.5 h-3.5 shrink-0 mt-0.5"></i>
+        AI drafts based on public news. Check the sources before any outreach, and include an opt-out in every message.
+      </p>
+    </section>
+  </div>
+</div>
+{% endblock %}

@@ -65,10 +65,11 @@
     <section class="lg:col-span-2 space-y-3">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <h2 class="text-base font-semibold text-fg tracking-[-0.01em]">Proposals</h2>
-        <div class="segmented" role="tablist">
+        <div class="segmented" role="tablist" data-pills="status">
           {% for s in statuses %}
             <a href="/prospects?status={{ s }}&country={{ filters.country }}&industry={{ filters.industry | urlencode }}"
-               role="tab" aria-selected="{{ 'true' if filters.status == s else 'false' }}">{{ s | title }}</a>
+               class="pill" role="tab" aria-selected="{{ 'true' if filters.status == s else 'false' }}">
+              {%- if filters.status == s %}<span class="pill-thumb"></span>{% endif %}<span class="pill-label">{{ s | title }}</span></a>
           {% endfor %}
         </div>
       </div>

@@ -371,10 +371,30 @@
     .segmented button:hover, .segmented a:hover { color: rgb(var(--fg)); }
     .segmented button[aria-selected="true"], .segmented a[aria-selected="true"] {
       color: rgb(var(--fg));
+    }
+    .segmented .pill-thumb {
       background-color: rgb(var(--surface));
       box-shadow: 0 1px 2px rgb(0 0 0 / 0.06);
     }
     .segmented button[aria-selected="true"] svg { color: rgb(var(--brand-fg)); }
+
+    /* Pill groups (header nav, segmented tabs): the selected background is a "thumb" that slides
+       between pills. Across page loads this uses cross-document View Transitions; within a page,
+       movePillThumb() uses a same-document one. Browsers without support switch instantly. */
+    .pill { position: relative; }
+    .pill-thumb { position: absolute; inset: 0; border-radius: 9999px; z-index: 0; pointer-events: none; }
+    .pill-label { position: relative; z-index: 1; display: inline-flex; align-items: center; gap: inherit; }
+    @view-transition { navigation: auto; }
+    /* Only the pills animate; the rest of the page swaps as before */
+    ::view-transition-old(root) { animation: none; opacity: 0; }
+    ::view-transition-new(root) { animation: none; }
+    ::view-transition-group(*) { animation-duration: 0.35s; animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1); }
+    /* The thumb is a plain shape: no cross-fade, just stretch the new one to the moving box */
+    ::view-transition-old(*.pill-thumb) { animation: none; opacity: 0; }
+    ::view-transition-new(*.pill-thumb) { animation: none; width: 100%; height: 100%; }
+    @media (prefers-reduced-motion: reduce) {
+      ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
+    }
 
     /* Form fields: filled, borderless, soft lift on focus */
     .field {
@@ -516,19 +536,19 @@
           </span>
         </a>
 
-        <nav class="hidden md:flex items-center gap-1">
-          <a href="/" class="px-3.5 py-1.5 rounded-full text-[13px] font-medium transition-colors {% if active_page == 'feed' or not active_page %}bg-fg text-canvas{% else %}text-fg-3 hover:text-fg hover:bg-ink/5{% endif %}">
-            Feed &amp; Digest
+        <nav class="hidden md:flex items-center gap-1" data-pills="nav">
+          <a href="/" class="pill px-3.5 py-1.5 rounded-full text-[13px] font-medium transition-colors {% if active_page == 'feed' or not active_page %}text-canvas{% else %}text-fg-3 hover:text-fg hover:bg-ink/5{% endif %}"{% if active_page == 'feed' or not active_page %} aria-current="page"{% endif %}>
+            {% if active_page == 'feed' or not active_page %}<span class="pill-thumb bg-fg"></span>{% endif %}<span class="pill-label">Feed &amp; Digest</span>
           </a>
-          <a href="/runs" class="px-3.5 py-1.5 rounded-full text-[13px] font-medium transition-colors {% if active_page == 'runs' %}bg-fg text-canvas{% else %}text-fg-3 hover:text-fg hover:bg-ink/5{% endif %}">
-            Runs
+          <a href="/runs" class="pill px-3.5 py-1.5 rounded-full text-[13px] font-medium transition-colors {% if active_page == 'runs' %}text-canvas{% else %}text-fg-3 hover:text-fg hover:bg-ink/5{% endif %}"{% if active_page == 'runs' %} aria-current="page"{% endif %}>
+            {% if active_page == 'runs' %}<span class="pill-thumb bg-fg"></span>{% endif %}<span class="pill-label">Runs</span>
           </a>
           {% if is_admin(request) %}
-          <a href="/prospects" class="px-3.5 py-1.5 rounded-full text-[13px] font-medium transition-colors {% if active_page == 'prospects' %}bg-fg text-canvas{% else %}text-fg-3 hover:text-fg hover:bg-ink/5{% endif %}">
-            Prospects
+          <a href="/prospects" class="pill px-3.5 py-1.5 rounded-full text-[13px] font-medium transition-colors {% if active_page == 'prospects' %}text-canvas{% else %}text-fg-3 hover:text-fg hover:bg-ink/5{% endif %}"{% if active_page == 'prospects' %} aria-current="page"{% endif %}>
+            {% if active_page == 'prospects' %}<span class="pill-thumb bg-fg"></span>{% endif %}<span class="pill-label">Prospects</span>
           </a>
-          <a href="/settings" class="px-3.5 py-1.5 rounded-full text-[13px] font-medium transition-colors {% if active_page == 'settings' %}bg-fg text-canvas{% else %}text-fg-3 hover:text-fg hover:bg-ink/5{% endif %}">
-            Settings
+          <a href="/settings" class="pill px-3.5 py-1.5 rounded-full text-[13px] font-medium transition-colors {% if active_page == 'settings' %}text-canvas{% else %}text-fg-3 hover:text-fg hover:bg-ink/5{% endif %}"{% if active_page == 'settings' %} aria-current="page"{% endif %}>
+            {% if active_page == 'settings' %}<span class="pill-thumb bg-fg"></span>{% endif %}<span class="pill-label">Settings</span>
           </a>
           {% endif %}
         </nav>
@@ -581,6 +601,35 @@
   <div id="modal-container"></div>
 
   <script>
+    // Give each pill group's thumb and labels stable view-transition names, so the browser can
+    // slide the thumb from the old pill to the new one (labels are named so they paint above it).
+    function namePills() {
+      document.querySelectorAll('[data-pills]').forEach((group) => {
+        const name = group.dataset.pills;
+        const thumb = group.querySelector('.pill-thumb');
+        if (thumb) {
+          thumb.style.viewTransitionName = name + '-thumb';
+          thumb.style.viewTransitionClass = 'pill-thumb';
+        }
+        group.querySelectorAll('.pill-label').forEach((label, i) => {
+          label.style.viewTransitionName = name + '-label-' + i;
+        });
+      });
+    }
+    namePills();
+
+    // Same-page switch: move the thumb into `pill`, animated where View Transitions are supported
+    function movePillThumb(pill, update) {
+      const thumb = pill.closest('[data-pills]').querySelector('.pill-thumb');
+      const apply = () => { if (thumb) pill.prepend(thumb); if (update) update(); };
+      const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (document.startViewTransition && !reduced && thumb && thumb.parentElement !== pill) {
+        document.startViewTransition(apply);
+      } else {
+        apply();
+      }
+    }
+
     function toggleTheme() {
       const dark = !document.documentElement.classList.contains('dark');
       document.documentElement.classList.toggle('dark', dark);

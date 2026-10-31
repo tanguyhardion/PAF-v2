@@ -1,6 +1,6 @@
 import logging
 from abc import ABC, abstractmethod
-from typing import Dict, Any, Optional, List
+from typing import Callable, Dict, Any, Optional, List, Tuple, Type
 from pydantic import BaseModel, Field
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.prompts import ChatPromptTemplate
@@ -59,7 +59,7 @@ class LLMProvider(ABC):
     def __init__(self, models: List[str]):
         self.models = models
         self._current_model_index = 0
-        self._chains: Dict[str, Runnable] = {}
+        self._chains: Dict[Tuple[int, type, str], Runnable] = {}
 
     @abstractmethod
     def is_configured(self) -> bool:
@@ -69,18 +69,30 @@ class LLMProvider(ABC):
     def _build_chat_model(self, model_name: str) -> BaseChatModel:
         """Instantiate the LangChain chat model for one model name."""
 
-    def _chain_for(self, model_name: str) -> Runnable:
-        """Prompt -> chat model -> schema-validated ItemAnalysisOutput."""
-        if model_name not in self._chains:
+    def _chain_for(self, model_name: str, prompt: ChatPromptTemplate, schema: Type[BaseModel]) -> Runnable:
+        """Prompt -> chat model -> schema-validated output."""
+        key = (id(prompt), schema, model_name)
+        if key not in self._chains:
             llm = self._build_chat_model(model_name)
-            self._chains[model_name] = ANALYSIS_PROMPT | llm.with_structured_output(ItemAnalysisOutput)
-        return self._chains[model_name]
+            self._chains[key] = prompt | llm.with_structured_output(schema)
+        return self._chains[key]
 
-    def analyze(self, inputs: Dict[str, str]) -> Optional[Dict[str, Any]]:
+    def analyze(
+        self,
+        inputs: Dict[str, str],
+        prompt: Optional[ChatPromptTemplate] = None,
+        schema: Optional[Type[BaseModel]] = None,
+        normalizer: Optional[Callable[[Any], Dict[str, Any]]] = None,
+    ) -> Optional[Dict[str, Any]]:
         """
         Iterates over this provider's models until one succeeds, starting from the last model that worked.
         If a model fails (quota, 429, unavailable, invalid output), advances to the next model.
+        Defaults to the news item analysis; pass `prompt`, `schema` and `normalizer` for other tasks.
         """
+        prompt = prompt or ANALYSIS_PROMPT
+        schema = schema or ItemAnalysisOutput
+        normalizer = normalizer or (normalize if schema is ItemAnalysisOutput else lambda r: r.model_dump())
+
         start_index = self._current_model_index
         total_models = len(self.models)
 
@@ -88,10 +100,10 @@ class LLMProvider(ABC):
             idx = (start_index + attempt) % total_models
             model_name = self.models[idx]
             try:
-                result = self._chain_for(model_name).invoke(inputs)
+                result = self._chain_for(model_name, prompt, schema).invoke(inputs)
                 if result:
                     self._current_model_index = idx
-                    return {**normalize(result), "llm_model": f"{self.name}/{model_name}"}
+                    return {**normalizer(result), "llm_model": f"{self.name}/{model_name}"}
             except Exception as e:
                 logger.warning(f"[{self.name}] Model {model_name} failed: {e}. Trying next model...")
 

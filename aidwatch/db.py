@@ -85,6 +85,133 @@ class _Backend(ABC):
     @abstractmethod
     def mark_interrupted_runs(self, finished_at: str) -> int: ...
 
+    # ── Prospect Watch: shared SQL, written with "?" placeholders ───────────
+    ID_COLUMN = "INTEGER PRIMARY KEY AUTOINCREMENT"
+
+    @abstractmethod
+    def _query(self, sql: str, params: tuple = (), mode: str = "all") -> Any:
+        """Run one statement. mode: "all" -> list of dicts, "one" -> dict|None, "id" -> new row id, "count" -> rowcount."""
+
+    def init_prospect_tables(self) -> None:
+        self._query(f"""
+            CREATE TABLE IF NOT EXISTS prospect_signals (
+                id            {self.ID_COLUMN},
+                company_key   TEXT NOT NULL,
+                company       TEXT NOT NULL,
+                country       TEXT,
+                industry      TEXT,
+                is_target     INTEGER DEFAULT 0,
+                signal_type   TEXT NOT NULL,
+                title         TEXT NOT NULL,
+                summary       TEXT NOT NULL,
+                evidence      TEXT,
+                inferred_need TEXT,
+                confidence    INTEGER NOT NULL,
+                source_url    TEXT UNIQUE NOT NULL,
+                source_name   TEXT,
+                fetch_mode    TEXT,
+                published_at  TEXT,
+                llm_model     TEXT,
+                created_at    TEXT NOT NULL
+            )""", mode="none")
+        self._query("CREATE INDEX IF NOT EXISTS prospect_signals_company ON prospect_signals (company_key)", mode="none")
+        self._query(f"""
+            CREATE TABLE IF NOT EXISTS proposals (
+                id             {self.ID_COLUMN},
+                company_key    TEXT NOT NULL,
+                company        TEXT NOT NULL,
+                country        TEXT,
+                industry       TEXT,
+                title          TEXT NOT NULL,
+                need           TEXT NOT NULL,
+                project        TEXT NOT NULL,
+                why_now        TEXT NOT NULL,
+                scope          TEXT,
+                contact_angle  TEXT,
+                matched_offer  TEXT,
+                confidence     INTEGER NOT NULL,
+                signal_ids     TEXT,
+                status         TEXT NOT NULL DEFAULT 'draft',
+                llm_model      TEXT,
+                created_at     TEXT NOT NULL,
+                updated_at     TEXT NOT NULL
+            )""", mode="none")
+        self._query("CREATE INDEX IF NOT EXISTS proposals_company ON proposals (company_key)", mode="none")
+
+    def is_signal_url_seen(self, source_url: str) -> bool:
+        return self._query("SELECT 1 AS hit FROM prospect_signals WHERE source_url = ? LIMIT 1", (source_url,), "one") is not None
+
+    def insert_signal(self, data: Dict[str, Any]) -> Optional[int]:
+        cols = list(data.keys())
+        sql = f"INSERT INTO prospect_signals ({', '.join(cols)}) VALUES ({', '.join('?' for _ in cols)})"
+        try:
+            return self._query(sql, tuple(data[c] for c in cols), "id")
+        except Exception as e:
+            if "unique" in str(e).lower() or "duplicate" in str(e).lower():
+                return None
+            raise
+
+    def get_prospects(self, country: Optional[str], industry: Optional[str], since: Optional[str]) -> List[Dict[str, Any]]:
+        conditions, params = [], []
+        if country:
+            conditions.append("country = ?"); params.append(country)
+        if industry:
+            conditions.append("industry = ?"); params.append(industry)
+        if since:
+            conditions.append("created_at >= ?"); params.append(since)
+        where = f"WHERE {' AND '.join(conditions)}" if conditions else ""
+        return self._query(f"""
+            SELECT company_key, MAX(company) AS company, MAX(country) AS country, MAX(industry) AS industry,
+                   MAX(is_target) AS is_target, COUNT(*) AS signal_count, MAX(confidence) AS top_confidence,
+                   MAX(COALESCE(published_at, created_at)) AS last_signal_at,
+                   (SELECT COUNT(*) FROM proposals p WHERE p.company_key = s.company_key AND p.status = 'draft') AS draft_count
+            FROM prospect_signals s {where}
+            GROUP BY company_key
+            ORDER BY last_signal_at DESC""", tuple(params))
+
+    def get_signals(self, company_key: Optional[str], since: Optional[str], limit: int) -> List[Dict[str, Any]]:
+        conditions, params = [], []
+        if company_key:
+            conditions.append("company_key = ?"); params.append(company_key)
+        if since:
+            conditions.append("created_at >= ?"); params.append(since)
+        where = f"WHERE {' AND '.join(conditions)}" if conditions else ""
+        params.append(limit)
+        return self._query(
+            f"SELECT * FROM prospect_signals {where} ORDER BY COALESCE(published_at, created_at) DESC, id DESC LIMIT ?",
+            tuple(params))
+
+    def insert_proposal(self, data: Dict[str, Any]) -> Optional[int]:
+        cols = list(data.keys())
+        sql = f"INSERT INTO proposals ({', '.join(cols)}) VALUES ({', '.join('?' for _ in cols)})"
+        return self._query(sql, tuple(data[c] for c in cols), "id")
+
+    def get_proposals(self, status: Optional[str], company_key: Optional[str], limit: int) -> List[Dict[str, Any]]:
+        conditions, params = [], []
+        if status:
+            conditions.append("status = ?"); params.append(status)
+        if company_key:
+            conditions.append("company_key = ?"); params.append(company_key)
+        where = f"WHERE {' AND '.join(conditions)}" if conditions else ""
+        params.append(limit)
+        return self._query(f"SELECT * FROM proposals {where} ORDER BY id DESC LIMIT ?", tuple(params))
+
+    def get_proposal(self, proposal_id: int) -> Optional[Dict[str, Any]]:
+        return self._query("SELECT * FROM proposals WHERE id = ?", (proposal_id,), "one")
+
+    def set_proposal_status(self, proposal_id: int, status: str) -> None:
+        self._query("UPDATE proposals SET status = ?, updated_at = ? WHERE id = ?",
+                    (status, datetime.now().isoformat(), proposal_id), "none")
+
+    def delete_company(self, company_key: str) -> None:
+        self._query("DELETE FROM proposals WHERE company_key = ?", (company_key,), "none")
+        self._query("DELETE FROM prospect_signals WHERE company_key = ?", (company_key,), "none")
+
+    def purge_prospect_data(self, before: str) -> int:
+        removed = self._query("DELETE FROM prospect_signals WHERE created_at < ?", (before,), "count")
+        removed += self._query("DELETE FROM proposals WHERE created_at < ?", (before,), "count")
+        return removed
+
 
 # ─────────────────────────────────────────────────────────────────────────────
 # SQLite backend
@@ -381,11 +508,59 @@ class SQLiteBackend(_Backend):
         return count
 
 
+    def _query(self, sql: str, params: tuple = (), mode: str = "all") -> Any:
+        conn = self._connect()
+        try:
+            c = conn.execute(sql, params)
+            if mode == "all":
+                return [dict(r) for r in c.fetchall()]
+            if mode == "one":
+                row = c.fetchone()
+                return dict(row) if row else None
+            conn.commit()
+            if mode == "id":
+                return c.lastrowid
+            if mode == "count":
+                return c.rowcount
+            return None
+        finally:
+            conn.close()
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # PostgreSQL backend
 # ─────────────────────────────────────────────────────────────────────────────
 
 class PostgresBackend(_Backend):
+    ID_COLUMN = "SERIAL PRIMARY KEY"
+
+    def _query(self, sql: str, params: tuple = (), mode: str = "all") -> Any:
+        sql = sql.replace("?", "%s")
+        if mode == "id":
+            sql += " RETURNING id"
+        conn = self._get_conn()
+        try:
+            c = conn.cursor()
+            c.execute(sql, params)
+            if mode == "all":
+                result = self._rows_to_dicts(c)
+            elif mode == "one":
+                row = c.fetchone()
+                result = self._row_to_dict(c, row) if row else None
+            elif mode == "id":
+                result = c.fetchone()[0]
+            elif mode == "count":
+                result = c.rowcount
+            else:
+                result = None
+            conn.commit()
+            return result
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            self._put_conn(conn)
+
     def __init__(self, database_url: str) -> None:
         import psycopg2
         from psycopg2 import pool as pg_pool
@@ -742,12 +917,14 @@ def init_db(db_path: Optional[str] = None) -> None:
     _backend = _make_backend(db_path)
     try:
         _backend.init_db()
+        _backend.init_prospect_tables()
     except Exception as e:
         if isinstance(_backend, SQLiteBackend):
             raise
         logger.warning(f"PostgreSQL init failed ({e}); falling back to SQLite.")
         _backend = _make_sqlite(db_path)
         _backend.init_db()
+        _backend.init_prospect_tables()
 
 
 def is_url_ingested(canonical_url: str, db_path: Optional[str] = None) -> bool:
@@ -827,3 +1004,49 @@ def get_ingestion_runs(limit: int = 50) -> List[Dict[str, Any]]:
 def mark_interrupted_runs() -> int:
     """Flag runs left as RUNNING by a previous process (crash or restart) as INTERRUPTED."""
     return get_backend().mark_interrupted_runs(datetime.now().isoformat())
+
+
+# ── Prospect Watch ──────────────────────────────────────────────────────────
+
+def is_signal_url_seen(source_url: str) -> bool:
+    return get_backend().is_signal_url_seen(source_url)
+
+
+def insert_signal(data: Dict[str, Any]) -> Optional[int]:
+    return get_backend().insert_signal(data)
+
+
+def get_prospects(country: Optional[str] = None, industry: Optional[str] = None,
+                  since: Optional[str] = None) -> List[Dict[str, Any]]:
+    """One row per company seen in signals, most recent first."""
+    return get_backend().get_prospects(country, industry, since)
+
+
+def get_signals(company_key: Optional[str] = None, since: Optional[str] = None, limit: int = 100) -> List[Dict[str, Any]]:
+    return get_backend().get_signals(company_key, since, limit)
+
+
+def insert_proposal(data: Dict[str, Any]) -> Optional[int]:
+    return get_backend().insert_proposal(data)
+
+
+def get_proposals(status: Optional[str] = None, company_key: Optional[str] = None, limit: int = 100) -> List[Dict[str, Any]]:
+    return get_backend().get_proposals(status, company_key, limit)
+
+
+def get_proposal(proposal_id: int) -> Optional[Dict[str, Any]]:
+    return get_backend().get_proposal(proposal_id)
+
+
+def set_proposal_status(proposal_id: int, status: str) -> None:
+    get_backend().set_proposal_status(proposal_id, status)
+
+
+def delete_company(company_key: str) -> None:
+    """Erase every signal and proposal about one company (e.g. on an objection request)."""
+    get_backend().delete_company(company_key)
+
+
+def purge_prospect_data(before: str) -> int:
+    """Delete signals and proposals created before `before` (ISO timestamp). Returns rows removed."""
+    return get_backend().purge_prospect_data(before)

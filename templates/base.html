@@ -357,7 +357,7 @@
       border-radius: 9999px;
       background-color: rgb(var(--ink) / 0.05);
     }
-    .segmented button {
+    .segmented button, .segmented a {
       display: inline-flex;
       align-items: center;
       gap: 0.4rem;
@@ -368,8 +368,8 @@
       color: rgb(var(--fg-3));
       transition: color 0.15s ease, background-color 0.15s ease;
     }
-    .segmented button:hover { color: rgb(var(--fg)); }
-    .segmented button[aria-selected="true"] {
+    .segmented button:hover, .segmented a:hover { color: rgb(var(--fg)); }
+    .segmented button[aria-selected="true"], .segmented a[aria-selected="true"] {
       color: rgb(var(--fg));
       background-color: rgb(var(--surface));
       box-shadow: 0 1px 2px rgb(0 0 0 / 0.06);
@@ -524,6 +524,9 @@
             Runs
           </a>
           {% if is_admin(request) %}
+          <a href="/prospects" class="px-3.5 py-1.5 rounded-full text-[13px] font-medium transition-colors {% if active_page == 'prospects' %}bg-fg text-canvas{% else %}text-fg-3 hover:text-fg hover:bg-ink/5{% endif %}">
+            Prospects
+          </a>
           <a href="/settings" class="px-3.5 py-1.5 rounded-full text-[13px] font-medium transition-colors {% if active_page == 'settings' %}bg-fg text-canvas{% else %}text-fg-3 hover:text-fg hover:bg-ink/5{% endif %}">
             Settings
           </a>
@@ -543,6 +546,9 @@
           <i data-lucide="activity" class="w-4 h-4"></i>
         </a>
         {% if is_admin(request) %}
+        <a href="/prospects" class="md:hidden grid place-items-center w-9 h-9 text-fg-3 hover:text-fg rounded-full hover:bg-ink/5 transition-colors" title="Prospects">
+          <i data-lucide="radar" class="w-4 h-4"></i>
+        </a>
         <a href="/settings" class="md:hidden grid place-items-center w-9 h-9 text-fg-3 hover:text-fg rounded-full hover:bg-ink/5 transition-colors" title="Settings">
           <i data-lucide="settings" class="w-4 h-4"></i>
         </a>

@@ -44,7 +44,8 @@ flowchart LR
 | LLM | `aidwatch/llm/` | Gemini first, Ollama if Gemini fails. Structured output: title, summary, theme, industry, relevance |
 | Scoring | `aidwatch/scorer.py` | Weighted 0–100: source tier + LLM relevance + recency |
 | Digest | `aidwatch/digest.py` | Top 10 of the day grouped by theme, as Markdown |
-| Storage | `aidwatch/db.py` | SQLite by default, Postgres when `DATABASE_URL` is set |
+| Prospect Watch | `aidwatch/prospects.py`, `templates/prospects.html` | Company news search and feeds, robots.txt/TDM-aware fetching, LLM need signals, proposal drafts for review (admin only) |
+| Storage | `aidwatch/db.py` | SQLite by default, Postgres when `DATABASE_URL` is set. Prospect Watch adds `prospect_signals` and `proposals` |
 
 ## Target: backend in n8n
 

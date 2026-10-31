@@ -2,6 +2,9 @@ import os
 import logging
 from typing import Dict, Any, Optional, List, Type
 
+from langchain_core.prompts import ChatPromptTemplate
+from pydantic import BaseModel
+
 from aidwatch.llm.base import LLMProvider, ItemAnalysisOutput, ANALYSIS_PROMPT
 from aidwatch.llm.gemini import GeminiProvider
 from aidwatch.llm.ollama import OllamaProvider
@@ -35,11 +38,11 @@ class LLMClient:
                 providers.append(PROVIDERS[name]())
         self.providers = providers
 
-    def _analyze(self, inputs: Dict[str, str]) -> Optional[Dict[str, Any]]:
+    def _analyze(self, inputs: Dict[str, str], **task) -> Optional[Dict[str, Any]]:
         for provider in self.providers:
             if not provider.is_configured():
                 continue
-            result = provider.analyze(inputs)
+            result = provider.analyze(inputs, **task)
             if result:
                 return result
             logger.warning(f"Provider '{provider.name}' failed, falling back to the next provider...")
@@ -80,6 +83,25 @@ class LLMClient:
         logger.info(f"Retrying analysis for '{raw_title}'...")
         inputs["reminder"] = "\n\nCRITICAL: Follow the output schema exactly. Every field is required."
         return self._analyze(inputs)
+
+    def structured(
+        self,
+        prompt: ChatPromptTemplate,
+        schema: Type[BaseModel],
+        inputs: Dict[str, str],
+    ) -> Optional[Dict[str, Any]]:
+        """
+        Runs any prompt against a Pydantic schema through the same provider/model fallback.
+        `inputs` must include a "reminder" key (used for the stricter retry). Performs 1 retry.
+        """
+        if not any(p.is_configured() for p in self.providers):
+            raise ValueError("No LLM provider is configured. Set GEMINI_API_KEY and/or OLLAMA_BASE_URL.")
+        inputs = {**inputs, "reminder": ""}
+        result = self._analyze(inputs, prompt=prompt, schema=schema)
+        if result:
+            return result
+        inputs["reminder"] = "\n\nCRITICAL: Follow the output schema exactly. Every field is required."
+        return self._analyze(inputs, prompt=prompt, schema=schema)
 
 
 __all__ = [

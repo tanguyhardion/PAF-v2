@@ -1,0 +1,43 @@
+{# One proposal; approve/discard swaps this card in place #}
+{% set status_styles = {'draft': 'chip-warning', 'approved': 'chip-success', 'discarded': ''} %}
+<article id="proposal-{{ p.id }}" class="card rounded-3xl p-6 space-y-4 {{ 'opacity-60' if p.status == 'discarded' }}">
+  <div class="flex flex-wrap items-start justify-between gap-3">
+    <div class="min-w-0">
+      <a href="/prospects/company/{{ p.company_key }}" class="text-xs font-medium text-fg-3 hover:text-fg">
+        {{ p.company }}{% if p.industry %} · {{ p.industry }}{% endif %}{% if p.country %} · {{ p.country | country_name }}{% endif %}
+      </a>
+      <h3 class="mt-1 text-lg font-semibold text-fg tracking-[-0.01em]">{{ p.title }}</h3>
+    </div>
+    <div class="flex items-center gap-1.5 shrink-0">
+      <span class="chip {{ status_styles.get(p.status, '') }}">{{ p.status | title }}</span>
+      <span class="chip font-mono" title="Confidence">{{ p.confidence }}/100</span>
+    </div>
+  </div>
+
+  <dl class="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
+    <div><dt class="text-xs text-fg-4 mb-1">Need</dt><dd class="text-fg-2">{{ p.need }}</dd></div>
+    <div><dt class="text-xs text-fg-4 mb-1">Why now</dt><dd class="text-fg-2">{{ p.why_now }}</dd></div>
+    <div class="sm:col-span-2"><dt class="text-xs text-fg-4 mb-1">Proposed project</dt><dd class="text-fg-2">{{ p.project }}</dd></div>
+    {% if p.scope %}<div><dt class="text-xs text-fg-4 mb-1">Indicative scope</dt><dd class="text-fg-2">{{ p.scope }}</dd></div>{% endif %}
+    {% if p.contact_angle %}<div><dt class="text-xs text-fg-4 mb-1">First-contact angle</dt><dd class="text-fg-2">{{ p.contact_angle }}</dd></div>{% endif %}
+  </dl>
+
+  <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
+    <p class="text-xs text-fg-4">
+      Service line: <span class="text-fg-3">{{ p.matched_offer or 'None' }}</span> ·
+      AI draft (<span class="font-mono">{{ p.llm_model }}</span>) · {{ p.created_at | datetime }}
+    </p>
+    <div class="flex items-center gap-1.5">
+      <a href="/proposals/{{ p.id }}.md" class="h-8 px-3 inline-flex items-center gap-1.5 rounded-full text-xs font-medium text-fg-3 hover:text-fg hover:bg-ink/5 transition-colors">
+        <i data-lucide="download" class="w-3.5 h-3.5"></i>Markdown
+      </a>
+      {% for action, label, icon in [('approved', 'Approve', 'check'), ('discarded', 'Discard', 'x'), ('draft', 'Back to draft', 'undo-2')] if action != p.status %}
+        <button hx-post="/proposals/{{ p.id }}/status" hx-vals='{"status": "{{ action }}"}' hx-target="#proposal-{{ p.id }}" hx-swap="outerHTML"
+                class="h-8 px-3 inline-flex items-center gap-1.5 rounded-full text-xs font-medium transition-colors
+                       {{ 'bg-brand text-black hover:bg-brand-hover' if action == 'approved' else 'text-fg-3 hover:text-fg bg-ink/5 hover:bg-ink/10' }}">
+          <i data-lucide="{{ icon }}" class="w-3.5 h-3.5"></i>{{ label }}
+        </button>
+      {% endfor %}
+    </div>
+  </div>
+</article>

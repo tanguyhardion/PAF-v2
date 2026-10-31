@@ -64,3 +64,29 @@ sources:
     name: 'DDG: Open Source LLMs'
     tier: tier_1
     max_results: 5
+prospects:
+  enabled: false
+  countries:
+  - FR
+  - BE
+  industries:
+  - Logistics
+  - Retail
+  targets:
+  - name: Example Logistics
+    website: example.com
+    industry: Logistics
+    country: FR
+    rss: []
+  offers:
+  - name: Data platform
+    description: Design and build of cloud data platforms, data governance and BI
+  - name: AI & automation
+    description: GenAI use cases, process automation, MLOps
+  - name: ERP & transformation
+    description: ERP selection and rollout, post-merger IT integration
+  signal_keywords: investment OR acquisition OR expansion OR transformation OR digital OR hiring
+  max_results_per_query: 5
+  lookback_days: 14
+  min_confidence: 50
+  retention_days: 365

@@ -31,7 +31,13 @@ from aidwatch.config import (
     WeightsConfig,
     SourcesConfig,
     RSSSource,
-    SearchQuerySource
+    SearchQuerySource,
+    ProspectsConfig,
+    parse_targets,
+    format_targets,
+    parse_offers,
+    format_offers,
+    parse_countries,
 )
 from aidwatch.db import (
     init_db,
@@ -42,7 +48,14 @@ from aidwatch.db import (
     get_all_digests,
     get_ingestion_runs,
     mark_interrupted_runs,
+    get_prospects,
+    get_signals,
+    get_proposals,
+    get_proposal,
+    set_proposal_status,
+    delete_company,
 )
+from aidwatch.prospects import heat_score, country_name, COUNTRIES
 from aidwatch.scheduler import (
     init_scheduler,
     run_ingestion_job,
@@ -148,6 +161,9 @@ templates.env.filters["duration"] = format_duration
 templates.env.filters["run_duration"] = run_duration
 templates.env.filters["time_until"] = time_until
 templates.env.filters["time_since"] = time_since
+templates.env.filters["format_targets"] = format_targets
+templates.env.filters["format_offers"] = format_offers
+templates.env.filters["country_name"] = country_name
 
 PERIODS = {"latest": "Latest day", "7d": "Last 7 days", "all": "All time"}
 
@@ -401,7 +417,19 @@ async def save_settings(request: Request):
             interest_profile=interest_profile,
             themes=themes,
             industries=industries,
-            sources=SourcesConfig(rss=rss_sources, search_queries=search_sources)
+            sources=SourcesConfig(rss=rss_sources, search_queries=search_sources),
+            prospects=ProspectsConfig(
+                enabled=form.get("prospects_enabled") == "1",
+                countries=parse_countries(form.get("prospects_countries", "")),
+                industries=[i.strip() for i in form.get("prospects_industries", "").splitlines() if i.strip()],
+                targets=parse_targets(form.get("prospects_targets", "")),
+                offers=parse_offers(form.get("prospects_offers", "")),
+                signal_keywords=form.get("prospects_keywords", "").strip(),
+                max_results_per_query=int(form.get("prospects_max_results", 5)),
+                lookback_days=int(form.get("prospects_lookback", 14)),
+                min_confidence=int(form.get("prospects_min_confidence", 50)),
+                retention_days=int(form.get("prospects_retention", 365)),
+            ),
         )
 
         save_config(new_config)
@@ -428,3 +456,123 @@ async def save_settings(request: Request):
         }
     )
 
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Prospect Watch (admin only: proposals are internal commercial material)
+# ─────────────────────────────────────────────────────────────────────────────
+
+PROPOSAL_STATUSES = ("draft", "approved", "discarded")
+
+
+@app.get("/prospects", response_class=HTMLResponse)
+async def prospects_page(
+    request: Request,
+    country: Optional[str] = Query(None),
+    industry: Optional[str] = Query(None),
+    status: str = Query("draft"),
+):
+    if not is_admin(request):
+        return login_redirect(request)
+    config = load_config()
+    prospects = get_prospects(country=country or None, industry=industry or None)
+    for p in prospects:
+        p["heat"] = heat_score(p)
+    prospects.sort(key=lambda p: p["heat"], reverse=True)
+    proposals = get_proposals(status=status if status in PROPOSAL_STATUSES else None, limit=100)
+    if country:
+        proposals = [p for p in proposals if p["country"] == country]
+    if industry:
+        proposals = [p for p in proposals if p["industry"] == industry]
+    countries = sorted(set(config.prospects.countries) | {t.country for t in config.prospects.targets if t.country})
+    industries = sorted(set(config.prospects.industries) | {t.industry for t in config.prospects.targets if t.industry})
+    return templates.TemplateResponse(
+        request=request,
+        name="prospects.html",
+        context={
+            "config": config.prospects,
+            "prospects": prospects,
+            "proposals": proposals,
+            "countries": countries,
+            "industries": industries,
+            "filters": {"country": country or "", "industry": industry or "", "status": status},
+            "statuses": PROPOSAL_STATUSES + ("all",),
+            "status": get_scheduler_status(),
+            "active_page": "prospects",
+        },
+    )
+
+
+@app.get("/prospects/company/{key}", response_class=HTMLResponse)
+async def prospect_detail(request: Request, key: str):
+    if not is_admin(request):
+        return login_redirect(request)
+    signals = get_signals(company_key=key, limit=200)
+    if not signals:
+        return RedirectResponse("/prospects", status_code=303)
+    return templates.TemplateResponse(
+        request=request,
+        name="prospect_detail.html",
+        context={
+            "company": signals[0],
+            "signals": signals,
+            "proposals": get_proposals(company_key=key, limit=50),
+            "active_page": "prospects",
+        },
+    )
+
+
+@app.post("/prospects/company/{key}/delete", dependencies=[Depends(require_admin)])
+async def prospect_delete(key: str):
+    delete_company(key)
+    return RedirectResponse("/prospects", status_code=303)
+
+
+@app.post("/prospects/run", response_class=HTMLResponse, dependencies=[Depends(require_admin)])
+async def prospects_run(request: Request, background_tasks: BackgroundTasks):
+    if not get_scheduler_status().get("is_running"):
+        background_tasks.add_task(run_ingestion_job, triggered_by="manual", jobs=("prospects",))
+    return HTMLResponse(
+        '<span class="chip chip-brand">Prospect Watch started · follow it on <a class="underline" href="/runs">Runs</a></span>'
+    )
+
+
+@app.post("/proposals/{proposal_id}/status", response_class=HTMLResponse, dependencies=[Depends(require_admin)])
+async def proposal_status(request: Request, proposal_id: int, status: str = Form(...)):
+    if status not in PROPOSAL_STATUSES or not get_proposal(proposal_id):
+        return HTMLResponse("Invalid proposal or status.", status_code=400)
+    set_proposal_status(proposal_id, status)
+    return templates.TemplateResponse(
+        request=request,
+        name="partials/proposal_card.html",
+        context={"p": get_proposal(proposal_id)},
+    )
+
+
+@app.get("/proposals/{proposal_id}.md", dependencies=[Depends(require_admin)])
+async def proposal_markdown(proposal_id: int):
+    from fastapi.responses import PlainTextResponse
+    p = get_proposal(proposal_id)
+    if not p:
+        return PlainTextResponse("Not found", status_code=404)
+    # Keep the order the signals were cited in ([1], [2], ...)
+    by_id = {s["id"]: s for s in get_signals(company_key=p["company_key"], limit=500)}
+    sources = [by_id[i] for i in parse_json(p["signal_ids"] or "[]") if i in by_id]
+    lines = [
+        f"# {p['title']}",
+        f"**{p['company']}** · {p['industry'] or ''} · {country_name(p['country']) if p['country'] else ''}",
+        "",
+        "## Need", p["need"], "",
+        "## Proposed project", p["project"], "",
+        "## Why now", p["why_now"], "",
+        "## Indicative scope", p["scope"] or "", "",
+        "## First-contact angle", p["contact_angle"] or "", "",
+        f"_Matched service line: {p['matched_offer'] or 'None'} · confidence {p['confidence']}/100 · "
+        f"AI-drafted ({p['llm_model']}), to be reviewed before use._",
+        "",
+        "## Sources",
+    ]
+    lines += [f"{i}. [{s['title']}]({s['source_url']})" for i, s in enumerate(sources, start=1)]
+    filename = f"proposal-{p['company_key']}-{p['id']}.md"
+    return PlainTextResponse("\n".join(lines), media_type="text/markdown",
+                             headers={"Content-Disposition": f'attachment; filename="{filename}"'})

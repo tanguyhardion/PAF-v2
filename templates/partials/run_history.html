@@ -13,9 +13,11 @@
         <summary class="p-4 sm:p-5 cursor-pointer list-none flex flex-wrap items-center gap-x-5 gap-y-2">
           <span class="chip {{ status_styles.get(run.status, '') }}">{{ run.status | title }}</span>
           <span class="font-mono text-sm text-fg">{{ run.started_at | datetime }}</span>
-          <span class="text-xs text-fg-3">{{ (run.triggered_by or 'unknown') | title }}</span>
+          {% set trig = run.triggered_by or 'unknown' %}
+          {% if trig.startswith('prospects-') %}<span class="chip">Prospect Watch</span>{% set trig = trig[10:] %}{% endif %}
+          <span class="text-xs text-fg-3">{{ trig | title }}</span>
           <span class="flex-1"></span>
-          <span class="text-xs text-fg-3"><span class="font-mono text-fg-2">{{ run.items_ingested or 0 }}</span> item{{ '' if (run.items_ingested or 0) == 1 else 's' }}</span>
+          <span class="text-xs text-fg-3"><span class="font-mono text-fg-2">{{ run.items_ingested or 0 }}</span> {{ 'signal' if (run.triggered_by or '').startswith('prospects-') else 'item' }}{{ '' if (run.items_ingested or 0) == 1 else 's' }}</span>
           <span class="text-xs {{ 'text-rose-600 dark:text-rose-400' if errors else 'text-fg-3' }}"><span class="font-mono">{{ errors | length }}</span> error{{ '' if errors | length == 1 else 's' }}</span>
           <span class="text-xs text-fg-3 font-mono w-16 text-right">{{ run | run_duration }}</span>
         </summary>

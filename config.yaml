@@ -36,49 +36,49 @@ industries:
 - Cross-Industry
 sources:
   rss:
-  - name: OpenAI Blog
+  - name: AI vendor blogs
     url: https://openai.com/blog
     tier: tier_1
-  - name: Anthropic News
+  - name: AI vendor blogs
     url: https://anthropic.com/news
     tier: tier_1
-  - name: Mistral AI News
+  - name: AI vendor blogs
     url: https://mistral.ai/news
     tier: tier_1
-  - name: Deloitte Insights
+  - name: Big Four insights
     url: https://www2.deloitte.com/insights
     tier: tier_2
-  - name: EY Insights
+  - name: Big Four insights
     url: https://www.ey.com/insights
     tier: tier_2
-  - name: KPMG Insights
+  - name: Big Four insights
     url: https://kpmg.com/insights
     tier: tier_2
-  - name: PwC Issues
+  - name: Big Four insights
     url: https://www.pwc.com/gx/en/issues.html
     tier: tier_2
-  - name: CSSF Publications
+  - name: CSSF
     url: https://www.cssf.lu/en/publications/
     tier: tier_1
-  - name: Reuters
+  - name: Reuters RSS
     url: https://www.reutersagency.com/feed/
     tier: tier_1
-  - name: McKinsey Featured Insights
+  - name: MBB insights
     url: https://www.mckinsey.com/featured-insights
     tier: tier_2
-  - name: BCG Publications
+  - name: MBB insights
     url: https://www.bcg.com/publications
     tier: tier_2
-  - name: Bain Insights
+  - name: MBB insights
     url: https://www.bain.com/insights/
     tier: tier_2
   - name: MIT Technology Review
     url: https://www.technologyreview.com/feed/
     tier: tier_2
-  - name: Harvard Business Review
+  - name: 'Harvard Business Review (HBR)'
     url: https://hbr.org/feed
     tier: tier_2
-  - name: EUR-Lex What's New
+  - name: 'EUR-Lex (EU legislation & regulation)'
     url: https://eur-lex.europa.eu/tools/rss.do?type=whatsNew
     tier: tier_1
   search_queries:

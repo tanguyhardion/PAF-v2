@@ -3,7 +3,10 @@ import logging
 import time
 from datetime import datetime, timezone
 from collections import Counter
-from typing import Callable, List, Dict, Any, Optional
+from html.parser import HTMLParser
+from typing import Callable, List, Dict, Any, Optional, Tuple
+from urllib.parse import urljoin, urlparse
+import urllib.request
 import feedparser
 from duckduckgo_search import DDGS
 
@@ -27,6 +30,110 @@ from aidwatch.digest import generate_daily_digest
 
 logger = logging.getLogger("aidwatch.ingest")
 
+USER_AGENT = "Mozilla/5.0 (compatible; AIDWatch/1.0; +https://github.com/tanguyhardion/PAF-v2)"
+MAX_SCRAPED_LINKS = 15
+
+
+class _LinkCollector(HTMLParser):
+    """Collects <link rel=alternate> feed URLs and <a href> links with their text."""
+
+    def __init__(self):
+        super().__init__()
+        self.feeds: List[str] = []
+        self.links: List[Tuple[str, str]] = []
+        self._href: Optional[str] = None
+        self._text: List[str] = []
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        if tag == "link" and "alternate" in (a.get("rel") or "").lower():
+            if any(t in (a.get("type") or "") for t in ("rss", "atom")) and a.get("href"):
+                self.feeds.append(a["href"])
+        elif tag == "a" and a.get("href"):
+            self._href, self._text = a["href"], []
+
+    def handle_data(self, data):
+        if self._href is not None:
+            self._text.append(data)
+
+    def handle_endtag(self, tag):
+        if tag == "a" and self._href is not None:
+            self.links.append((self._href, " ".join("".join(self._text).split())))
+            self._href = None
+
+
+def _http_get(url: str) -> str:
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "text/html,*/*"})
+    with urllib.request.urlopen(req, timeout=20) as resp:
+        return resp.read().decode(resp.headers.get_content_charset() or "utf-8", errors="replace")
+
+
+def _feed_entries_to_items(entries, source_name: str, tier: str) -> List[Dict[str, Any]]:
+    items = []
+    for entry in entries:
+        items.append({
+            "source_name": source_name,
+            "tier": tier,
+            "url": entry.get("link", ""),
+            "title": entry.get("title", ""),
+            "snippet": entry.get("summary", "") or entry.get("description", ""),
+            "published_at": parse_date_to_utc(entry.get("published_parsed") or entry.get("updated_parsed")),
+        })
+    return items
+
+
+def fetch_page_items(source_name: str, page_url: str, tier: str) -> List[Dict[str, Any]]:
+    """Fallback for listing pages without a feed: use an advertised feed if the page has one,
+    otherwise return article links found under the page's path (same site, titled links)."""
+    try:
+        html = _http_get(page_url)
+    except Exception as e:
+        logger.warning(f"Could not fetch {source_name} ({page_url}): {e}")
+        return []
+
+    collector = _LinkCollector()
+    collector.feed(html)
+
+    for href in collector.feeds:
+        feed = feedparser.parse(urljoin(page_url, href), agent=USER_AGENT)
+        if feed.entries:
+            return _feed_entries_to_items(feed.entries, source_name, tier)
+
+    base = urlparse(page_url)
+    host = base.netloc.removeprefix("www.").removeprefix("www2.")
+    # Article links usually live under the listing's section, e.g. /insights/<slug>
+    section = base.path.rstrip("/").rsplit("/", 1)[0] if base.path.endswith(".html") else base.path.rstrip("/")
+    items, seen = [], set()
+    for href, text in collector.links:
+        url = urljoin(page_url, href).split("#", 1)[0]
+        u = urlparse(url)
+        path = u.path.rstrip("/")
+        if (
+            u.scheme not in ("http", "https")
+            or u.netloc.removeprefix("www.").removeprefix("www2.") != host
+            or url in seen
+            or len(text) < 25                      # skip nav / "Read more" links
+            or path == base.path.rstrip("/")
+            or not path.startswith(section)
+            or path.count("/") <= section.count("/")
+        ):
+            continue
+        seen.add(url)
+        items.append({
+            "source_name": source_name,
+            "tier": tier,
+            "url": url,
+            "title": text,
+            "snippet": "",
+            "published_at": None,   # unknown; already-seen URLs are skipped by deduplication
+        })
+        if len(items) >= MAX_SCRAPED_LINKS:
+            break
+
+    if not items:
+        logger.warning(f"No feed or article links found for {source_name} ({page_url})")
+    return items
+
 
 class IngestionPipeline:
     def __init__(self, config: Optional[AppConfig] = None, db_path: Optional[str] = None):
@@ -36,28 +143,15 @@ class IngestionPipeline:
         init_db(self.db_path)
 
     def fetch_rss_items(self, source_name: str, feed_url: str, tier: str) -> List[Dict[str, Any]]:
+        """Reads a feed URL. If the URL is a regular web page, falls back to the page's
+        advertised RSS/Atom feed, or else to scraping article links from the page."""
         raw_items = []
         try:
-            feed = feedparser.parse(feed_url)
-            if feed.bozo and not feed.entries:
-                logger.warning(f"Failed to parse RSS feed {source_name} ({feed_url}): {feed.bozo_exception}")
-                return []
+            feed = feedparser.parse(feed_url, agent=USER_AGENT)
+            if not feed.entries:
+                return fetch_page_items(source_name, feed_url, tier)
 
-            for entry in feed.entries:
-                link = entry.get("link", "")
-                title = entry.get("title", "")
-                summary = entry.get("summary", "") or entry.get("description", "")
-                published_parsed = entry.get("published_parsed") or entry.get("updated_parsed")
-                published_dt = parse_date_to_utc(published_parsed)
-
-                raw_items.append({
-                    "source_name": source_name,
-                    "tier": tier,
-                    "url": link,
-                    "title": title,
-                    "snippet": summary,
-                    "published_at": published_dt,
-                })
+            raw_items = _feed_entries_to_items(feed.entries, source_name, tier)
         except Exception as e:
             logger.error(f"Error reading RSS source {source_name}: {e}")
         return raw_items

@@ -36,21 +36,51 @@ industries:
 - Cross-Industry
 sources:
   rss:
-  - name: 'Hacker News: Top Stories'
-    url: https://news.ycombinator.com/rss
+  - name: OpenAI Blog
+    url: https://openai.com/blog
     tier: tier_1
-  - name: TechCrunch
-    url: https://techcrunch.com/feed/
-    tier: tier_2
-  - name: The Verge - Tech
-    url: https://www.theverge.com/rss/index.xml
-    tier: tier_2
-  - name: Ars Technica
-    url: https://feeds.arstechnica.com/arstechnica/index
+  - name: Anthropic News
+    url: https://anthropic.com/news
     tier: tier_1
-  - name: VentureBeat
-    url: https://venturebeat.com/feed/
+  - name: Mistral AI News
+    url: https://mistral.ai/news
+    tier: tier_1
+  - name: Deloitte Insights
+    url: https://www2.deloitte.com/insights
     tier: tier_2
+  - name: EY Insights
+    url: https://www.ey.com/insights
+    tier: tier_2
+  - name: KPMG Insights
+    url: https://kpmg.com/insights
+    tier: tier_2
+  - name: PwC Issues
+    url: https://www.pwc.com/gx/en/issues.html
+    tier: tier_2
+  - name: CSSF Publications
+    url: https://www.cssf.lu/en/publications/
+    tier: tier_1
+  - name: Reuters
+    url: https://www.reutersagency.com/feed/
+    tier: tier_1
+  - name: McKinsey Featured Insights
+    url: https://www.mckinsey.com/featured-insights
+    tier: tier_2
+  - name: BCG Publications
+    url: https://www.bcg.com/publications
+    tier: tier_2
+  - name: Bain Insights
+    url: https://www.bain.com/insights/
+    tier: tier_2
+  - name: MIT Technology Review
+    url: https://www.technologyreview.com/feed/
+    tier: tier_2
+  - name: Harvard Business Review
+    url: https://hbr.org/feed
+    tier: tier_2
+  - name: EUR-Lex What's New
+    url: https://eur-lex.europa.eu/tools/rss.do?type=whatsNew
+    tier: tier_1
   search_queries:
   - query: AI agent development LLM breakthroughs
     name: 'DDG: AI Agents'

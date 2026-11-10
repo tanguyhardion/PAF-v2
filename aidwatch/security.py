@@ -131,6 +131,20 @@ SECURITY_HEADERS = {
 }
 
 
+def client_address(headers, peer: str) -> str:
+    """The address a login attempt is counted against.
+
+    When every proxy is trusted (FORWARDED_ALLOW_IPS=*, the container default), the server takes the first
+    X-Forwarded-For entry, which the caller can make up. The last entry is the one written by the proxy
+    directly in front of the app, so that one is used instead.
+    """
+    if os.getenv("FORWARDED_ALLOW_IPS", "").strip() == "*":
+        entries = [e.strip() for e in headers.get("x-forwarded-for", "").split(",") if e.strip()]
+        if entries:
+            return entries[-1]
+    return peer or "unknown"
+
+
 # ── Login throttling ───────────────────────────────────────────────────────
 
 class LoginThrottle:
@@ -165,8 +179,8 @@ class LoginThrottle:
             self._failures[key] = self._recent(key, now) + [now]
             # Keep memory bounded if many addresses fail
             if len(self._failures) > 10000:
-                for stale in [k for k in self._failures if not self._recent(k, now)]:
-                    self._failures.pop(stale, None)
+                for key in list(self._failures):
+                    self._recent(key, now)  # drops the address when all its failures are too old
 
     def reset(self, key: str) -> None:
         with self._lock:

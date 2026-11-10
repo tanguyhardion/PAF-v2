@@ -1,3 +1,4 @@
+import html
 import os
 import json
 import logging
@@ -29,6 +30,7 @@ from aidwatch.security import (
     LoginThrottle,
     allowed_origin_hosts,
     check_production_settings,
+    client_address,
     cookie_https_only,
     is_same_origin,
     login_required_for_all,
@@ -621,8 +623,9 @@ async def newsletter_export(request: Request, issue_id: int, fmt: str, download:
 async def view_digest(request: Request, target_date: str):
     digest = get_digest(target_date)
     if not digest:
+        # The date comes from the address bar: escape it before putting it in the page
         return HTMLResponse(
-            f"<div class='text-gray-400 p-8 text-center italic'>No digest generated for {target_date}.</div>"
+            f"<div class='text-gray-400 p-8 text-center italic'>No digest generated for {html.escape(target_date)}.</div>"
         )
     html_content = safe_markdown(digest["markdown_content"], ["tables", "fenced_code"])
     return templates.TemplateResponse(
@@ -648,7 +651,7 @@ async def login(
     password: str = Form(""),
     next: str = Form("/"),
 ):
-    client = request.client.host if request.client else "unknown"
+    client = client_address(request.headers, request.client.host if request.client else "")
     wait = login_throttle.retry_after(client)
     if wait:
         error, status = f"Too many failed attempts. Try again in {max(1, round(wait / 60))} minute(s).", 429

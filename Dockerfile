@@ -7,6 +7,7 @@ ENV PYTHONUNBUFFERED=1 \
     APP_ENV=production \
     DATABASE_PATH=/data/aidwatch.db \
     CONFIG_PATH=/data/config.yaml \
+    FORWARDED_ALLOW_IPS=* \
     PORT=8000
 
 WORKDIR /app
@@ -32,4 +33,4 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
 
 # First start: copy the default config into the volume. Proxy headers are trusted because the
 # container is meant to sit behind the company's HTTPS reverse proxy, not be exposed directly.
-CMD ["sh", "-c", "[ -f \"$CONFIG_PATH\" ] || cp config.default.yaml \"$CONFIG_PATH\"; exec uvicorn aidwatch.main:app --host 0.0.0.0 --port \"$PORT\" --workers 1 --proxy-headers --forwarded-allow-ips \"${FORWARDED_ALLOW_IPS:-*}\""]
+CMD ["sh", "-c", "[ -f \"$CONFIG_PATH\" ] || cp config.default.yaml \"$CONFIG_PATH\"; exec uvicorn aidwatch.main:app --host 0.0.0.0 --port \"$PORT\" --workers 1 --proxy-headers --forwarded-allow-ips \"$FORWARDED_ALLOW_IPS\""]

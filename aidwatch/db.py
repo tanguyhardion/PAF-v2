@@ -4,7 +4,8 @@ Database abstraction layer for AI & Data Watch.
 Backend selection (resolved once at init_db()):
   - DATABASE_URL env var is set  ->  PostgreSQL (e.g. Supabase)
   - Otherwise                    ->  SQLite (local file, default)
-  - If PostgreSQL is unreachable ->  falls back to SQLite with a warning
+  - If PostgreSQL is unreachable ->  falls back to SQLite with a warning on a laptop;
+                                     with APP_ENV=production it is an error (no silent switch of database)
 
 All public functions keep their original signatures. The optional `db_path`
 parameter is honoured by the SQLite backend and ignored by Postgres.
@@ -16,6 +17,8 @@ import sqlite3
 from abc import ABC, abstractmethod
 from datetime import datetime
 from typing import Any, Dict, List, Optional
+
+from aidwatch.security import is_production
 
 logger = logging.getLogger("aidwatch.db")
 
@@ -1040,6 +1043,8 @@ def _make_backend(db_path: Optional[str] = None) -> _Backend:
             logger.info("Using PostgreSQL backend (DATABASE_URL is set).")
             return backend
         except Exception as e:
+            if is_production():
+                raise
             logger.warning(f"PostgreSQL unavailable ({e}); falling back to SQLite.")
     return _make_sqlite(db_path)
 
@@ -1058,13 +1063,15 @@ def get_backend(db_path: Optional[str] = None) -> _Backend:
 def init_db(db_path: Optional[str] = None) -> None:
     """Initialize database and tables. Safe to call multiple times."""
     global _backend
-    _backend = _make_backend(db_path)
+    # Built first and only then swapped in: if this fails, the app keeps the database it was using
+    backend = _make_backend(db_path)
+    _backend = backend
     try:
         _backend.init_db()
         _backend.init_prospect_tables()
         _backend.init_newsletter_tables()
     except Exception as e:
-        if isinstance(_backend, SQLiteBackend):
+        if isinstance(_backend, SQLiteBackend) or is_production():
             raise
         logger.warning(f"PostgreSQL init failed ({e}); falling back to SQLite.")
         _backend = _make_sqlite(db_path)

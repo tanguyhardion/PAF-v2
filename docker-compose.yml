@@ -5,6 +5,9 @@ services:
     env_file: .env
     environment:
       APP_ENV: production
+      # Set here so the values in .env (meant for a laptop) cannot move the data out of the volume
+      DATABASE_PATH: /data/aidwatch.db
+      CONFIG_PATH: /data/config.yaml
     ports:
       - "127.0.0.1:8000:8000"   # publish to the reverse proxy only
     volumes:

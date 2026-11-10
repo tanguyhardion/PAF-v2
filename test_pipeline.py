@@ -85,6 +85,9 @@ def run_tests():
     # 6. Prospect Watch (offline: fake search, fetcher and LLM)
     test_prospects(cfg, test_db)
 
+    # 7. Deployment hardening
+    test_security(dummy_item)
+
     # Clean up test db
     for suffix in ("", "-wal", "-shm"):
         if os.path.exists(test_db + suffix):
@@ -353,6 +356,88 @@ def test_prospects(cfg, test_db):
     delete_company("acme")
     assert not get_signals(company_key="acme") and not get_proposals(company_key="acme")
     print("✔ Prospect Watch pipeline verified (signals, proposals, review, erasure).")
+
+
+def test_security(dummy_item):
+    from aidwatch.parser import canonicalize_url
+    from aidwatch.security import LoginThrottle, is_same_origin, production_problems, safe_markdown
+
+    # Untrusted text in a digest cannot inject markup or script links
+    html = safe_markdown("### [<script>alert(1)</script>](javascript:alert(1))\n\n> A <img src=x onerror=alert(1)> & co\n\n[ok](https://example.com/a?b=1&c=2)")
+    assert "<script" not in html and "<img" not in html and "javascript:" not in html
+    assert "&lt;script&gt;" in html and "<blockquote>" in html
+    assert 'href="https://example.com/a?b=1&amp;c=2"' in html
+    assert canonicalize_url("javascript:alert(1)") == "" and canonicalize_url("data:text/html,x") == ""
+
+    # Where a form post comes from
+    host = {"host": "watch.example.com"}
+    assert is_same_origin({**host, "origin": "https://watch.example.com"})
+    assert not is_same_origin({**host, "origin": "https://evil.example.com"})
+    assert not is_same_origin({**host, "origin": "null"})
+    assert is_same_origin({**host, "sec-fetch-site": "same-origin"})
+    assert not is_same_origin({**host, "sec-fetch-site": "cross-site"})
+    assert is_same_origin({**host, "referer": "https://watch.example.com/settings"})
+    assert not is_same_origin(host)
+    assert is_same_origin({"host": "app:8000", "origin": "https://watch.example.com"}, {"watch.example.com"})
+
+    throttle = LoginThrottle(max_failures=3, window_seconds=60)
+    for _ in range(3):
+        assert throttle.retry_after("1.2.3.4", now=100) == 0
+        throttle.record_failure("1.2.3.4", now=100)
+    assert throttle.retry_after("1.2.3.4", now=110) == 50 and throttle.retry_after("5.6.7.8", now=110) == 0
+    assert throttle.retry_after("1.2.3.4", now=161) == 0
+
+    saved = {k: os.environ.get(k) for k in ("SESSION_SECRET", "ADMIN_PASSWORD", "REQUIRE_LOGIN")}
+    try:
+        os.environ.update(SESSION_SECRET="change-me", ADMIN_PASSWORD="admin")
+        assert len(production_problems()) == 2
+        os.environ.update(SESSION_SECRET="s" * 40, ADMIN_PASSWORD="a-much-longer-passphrase")
+        assert production_problems() == []
+        print("✔ Hardening helpers verified (safe Markdown, origin check, login throttle, production checks).")
+
+        # Through the web app itself
+        from fastapi.testclient import TestClient
+        from aidwatch import main
+        from aidwatch.db import insert_item
+        from aidwatch.digest import generate_daily_digest
+
+        today = dummy_item["ingested_date"]
+        insert_item({**dummy_item, "canonical_url": "https://example.com/xss",
+                     "title": "<script>alert('x')</script> Breaking", "summary": "<img src=x onerror=alert(1)>"})
+        generate_daily_digest(today)
+        client = TestClient(main.app, base_url="http://testserver")
+        same_site = {"origin": "http://testserver"}
+
+        assert client.get("/healthz").json() == {"status": "ok"}
+        page = client.get(f"/digest/{today}")
+        assert page.status_code == 200 and "<script>alert" not in page.text and "<img src=x" not in page.text
+        assert page.headers["x-frame-options"] == "DENY" and "content-security-policy" in page.headers
+        assert client.get("/docs").status_code == 404
+
+        login = {"username": "admin", "password": "a-much-longer-passphrase"}
+        assert client.post("/login", data=login, headers={"origin": "https://evil.example.com"}).status_code == 403
+        assert client.post("/login", data=login).status_code == 403  # no origin information at all
+        assert client.post("/run", headers=same_site).status_code == 403  # not logged in
+
+        main.login_throttle = LoginThrottle(max_failures=3, window_seconds=60)
+        for _ in range(3):
+            assert client.post("/login", data={**login, "password": "wrong"}, headers=same_site).status_code == 401
+        assert client.post("/login", data=login, headers=same_site).status_code == 429
+        main.login_throttle = LoginThrottle()
+
+        os.environ["REQUIRE_LOGIN"] = "1"
+        closed = client.get("/", follow_redirects=False)
+        assert closed.status_code == 303 and closed.headers["location"].startswith("/login")
+        assert client.get("/healthz").status_code == 200 and client.get("/login").status_code == 200
+        assert client.post("/login", data=login, headers=same_site, follow_redirects=False).status_code == 303
+        assert client.get("/", follow_redirects=False).status_code == 200
+        assert client.get("/settings", follow_redirects=False).status_code == 200
+    finally:
+        for key, value in saved.items():
+            os.environ.pop(key, None)
+            if value is not None:
+                os.environ[key] = value
+    print("✔ Web hardening verified (digest escaping, cross-site posts refused, login lockout, login-only mode).")
 
 
 if __name__ == "__main__":

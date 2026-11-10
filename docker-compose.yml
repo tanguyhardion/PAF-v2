@@ -1,0 +1,15 @@
+# Example: docker compose up -d --build   (settings come from .env, see .env.example)
+services:
+  aidwatch:
+    build: .
+    env_file: .env
+    environment:
+      APP_ENV: production
+    ports:
+      - "127.0.0.1:8000:8000"   # publish to the reverse proxy only
+    volumes:
+      - aidwatch-data:/data
+    restart: unless-stopped
+
+volumes:
+  aidwatch-data:

@@ -1,4 +1,5 @@
 import logging
+import os
 import threading
 from datetime import datetime
 from typing import Any, Dict, Optional
@@ -107,6 +108,11 @@ def run_ingestion_job(triggered_by: str = "scheduled", jobs: tuple = ("news", "p
             _current_run = None
         _run_lock.release()
 
+def _cron(hour: int, minute: int) -> CronTrigger:
+    # SCHEDULE_TIMEZONE (e.g. Europe/Paris) fixes the run time whatever the server's clock zone is
+    return CronTrigger(hour=hour, minute=minute, timezone=os.getenv("SCHEDULE_TIMEZONE", "").strip() or None)
+
+
 def init_scheduler(config: Optional[AppConfig] = None):
     global _scheduler
     if _scheduler is not None and _scheduler.running:
@@ -115,7 +121,7 @@ def init_scheduler(config: Optional[AppConfig] = None):
     cfg = config or load_config()
     _scheduler = BackgroundScheduler()
 
-    trigger = CronTrigger(hour=cfg.schedule.hour, minute=cfg.schedule.minute)
+    trigger = _cron(cfg.schedule.hour, cfg.schedule.minute)
     _scheduler.add_job(
         run_ingestion_job,
         trigger=trigger,
@@ -134,7 +140,7 @@ def reschedule_job(config: AppConfig) -> None:
         return
         
     try:
-        new_trigger = CronTrigger(hour=config.schedule.hour, minute=config.schedule.minute)
+        new_trigger = _cron(config.schedule.hour, config.schedule.minute)
         _scheduler.reschedule_job(JOB_ID, trigger=new_trigger)
         logger.info(f"Rescheduled daily ingestion to {config.schedule.hour:02d}:{config.schedule.minute:02d}.")
     except Exception as e:

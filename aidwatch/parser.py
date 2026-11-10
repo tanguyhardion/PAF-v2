@@ -18,6 +18,9 @@ def canonicalize_url(raw_url: str) -> str:
         return ""
     try:
         parsed = urllib.parse.urlsplit(raw_url.strip())
+        # Only web links are kept: a feed could carry a javascript: or data: link
+        if parsed.scheme.lower() not in ("http", "https") or not parsed.netloc:
+            return ""
         # Filter query params
         query_pairs = urllib.parse.parse_qsl(parsed.query)
         cleaned_pairs = [(k, v) for k, v in query_pairs if k.lower() not in TRACKING_PARAMS]
@@ -32,7 +35,7 @@ def canonicalize_url(raw_url: str) -> str:
         ))
         return clean_url
     except Exception:
-        return raw_url.strip()
+        return ""
 
 def parse_date_to_utc(date_str_or_struct: Any) -> Optional[datetime]:
     """

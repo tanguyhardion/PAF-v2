@@ -1,0 +1,12 @@
+.git
+.github
+.env
+*.db
+*.db-wal
+*.db-shm
+config.yaml.bak
+__pycache__
+*.pyc
+node_modules
+test_pipeline.py
+project-status-*.txt

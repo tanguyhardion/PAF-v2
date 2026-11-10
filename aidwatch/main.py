@@ -11,7 +11,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 from fastapi import FastAPI, Request, Query, BackgroundTasks, Depends, Form
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
 from starlette.middleware.sessions import SessionMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -23,6 +23,16 @@ from aidwatch.auth import (
     require_admin,
     safe_next,
     session_secret,
+)
+from aidwatch.security import (
+    SECURITY_HEADERS,
+    LoginThrottle,
+    allowed_origin_hosts,
+    check_production_settings,
+    cookie_https_only,
+    is_same_origin,
+    login_required_for_all,
+    safe_markdown,
 )
 from aidwatch.config import (
     load_config,
@@ -91,6 +101,7 @@ logger = logging.getLogger("aidwatch.main")
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Startup: init db & scheduler
+    check_production_settings()
     init_db()
     # Runs still marked RUNNING belong to a previous process that stopped mid-run
     interrupted = mark_interrupted_runs()
@@ -103,9 +114,52 @@ async def lifespan(app: FastAPI):
     yield
     # Shutdown
 
-app = FastAPI(title="AI & Data Watch", lifespan=lifespan)
+# The interactive API docs are not needed and would list every route to visitors
+app = FastAPI(title="AI & Data Watch", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 
-app.add_middleware(SessionMiddleware, secret_key=session_secret(), same_site="lax")
+OPEN_PATHS = ("/login", "/logout", "/healthz", "/static/")
+_allowed_hosts = allowed_origin_hosts()
+login_throttle = LoginThrottle()
+
+
+@app.middleware("http")
+async def guard_requests(request: Request, call_next):
+    """Refuse cross-site form posts, optionally require a login for every page, add security headers."""
+    path = request.url.path
+    if request.method not in ("GET", "HEAD", "OPTIONS") and not is_same_origin(request.headers, _allowed_hosts):
+        logger.warning(f"Refused cross-site {request.method} {path}")
+        return PlainTextResponse("Cross-site request refused.", status_code=403)
+    if login_required_for_all() and not is_admin(request) and not path.startswith(OPEN_PATHS):
+        if request.headers.get("hx-request"):
+            return PlainTextResponse("Login required.", status_code=401, headers={"HX-Redirect": "/login"})
+        return login_redirect(request)
+    response = await call_next(request)
+    for name, value in SECURITY_HEADERS.items():
+        response.headers.setdefault(name, value)
+    return response
+
+
+# Added after guard_requests so the session is loaded before the guard reads it
+app.add_middleware(
+    SessionMiddleware,
+    secret_key=session_secret(),
+    same_site="lax",
+    https_only=cookie_https_only(),
+    max_age=12 * 3600,
+)
+
+
+@app.get("/healthz")
+async def healthz():
+    """For load balancers and container health checks: the app is up and the database answers."""
+    try:
+        get_review_counts()
+    except Exception as e:
+        logger.error(f"Health check failed: {e}")
+        return JSONResponse({"status": "error"}, status_code=503)
+    return {"status": "ok"}
+
+
 app.mount("/static", StaticFiles(directory="static"), name="static")
 
 # Template setup
@@ -216,7 +270,7 @@ async def index(request: Request):
 
     digest_html = ""
     if latest_digest:
-        digest_html = md_parser.markdown(latest_digest["markdown_content"], extensions=["tables", "fenced_code"])
+        digest_html = safe_markdown(latest_digest["markdown_content"], ["tables", "fenced_code"])
 
     return templates.TemplateResponse(
         request=request,
@@ -485,7 +539,7 @@ def _email_html(issue: dict) -> str:
     return templates.get_template("newsletter_email.html").render(
         issue=issue,
         items=issue_items(issue),
-        intro_html=md_parser.markdown(issue["intro"]) if issue["intro"].strip() else "",
+        intro_html=safe_markdown(issue["intro"]) if issue["intro"].strip() else "",
     )
 
 
@@ -558,7 +612,7 @@ async def newsletter_export(request: Request, issue_id: int, fmt: str, download:
         context={
             "issue": issue,
             "items": issue_items(issue),
-            "intro_html": md_parser.markdown(issue["intro"]) if issue["intro"].strip() else "",
+            "intro_html": safe_markdown(issue["intro"]) if issue["intro"].strip() else "",
         },
         headers=headers,
     )
@@ -570,7 +624,7 @@ async def view_digest(request: Request, target_date: str):
         return HTMLResponse(
             f"<div class='text-gray-400 p-8 text-center italic'>No digest generated for {target_date}.</div>"
         )
-    html_content = md_parser.markdown(digest["markdown_content"], extensions=["tables", "fenced_code"])
+    html_content = safe_markdown(digest["markdown_content"], ["tables", "fenced_code"])
     return templates.TemplateResponse(
         request=request,
         name="partials/digest_content.html",
@@ -594,14 +648,24 @@ async def login(
     password: str = Form(""),
     next: str = Form("/"),
 ):
-    if check_credentials(username, password):
+    client = request.client.host if request.client else "unknown"
+    wait = login_throttle.retry_after(client)
+    if wait:
+        error, status = f"Too many failed attempts. Try again in {max(1, round(wait / 60))} minute(s).", 429
+    elif check_credentials(username, password):
+        login_throttle.reset(client)
+        request.session.clear()
         request.session["is_admin"] = True
         return RedirectResponse(safe_next(next), status_code=303)
+    else:
+        login_throttle.record_failure(client)
+        logger.warning(f"Failed admin login from {client}")
+        error, status = "Wrong username or password.", 401
     return templates.TemplateResponse(
         request=request,
         name="login.html",
-        context={"next": safe_next(next), "username": username, "error": "Wrong username or password.", "active_page": "login"},
-        status_code=401,
+        context={"next": safe_next(next), "username": username, "error": error, "active_page": "login"},
+        status_code=status,
     )
 
 @app.post("/logout")

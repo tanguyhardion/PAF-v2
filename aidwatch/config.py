@@ -58,6 +58,11 @@ class ProspectsConfig(BaseModel):
     retention_days: int = 365         # signals and proposals older than this are deleted
 
 
+class NewsletterConfig(BaseModel):
+    # Addresses a sent issue goes to (one message each)
+    recipients: List[str] = Field(default_factory=list)
+
+
 class AppConfig(BaseModel):
     schedule: ScheduleConfig = Field(default_factory=ScheduleConfig)
     weights: WeightsConfig = Field(default_factory=WeightsConfig)
@@ -67,6 +72,7 @@ class AppConfig(BaseModel):
     industries: List[str] = Field(default_factory=list)
     sources: SourcesConfig = Field(default_factory=SourcesConfig)
     prospects: ProspectsConfig = Field(default_factory=ProspectsConfig)
+    newsletter: NewsletterConfig = Field(default_factory=NewsletterConfig)
 
 def load_config(config_path: Optional[str] = None) -> AppConfig:
     if not config_path:

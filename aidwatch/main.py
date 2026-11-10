@@ -3,6 +3,7 @@ import json
 import logging
 import markdown as md_parser
 from datetime import datetime
+from email.utils import parseaddr
 from contextlib import asynccontextmanager
 from typing import Optional
 
@@ -10,7 +11,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 from fastapi import FastAPI, Request, Query, BackgroundTasks, Depends, Form
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
 from starlette.middleware.sessions import SessionMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -23,6 +24,16 @@ from aidwatch.auth import (
     safe_next,
     session_secret,
 )
+from aidwatch.security import (
+    SECURITY_HEADERS,
+    LoginThrottle,
+    allowed_origin_hosts,
+    check_production_settings,
+    cookie_https_only,
+    is_same_origin,
+    login_required_for_all,
+    safe_markdown,
+)
 from aidwatch.config import (
     load_config,
     save_config,
@@ -33,6 +44,7 @@ from aidwatch.config import (
     RSSSource,
     SearchQuerySource,
     ProspectsConfig,
+    NewsletterConfig,
     parse_targets,
     format_targets,
     parse_offers,
@@ -56,6 +68,8 @@ from aidwatch.db import (
     update_newsletter,
     set_newsletter_status,
     delete_newsletter,
+    record_newsletter_send,
+    get_newsletter_sends,
     get_digest,
     get_all_digests,
     get_ingestion_runs,
@@ -68,7 +82,9 @@ from aidwatch.db import (
     delete_company,
 )
 from aidwatch.digest import refresh_digest
-from aidwatch.newsletter import ISSUE_STATUSES, issue_items, render_markdown, snapshot_item
+from aidwatch.newsletter import (
+    MailError, issue_items, mail_configured, parse_recipients, render_markdown, send_issue, snapshot_item,
+)
 from aidwatch.prospects import heat_score, country_name, COUNTRIES
 from aidwatch.scheduler import (
     init_scheduler,
@@ -85,6 +101,7 @@ logger = logging.getLogger("aidwatch.main")
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Startup: init db & scheduler
+    check_production_settings()
     init_db()
     # Runs still marked RUNNING belong to a previous process that stopped mid-run
     interrupted = mark_interrupted_runs()
@@ -97,9 +114,52 @@ async def lifespan(app: FastAPI):
     yield
     # Shutdown
 
-app = FastAPI(title="AI & Data Watch", lifespan=lifespan)
+# The interactive API docs are not needed and would list every route to visitors
+app = FastAPI(title="AI & Data Watch", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 
-app.add_middleware(SessionMiddleware, secret_key=session_secret(), same_site="lax")
+OPEN_PATHS = ("/login", "/logout", "/healthz", "/static/")
+_allowed_hosts = allowed_origin_hosts()
+login_throttle = LoginThrottle()
+
+
+@app.middleware("http")
+async def guard_requests(request: Request, call_next):
+    """Refuse cross-site form posts, optionally require a login for every page, add security headers."""
+    path = request.url.path
+    if request.method not in ("GET", "HEAD", "OPTIONS") and not is_same_origin(request.headers, _allowed_hosts):
+        logger.warning(f"Refused cross-site {request.method} {path}")
+        return PlainTextResponse("Cross-site request refused.", status_code=403)
+    if login_required_for_all() and not is_admin(request) and not path.startswith(OPEN_PATHS):
+        if request.headers.get("hx-request"):
+            return PlainTextResponse("Login required.", status_code=401, headers={"HX-Redirect": "/login"})
+        return login_redirect(request)
+    response = await call_next(request)
+    for name, value in SECURITY_HEADERS.items():
+        response.headers.setdefault(name, value)
+    return response
+
+
+# Added after guard_requests so the session is loaded before the guard reads it
+app.add_middleware(
+    SessionMiddleware,
+    secret_key=session_secret(),
+    same_site="lax",
+    https_only=cookie_https_only(),
+    max_age=12 * 3600,
+)
+
+
+@app.get("/healthz")
+async def healthz():
+    """For load balancers and container health checks: the app is up and the database answers."""
+    try:
+        get_review_counts()
+    except Exception as e:
+        logger.error(f"Health check failed: {e}")
+        return JSONResponse({"status": "error"}, status_code=503)
+    return {"status": "ok"}
+
+
 app.mount("/static", StaticFiles(directory="static"), name="static")
 
 # Template setup
@@ -210,7 +270,7 @@ async def index(request: Request):
 
     digest_html = ""
     if latest_digest:
-        digest_html = md_parser.markdown(latest_digest["markdown_content"], extensions=["tables", "fenced_code"])
+        digest_html = safe_markdown(latest_digest["markdown_content"], ["tables", "fenced_code"])
 
     return templates.TemplateResponse(
         request=request,
@@ -415,7 +475,15 @@ async def newsletter_edit(request: Request, issue_id: int, saved: int = Query(0)
     return templates.TemplateResponse(
         request=request,
         name="newsletter_edit.html",
-        context={"issue": issue, "items": items, "available": available, "saved": bool(saved), "active_page": "newsletters"},
+        context={
+            "issue": issue, "items": items, "available": available, "saved": bool(saved),
+            "active_page": "newsletters",
+            "flash": request.session.pop("flash", None),
+            "mail_ready": mail_configured(),
+            "recipients": load_config().newsletter.recipients,
+            "default_test_to": parseaddr(os.getenv("MAIL_FROM", ""))[1],
+            "sends": get_newsletter_sends(issue_id),
+        },
     )
 
 
@@ -458,14 +526,73 @@ async def newsletter_save(request: Request, issue_id: int):
 
 @app.post("/newsletters/{issue_id}/status", dependencies=[Depends(require_admin)])
 async def newsletter_status(issue_id: int, status: str = Form(...)):
-    if status not in ISSUE_STATUSES or not get_newsletter(issue_id):
+    issue = get_newsletter(issue_id)
+    if status not in ("draft", "final") or not issue:
         return HTMLResponse("Invalid issue or status.", status_code=400)
+    if issue["status"] == "sent":
+        return HTMLResponse("A sent issue is a record and cannot be reopened.", status_code=400)
     set_newsletter_status(issue_id, status)
+    return RedirectResponse(f"/newsletters/{issue_id}", status_code=303)
+
+
+def _email_html(issue: dict) -> str:
+    return templates.get_template("newsletter_email.html").render(
+        issue=issue,
+        items=issue_items(issue),
+        intro_html=safe_markdown(issue["intro"]) if issue["intro"].strip() else "",
+    )
+
+
+# Plain `def`: SMTP is blocking, so FastAPI runs these in a worker thread
+@app.post("/newsletters/{issue_id}/send-test", dependencies=[Depends(require_admin)])
+def newsletter_send_test(request: Request, issue_id: int, to: str = Form(...)):
+    """Send the saved version to one address. Nothing is recorded and the status does not change."""
+    issue = get_newsletter(issue_id)
+    if not issue:
+        return RedirectResponse("/newsletters", status_code=303)
+    try:
+        recipients = parse_recipients(to)[:1]
+        _, failed = send_issue(issue, _email_html(issue), recipients, subject_prefix="[Test] ")
+        if failed:
+            raise MailError(f"{recipients[0]} was refused: {failed[recipients[0]]}")
+        request.session["flash"] = {"ok": True, "text": f"Test sent to {recipients[0]}."}
+    except (MailError, ValueError) as e:
+        request.session["flash"] = {"ok": False, "text": str(e)}
+    return RedirectResponse(f"/newsletters/{issue_id}", status_code=303)
+
+
+@app.post("/newsletters/{issue_id}/send", dependencies=[Depends(require_admin)])
+def newsletter_send(request: Request, issue_id: int):
+    """Send a final issue to the recipients set in Settings, once."""
+    issue = get_newsletter(issue_id)
+    if not issue:
+        return RedirectResponse("/newsletters", status_code=303)
+    if issue["status"] != "final":
+        return HTMLResponse("Only a final issue that has not been sent can be sent.", status_code=400)
+    try:
+        delivered, failed = send_issue(issue, _email_html(issue), load_config().newsletter.recipients)
+    except MailError as e:
+        request.session["flash"] = {"ok": False, "text": str(e)}
+        return RedirectResponse(f"/newsletters/{issue_id}", status_code=303)
+    if not delivered:
+        # Nothing went out, so the issue stays final and can be sent again
+        reason = next(iter(failed.values()), "")
+        request.session["flash"] = {"ok": False, "text": f"No recipient accepted the message. {reason}".strip()}
+        return RedirectResponse(f"/newsletters/{issue_id}", status_code=303)
+    record_newsletter_send(issue_id, os.getenv("ADMIN_USERNAME", "admin"), delivered, list(failed))
+    logger.info(f"Newsletter {issue_id} sent to {len(delivered)} recipient(s), {len(failed)} failed.")
+    text = f"Sent to {len(delivered)} recipient{'' if len(delivered) == 1 else 's'}."
+    if failed:
+        text += " Not delivered to: " + ", ".join(failed) + "."
+    request.session["flash"] = {"ok": not failed, "text": text}
     return RedirectResponse(f"/newsletters/{issue_id}", status_code=303)
 
 
 @app.post("/newsletters/{issue_id}/delete", dependencies=[Depends(require_admin)])
 async def newsletter_delete(issue_id: int):
+    issue = get_newsletter(issue_id)
+    if issue and issue["status"] == "sent":
+        return HTMLResponse("A sent issue is a record and cannot be deleted.", status_code=400)
     delete_newsletter(issue_id)
     return RedirectResponse("/newsletters", status_code=303)
 
@@ -485,7 +612,7 @@ async def newsletter_export(request: Request, issue_id: int, fmt: str, download:
         context={
             "issue": issue,
             "items": issue_items(issue),
-            "intro_html": md_parser.markdown(issue["intro"]) if issue["intro"].strip() else "",
+            "intro_html": safe_markdown(issue["intro"]) if issue["intro"].strip() else "",
         },
         headers=headers,
     )
@@ -497,7 +624,7 @@ async def view_digest(request: Request, target_date: str):
         return HTMLResponse(
             f"<div class='text-gray-400 p-8 text-center italic'>No digest generated for {target_date}.</div>"
         )
-    html_content = md_parser.markdown(digest["markdown_content"], extensions=["tables", "fenced_code"])
+    html_content = safe_markdown(digest["markdown_content"], ["tables", "fenced_code"])
     return templates.TemplateResponse(
         request=request,
         name="partials/digest_content.html",
@@ -521,14 +648,24 @@ async def login(
     password: str = Form(""),
     next: str = Form("/"),
 ):
-    if check_credentials(username, password):
+    client = request.client.host if request.client else "unknown"
+    wait = login_throttle.retry_after(client)
+    if wait:
+        error, status = f"Too many failed attempts. Try again in {max(1, round(wait / 60))} minute(s).", 429
+    elif check_credentials(username, password):
+        login_throttle.reset(client)
+        request.session.clear()
         request.session["is_admin"] = True
         return RedirectResponse(safe_next(next), status_code=303)
+    else:
+        login_throttle.record_failure(client)
+        logger.warning(f"Failed admin login from {client}")
+        error, status = "Wrong username or password.", 401
     return templates.TemplateResponse(
         request=request,
         name="login.html",
-        context={"next": safe_next(next), "username": username, "error": "Wrong username or password.", "active_page": "login"},
-        status_code=401,
+        context={"next": safe_next(next), "username": username, "error": error, "active_page": "login"},
+        status_code=status,
     )
 
 @app.post("/logout")
@@ -669,6 +806,7 @@ async def save_settings(request: Request):
                 min_confidence=int(form.get("prospects_min_confidence", 50)),
                 retention_days=int(form.get("prospects_retention", 365)),
             ),
+            newsletter=NewsletterConfig(recipients=parse_recipients(form.get("newsletter_recipients", ""))),
         )
 
         save_config(new_config)

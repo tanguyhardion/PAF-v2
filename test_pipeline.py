@@ -85,6 +85,9 @@ def run_tests():
     # 6. Prospect Watch (offline: fake search, fetcher and LLM)
     test_prospects(cfg, test_db)
 
+    # 7. Deployment hardening
+    test_security(dummy_item)
+
     # Clean up test db
     for suffix in ("", "-wal", "-shm"):
         if os.path.exists(test_db + suffix):
@@ -190,9 +193,88 @@ def test_newsletter(item_id, other_id, today):
     assert get_item_by_id(other_id)["summary"] != "Edited summary."
 
     assert [i["id"] for i in get_newsletters()] == [issue_id]
+    test_newsletter_email(issue)
     delete_newsletter(issue_id)
     assert get_newsletter(issue_id) is None
     print("✔ Newsletter issues verified (compose, edit, finalize, export, delete).")
+
+
+def test_newsletter_email(issue):
+    """Sending over SMTP, with the SMTP server replaced by a fake."""
+    import smtplib
+    from aidwatch import newsletter
+    from aidwatch.db import get_newsletter, get_newsletter_sends, record_newsletter_send
+    from aidwatch.newsletter import MailError, mail_configured, parse_recipients, send_issue
+
+    assert parse_recipients("a@example.com, b@example.com\nA@example.com;") == ["a@example.com", "b@example.com"]
+    try:
+        parse_recipients("not-an-address")
+        assert False, "An invalid address should be refused"
+    except ValueError:
+        pass
+
+    saved = {k: os.environ.pop(k, None) for k in ("SMTP_HOST", "SMTP_PORT", "SMTP_SECURITY", "SMTP_USER", "SMTP_PASSWORD", "MAIL_FROM")}
+    real_smtp = smtplib.SMTP
+    sent, calls = [], []
+
+    class FakeSMTP:
+        def __init__(self, host, port, timeout=None):
+            calls.append(("connect", host, port))
+        def __enter__(self):
+            return self
+        def __exit__(self, *exc):
+            return False
+        def starttls(self):
+            calls.append(("starttls",))
+        def login(self, user, password):
+            calls.append(("login", user))
+        def send_message(self, msg):
+            if msg["To"].startswith("bounce"):
+                raise smtplib.SMTPRecipientsRefused({msg["To"]: (550, b"No such user")})
+            sent.append(msg)
+
+    try:
+        assert not mail_configured()
+        try:
+            send_issue(issue, "<p>html</p>", ["a@example.com"])
+            assert False, "Sending without SMTP settings should fail"
+        except MailError:
+            pass
+
+        os.environ.update(SMTP_HOST="smtp.example.com", SMTP_USER="watch", SMTP_PASSWORD="secret",
+                          MAIL_FROM="AI & Data Watch <watch@example.com>")
+        newsletter.smtplib.SMTP = FakeSMTP
+        assert mail_configured()
+        try:
+            send_issue(issue, "<p>html</p>", [])
+            assert False, "Sending without recipients should fail"
+        except MailError:
+            pass
+
+        delivered, failed = send_issue(issue, "<p>html version</p>", ["a@example.com", "bounce@example.com", "b@example.com"])
+        assert delivered == ["a@example.com", "b@example.com"] and list(failed) == ["bounce@example.com"]
+        assert calls == [("connect", "smtp.example.com", 587), ("starttls",), ("login", "watch")]
+        # One message per recipient, HTML with a plain-text fallback
+        assert [m["To"] for m in sent] == delivered and "Bcc" not in sent[0]
+        assert sent[0]["Subject"] == issue["title"] and "watch@example.com" in sent[0]["From"]
+        assert "Edited summary." in sent[0].get_body(("plain",)).get_content()
+        assert "html version" in sent[0].get_body(("html",)).get_content()
+
+        send_issue(issue, "<p>html</p>", ["me@example.com"], subject_prefix="[Test] ")
+        assert sent[-1]["Subject"] == "[Test] " + issue["title"]
+    finally:
+        newsletter.smtplib.SMTP = real_smtp
+        for key, value in saved.items():
+            os.environ.pop(key, None)
+            if value is not None:
+                os.environ[key] = value
+
+    record_newsletter_send(issue["id"], "admin", delivered, list(failed))
+    record = get_newsletter_sends(issue["id"])
+    assert get_newsletter(issue["id"])["status"] == "sent"
+    assert len(record) == 1 and record[0]["recipients"] == "a@example.com, b@example.com"
+    assert record[0]["failed"] == "bounce@example.com" and record[0]["sent_by"] == "admin"
+    print("✔ Newsletter email verified (recipients, SMTP send, partial failure, sent record).")
 
 
 def test_prospects(cfg, test_db):
@@ -274,6 +356,88 @@ def test_prospects(cfg, test_db):
     delete_company("acme")
     assert not get_signals(company_key="acme") and not get_proposals(company_key="acme")
     print("✔ Prospect Watch pipeline verified (signals, proposals, review, erasure).")
+
+
+def test_security(dummy_item):
+    from aidwatch.parser import canonicalize_url
+    from aidwatch.security import LoginThrottle, is_same_origin, production_problems, safe_markdown
+
+    # Untrusted text in a digest cannot inject markup or script links
+    html = safe_markdown("### [<script>alert(1)</script>](javascript:alert(1))\n\n> A <img src=x onerror=alert(1)> & co\n\n[ok](https://example.com/a?b=1&c=2)")
+    assert "<script" not in html and "<img" not in html and "javascript:" not in html
+    assert "&lt;script&gt;" in html and "<blockquote>" in html
+    assert 'href="https://example.com/a?b=1&amp;c=2"' in html
+    assert canonicalize_url("javascript:alert(1)") == "" and canonicalize_url("data:text/html,x") == ""
+
+    # Where a form post comes from
+    host = {"host": "watch.example.com"}
+    assert is_same_origin({**host, "origin": "https://watch.example.com"})
+    assert not is_same_origin({**host, "origin": "https://evil.example.com"})
+    assert not is_same_origin({**host, "origin": "null"})
+    assert is_same_origin({**host, "sec-fetch-site": "same-origin"})
+    assert not is_same_origin({**host, "sec-fetch-site": "cross-site"})
+    assert is_same_origin({**host, "referer": "https://watch.example.com/settings"})
+    assert not is_same_origin(host)
+    assert is_same_origin({"host": "app:8000", "origin": "https://watch.example.com"}, {"watch.example.com"})
+
+    throttle = LoginThrottle(max_failures=3, window_seconds=60)
+    for _ in range(3):
+        assert throttle.retry_after("1.2.3.4", now=100) == 0
+        throttle.record_failure("1.2.3.4", now=100)
+    assert throttle.retry_after("1.2.3.4", now=110) == 50 and throttle.retry_after("5.6.7.8", now=110) == 0
+    assert throttle.retry_after("1.2.3.4", now=161) == 0
+
+    saved = {k: os.environ.get(k) for k in ("SESSION_SECRET", "ADMIN_PASSWORD", "REQUIRE_LOGIN")}
+    try:
+        os.environ.update(SESSION_SECRET="change-me", ADMIN_PASSWORD="admin")
+        assert len(production_problems()) == 2
+        os.environ.update(SESSION_SECRET="s" * 40, ADMIN_PASSWORD="a-much-longer-passphrase")
+        assert production_problems() == []
+        print("✔ Hardening helpers verified (safe Markdown, origin check, login throttle, production checks).")
+
+        # Through the web app itself
+        from fastapi.testclient import TestClient
+        from aidwatch import main
+        from aidwatch.db import insert_item
+        from aidwatch.digest import generate_daily_digest
+
+        today = dummy_item["ingested_date"]
+        insert_item({**dummy_item, "canonical_url": "https://example.com/xss",
+                     "title": "<script>alert('x')</script> Breaking", "summary": "<img src=x onerror=alert(1)>"})
+        generate_daily_digest(today)
+        client = TestClient(main.app, base_url="http://testserver")
+        same_site = {"origin": "http://testserver"}
+
+        assert client.get("/healthz").json() == {"status": "ok"}
+        page = client.get(f"/digest/{today}")
+        assert page.status_code == 200 and "<script>alert" not in page.text and "<img src=x" not in page.text
+        assert page.headers["x-frame-options"] == "DENY" and "content-security-policy" in page.headers
+        assert client.get("/docs").status_code == 404
+
+        login = {"username": "admin", "password": "a-much-longer-passphrase"}
+        assert client.post("/login", data=login, headers={"origin": "https://evil.example.com"}).status_code == 403
+        assert client.post("/login", data=login).status_code == 403  # no origin information at all
+        assert client.post("/run", headers=same_site).status_code == 403  # not logged in
+
+        main.login_throttle = LoginThrottle(max_failures=3, window_seconds=60)
+        for _ in range(3):
+            assert client.post("/login", data={**login, "password": "wrong"}, headers=same_site).status_code == 401
+        assert client.post("/login", data=login, headers=same_site).status_code == 429
+        main.login_throttle = LoginThrottle()
+
+        os.environ["REQUIRE_LOGIN"] = "1"
+        closed = client.get("/", follow_redirects=False)
+        assert closed.status_code == 303 and closed.headers["location"].startswith("/login")
+        assert client.get("/healthz").status_code == 200 and client.get("/login").status_code == 200
+        assert client.post("/login", data=login, headers=same_site, follow_redirects=False).status_code == 303
+        assert client.get("/", follow_redirects=False).status_code == 200
+        assert client.get("/settings", follow_redirects=False).status_code == 200
+    finally:
+        for key, value in saved.items():
+            os.environ.pop(key, None)
+            if value is not None:
+                os.environ[key] = value
+    print("✔ Web hardening verified (digest escaping, cross-site posts refused, login lockout, login-only mode).")
 
 
 if __name__ == "__main__":

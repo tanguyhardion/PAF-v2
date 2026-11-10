@@ -47,7 +47,7 @@
             · {{ issue.item_count }} signal{{ '' if issue.item_count == 1 else 's' }} · updated {{ issue.updated_at | datetime }}
           </p>
         </div>
-        <span class="chip {{ 'chip-success' if issue.status == 'final' else 'chip-warning' }}">{{ issue.status | title }}</span>
+        <span class="chip {{ 'chip-warning' if issue.status == 'draft' else 'chip-success' }}">{{ issue.status | title }}</span>
       </a>
     {% else %}
       <p class="text-sm text-fg-3 px-1">No issue yet.</p>

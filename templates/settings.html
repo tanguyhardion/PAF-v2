@@ -468,6 +468,18 @@
       </div>
     </div>
 
+    <!-- Section 8: Newsletter -->
+    <div class="card rounded-3xl p-6 sm:p-7 space-y-5">
+      <div class="flex items-center gap-3 pb-1">
+        <span class="grid place-items-center w-8 h-8 rounded-xl bg-brand/15 text-brand-fg"><i data-lucide="mail" class="w-4 h-4"></i></span>
+        <h2 class="text-base font-semibold text-fg tracking-[-0.01em]">Newsletter</h2>
+      </div>
+      <label class="block text-xs text-fg-4 space-y-1.5">
+        <span>Recipients (one address per line). Each one gets its own message. The mail server is set in <code class="text-fg-2">.env</code>.</span>
+        <textarea name="newsletter_recipients" rows="4" placeholder="name@example.com" class="field font-mono !text-[13px] !p-3.5">{{ config.newsletter.recipients | join('\n') }}</textarea>
+      </label>
+    </div>
+
     <!-- Submit Bar -->
     <div class="sticky bottom-4 z-20 flex items-center justify-between gap-4 py-3 pl-5 pr-3 bg-surface/80 backdrop-blur-xl rounded-2xl shadow-[0_8px_30px_-12px_rgb(0_0_0/0.25)] dark:shadow-[0_8px_30px_-12px_rgb(0_0_0/0.9)]">
       <div class="hidden sm:flex items-center gap-2 text-[13px] text-fg-3">

@@ -15,7 +15,7 @@ Turn market and tech intelligence into searchable knowledge and a daily digest r
 - **Minimal UI:** HTMX + Tailwind CSS interface with live filters (Theme, Industry, Score, Keywords) and manual "Run Now" trigger.
 - **Visitor & Admin Roles:** Anyone can browse the feed, digest and run history without logging in. Logging in as admin (`ADMIN_USERNAME` / `ADMIN_PASSWORD`, default `admin` / `admin`) unlocks "Run Now" and Settings. Set `SESSION_SECRET` so admin sessions survive restarts.
 - **Review Workflow (admin only):** Every new signal starts as *pending*. On the **Review** page (or in a signal's detail view) an admin approves or rejects it and can correct its theme and industry; the AI's original tags are kept and shown next to a manual change. A bulk action rejects pending signals below a score or approves those at or above it. Rejected signals leave the feed, and the digest of that day is rebuilt without them. The header shows how many signals are waiting, and admins see each signal's status on the feed.
-- **Newsletter (admin only):** On the **Newsletter** page, create an issue for a date range. It starts with every approved signal of the period; reorder, remove or re-add signals, reword titles and summaries, add an introduction, and save it as a draft. Preview it, export it as Markdown or email-ready HTML, and mark it as final to keep it as a read-only record. Nothing is sent from the app.
+- **Newsletter (admin only):** On the **Newsletter** page, create an issue for a date range. It starts with every approved signal of the period; reorder, remove or re-add signals, reword titles and summaries, add an introduction, and save it as a draft. Preview it, export it as Markdown or email-ready HTML, and mark it as final. A final issue can be emailed to the recipients listed in Settings over SMTP (`SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURITY`, `SMTP_USER`, `SMTP_PASSWORD`, `MAIL_FROM` in `.env`): send yourself a test first, then send it once. Each recipient gets their own message, and a sent issue is kept as a read-only record of who received it. Nothing is sent automatically.
 - **No external assets:** Tailwind CSS, htmx, Lucide and the Geist fonts are served from `static/`, so the UI works without internet access.
 
 - **Prospect Watch (admin only):** Monitors companies in chosen industries and countries, plus a list of watched companies, through news search and company feeds. The LLM turns relevant items into need signals (funding, M&A, leadership change, expansion…) and drafts project proposals matched to your service lines. Proposals wait on the **Prospects** page for approval, can be exported as Markdown, and are never sent automatically. See [Prospect Watch](#prospect-watch).
@@ -90,6 +90,46 @@ This is not legal advice; have counsel review before production use, especially 
 
 ---
 
+## Deploying to a server
+
+The repo ships a `Dockerfile` (non-root user, health check, pinned dependencies from `requirements.lock`) and an example `docker-compose.yml`.
+
+```bash
+cp .env.example .env      # then fill it in, see below
+docker compose up -d --build
+```
+
+Minimum `.env` for a server:
+
+```env
+APP_ENV=production
+SESSION_SECRET=<output of: python -c "import secrets; print(secrets.token_urlsafe(48))">
+ADMIN_USERNAME=<not admin>
+ADMIN_PASSWORD=<12 characters or more>
+GEMINI_API_KEY=...
+REQUIRE_LOGIN=1                 # if the feed must not be readable without logging in
+SCHEDULE_TIMEZONE=Europe/Paris
+```
+
+What to know:
+
+- **Put it behind an HTTPS reverse proxy.** The container speaks plain HTTP on port 8000 and trusts the proxy's forwarded headers, so it must not be reachable directly. With `APP_ENV=production` the session cookie is only sent over HTTPS. The proxy should forward the original `Host` header; if it cannot, list the public host name in `ALLOWED_HOSTS`, otherwise form posts are refused as cross-site.
+- **Start-up checks.** In production the app refuses to start while `SESSION_SECRET` or `ADMIN_PASSWORD` is weak or left at its default.
+- **Data lives in `/data`.** The SQLite database and the editable `config.yaml` (copied there on first start) are in that volume: back it up. Set `DATABASE_URL` to use PostgreSQL instead; `config.yaml` stays in the volume either way.
+- **One instance only.** The scheduler and the "one run at a time" lock are in the app's memory. Do not run several workers or replicas, or the daily run happens once per copy.
+- **Health check:** `GET /healthz` returns 200 when the app and its database answer.
+- **Outbound access needed:** the configured news sources, DuckDuckGo, `generativelanguage.googleapis.com` (Gemini) and the SMTP relay. Set `HTTPS_PROXY` / `NO_PROXY` if traffic goes through a company proxy.
+- **Protections built in:** form posts from other sites are refused, five wrong passwords block that address for 15 minutes, article text shown in the digest cannot inject markup, and pages carry a content security policy.
+- **Not included:** company single sign-on (there is one shared admin account) and multi-user roles.
+
+To update the pinned versions after changing `requirements.txt`:
+
+```bash
+uv pip compile requirements.txt -o requirements.lock --python-version 3.13
+```
+
+---
+
 ## Changing the UI styles
 
 The stylesheet `static/css/tailwind.css` is built from the classes used in `templates/` and `aidwatch/`. After adding or changing Tailwind classes, rebuild it (needs Node.js) and commit the result:
@@ -105,6 +145,8 @@ A class that is not in the built file has no effect, so rebuild whenever a new o
 ## Verification & Testing
 Run the offline verification test suite:
 ```bash
+pip install -r requirements-dev.txt
 python test_pipeline.py
 ```
+The same script runs on every pull request (`.github/workflows/ci.yml`). The container image is not built there: build it by hand with `docker build -t aidwatch .` or `docker compose up -d --build`.
 

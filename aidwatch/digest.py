@@ -3,7 +3,7 @@ from datetime import datetime
 from typing import List, Dict, Any, Optional
 from collections import defaultdict
 
-from aidwatch.db import get_top_items_by_date, save_digest
+from aidwatch.db import get_top_items_by_date, save_digest, get_digest, delete_digest
 
 logger = logging.getLogger("aidwatch.digest")
 
@@ -55,3 +55,15 @@ def generate_daily_digest(target_date: Optional[str] = None, db_path: Optional[s
     logger.info(f"Digest generated and saved for {target_date} ({len(items)} items).")
     return md_content
 
+
+
+def refresh_digest(target_date: str) -> None:
+    """Rebuild an existing digest after a review change (a rejection, an undo, new tags).
+
+    Dates without a digest are left alone; a digest whose signals were all rejected is removed.
+    """
+    if not get_digest(target_date):
+        return
+    if generate_daily_digest(target_date) is None:
+        delete_digest(target_date)
+        logger.info(f"Digest for {target_date} removed: no signals left.")

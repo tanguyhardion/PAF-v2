@@ -102,7 +102,36 @@ class _Backend(ABC):
                     (status, reviewed_at, item_id), "none")
 
     def set_item_tags(self, item_id: int, theme: str, industry: str) -> None:
-        self._query("UPDATE items SET theme = ?, industry = ? WHERE id = ?", (theme, industry, item_id), "none")
+        # The first manual edit keeps the AI's original tags in ai_theme / ai_industry
+        self._query(
+            "UPDATE items SET ai_theme = COALESCE(ai_theme, theme), ai_industry = COALESCE(ai_industry, industry), "
+            "theme = ?, industry = ? WHERE id = ?",
+            (theme, industry, item_id), "none",
+        )
+
+    def bulk_review_pending(self, status: str, reviewed_at: str, below: Optional[float], at_least: Optional[float]) -> List[str]:
+        """Set every pending signal in the score range to `status`. Returns the ingestion dates touched."""
+        where, params = "review_status = 'pending'", []
+        if below is not None:
+            where += " AND total_score < ?"
+            params.append(below)
+        if at_least is not None:
+            where += " AND total_score >= ?"
+            params.append(at_least)
+        dates = [r["ingested_date"] for r in self._query(f"SELECT DISTINCT ingested_date FROM items WHERE {where}", tuple(params))]
+        self._query(f"UPDATE items SET review_status = ?, reviewed_at = ? WHERE {where}",
+                    (status, reviewed_at, *params), "none")
+        return [str(d) for d in dates]
+
+    def get_approved_items(self, date_from: str, date_to: str) -> List[Dict[str, Any]]:
+        return self._query(
+            "SELECT * FROM items WHERE review_status = 'approved' AND ingested_date >= ? AND ingested_date <= ? "
+            "ORDER BY total_score DESC, id DESC",
+            (date_from, date_to),
+        )
+
+    def delete_digest(self, date: str) -> None:
+        self._query("DELETE FROM digests WHERE date = ?", (date,), "none")
 
     def get_review_counts(self) -> Dict[str, int]:
         rows = self._query("SELECT review_status, COUNT(*) AS n FROM items GROUP BY review_status")
@@ -111,6 +140,45 @@ class _Backend(ABC):
             if row["review_status"] in counts:
                 counts[row["review_status"]] = row["n"]
         return counts
+
+    # ── Newsletter issues ───────────────────────────────────────────────────
+    def init_newsletter_tables(self) -> None:
+        self._query(f"""
+            CREATE TABLE IF NOT EXISTS newsletters (
+                id          {self.ID_COLUMN},
+                title       TEXT NOT NULL,
+                intro       TEXT NOT NULL DEFAULT '',
+                status      TEXT NOT NULL DEFAULT 'draft',
+                date_from   TEXT NOT NULL,
+                date_to     TEXT NOT NULL,
+                items_json  TEXT NOT NULL DEFAULT '[]',
+                created_at  TEXT NOT NULL,
+                updated_at  TEXT NOT NULL
+            )
+        """, mode="none")
+
+    def create_newsletter(self, title: str, date_from: str, date_to: str, items_json: str, now: str) -> int:
+        return self._query(
+            "INSERT INTO newsletters (title, intro, status, date_from, date_to, items_json, created_at, updated_at) "
+            "VALUES (?, '', 'draft', ?, ?, ?, ?, ?)",
+            (title, date_from, date_to, items_json, now, now), "id",
+        )
+
+    def get_newsletters(self, limit: int) -> List[Dict[str, Any]]:
+        return self._query("SELECT * FROM newsletters ORDER BY id DESC LIMIT ?", (limit,))
+
+    def get_newsletter(self, newsletter_id: int) -> Optional[Dict[str, Any]]:
+        return self._query("SELECT * FROM newsletters WHERE id = ?", (newsletter_id,), "one")
+
+    def update_newsletter(self, newsletter_id: int, title: str, intro: str, items_json: str, now: str) -> None:
+        self._query("UPDATE newsletters SET title = ?, intro = ?, items_json = ?, updated_at = ? WHERE id = ?",
+                    (title, intro, items_json, now, newsletter_id), "none")
+
+    def set_newsletter_status(self, newsletter_id: int, status: str, now: str) -> None:
+        self._query("UPDATE newsletters SET status = ?, updated_at = ? WHERE id = ?", (status, now, newsletter_id), "none")
+
+    def delete_newsletter(self, newsletter_id: int) -> None:
+        self._query("DELETE FROM newsletters WHERE id = ?", (newsletter_id,), "none")
 
     # ── Prospect Watch ──────────────────────────────────────────────────────
 
@@ -338,6 +406,10 @@ class SQLiteBackend(_Backend):
             c.execute("ALTER TABLE items ADD COLUMN review_status TEXT NOT NULL DEFAULT 'pending'")
         if "reviewed_at" not in existing:
             c.execute("ALTER TABLE items ADD COLUMN reviewed_at TEXT")
+        # The AI's original tags, kept when a reviewer changes them
+        for column in ("ai_theme", "ai_industry"):
+            if column not in existing:
+                c.execute(f"ALTER TABLE items ADD COLUMN {column} TEXT")
 
         conn.commit()
         conn.close()
@@ -687,6 +759,9 @@ class PostgresBackend(_Backend):
             # Review workflow: every signal starts as pending
             c.execute("ALTER TABLE items ADD COLUMN IF NOT EXISTS review_status TEXT NOT NULL DEFAULT 'pending';")
             c.execute("ALTER TABLE items ADD COLUMN IF NOT EXISTS reviewed_at TEXT;")
+            # The AI's original tags, kept when a reviewer changes them
+            c.execute("ALTER TABLE items ADD COLUMN IF NOT EXISTS ai_theme TEXT;")
+            c.execute("ALTER TABLE items ADD COLUMN IF NOT EXISTS ai_industry TEXT;")
 
             conn.commit()
         finally:
@@ -965,6 +1040,7 @@ def init_db(db_path: Optional[str] = None) -> None:
     try:
         _backend.init_db()
         _backend.init_prospect_tables()
+        _backend.init_newsletter_tables()
     except Exception as e:
         if isinstance(_backend, SQLiteBackend):
             raise
@@ -972,6 +1048,7 @@ def init_db(db_path: Optional[str] = None) -> None:
         _backend = _make_sqlite(db_path)
         _backend.init_db()
         _backend.init_prospect_tables()
+        _backend.init_newsletter_tables()
 
 
 def is_url_ingested(canonical_url: str, db_path: Optional[str] = None) -> bool:
@@ -1017,6 +1094,48 @@ def set_item_tags(item_id: int, theme: str, industry: str) -> None:
 def get_review_counts() -> Dict[str, int]:
     """Number of signals per review status."""
     return get_backend().get_review_counts()
+
+
+def bulk_review_pending(status: str, below: Optional[float] = None, at_least: Optional[float] = None) -> List[str]:
+    """Approve or reject every pending signal in a score range. Returns the ingestion dates touched."""
+    if status not in ("approved", "rejected"):
+        raise ValueError(f"Unknown bulk review status: {status}")
+    return get_backend().bulk_review_pending(status, datetime.now().isoformat(), below, at_least)
+
+
+def get_approved_items(date_from: str, date_to: str) -> List[Dict[str, Any]]:
+    """Approved signals ingested in a date range (inclusive), best score first."""
+    return get_backend().get_approved_items(date_from, date_to)
+
+
+def delete_digest(date: str) -> None:
+    get_backend().delete_digest(date)
+
+
+# ── Newsletter issues ───────────────────────────────────────────────────────
+
+def create_newsletter(title: str, date_from: str, date_to: str, items_json: str) -> int:
+    return get_backend().create_newsletter(title, date_from, date_to, items_json, datetime.now().isoformat())
+
+
+def get_newsletters(limit: int = 50) -> List[Dict[str, Any]]:
+    return get_backend().get_newsletters(limit)
+
+
+def get_newsletter(newsletter_id: int) -> Optional[Dict[str, Any]]:
+    return get_backend().get_newsletter(newsletter_id)
+
+
+def update_newsletter(newsletter_id: int, title: str, intro: str, items_json: str) -> None:
+    get_backend().update_newsletter(newsletter_id, title, intro, items_json, datetime.now().isoformat())
+
+
+def set_newsletter_status(newsletter_id: int, status: str) -> None:
+    get_backend().set_newsletter_status(newsletter_id, status, datetime.now().isoformat())
+
+
+def delete_newsletter(newsletter_id: int) -> None:
+    get_backend().delete_newsletter(newsletter_id)
 
 
 def get_latest_item_date(db_path: Optional[str] = None) -> Optional[str]:

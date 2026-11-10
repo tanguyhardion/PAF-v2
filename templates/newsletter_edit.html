@@ -1,0 +1,153 @@
+{% extends "base.html" %}
+
+{# One signal block. It lives in the issue list (submitted with the form) or in the "not included" list. #}
+{% macro block(item) %}
+  <li class="nl-item card rounded-2xl p-4 space-y-2.5">
+    <input type="hidden" name="item_id" value="{{ item.item_id }}">
+    <div class="flex items-center gap-2 text-xs text-fg-4">
+      <span class="nl-position font-mono font-medium text-fg-3 w-5"></span>
+      <span class="truncate">{{ item.source }} · {{ item.theme }} · {{ item.industry }}</span>
+      <a href="{{ item.url }}" target="_blank" rel="noopener noreferrer" class="hover:text-fg shrink-0" title="Open the source article" aria-label="Open the source article">
+        <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
+      </a>
+      <span class="ml-auto flex items-center gap-1 shrink-0">
+        <button type="button" data-act="up" title="Move up" aria-label="Move up" class="nl-in grid place-items-center w-7 h-7 rounded-full text-fg-3 hover:text-fg hover:bg-ink/5"><i data-lucide="arrow-up" class="w-3.5 h-3.5"></i></button>
+        <button type="button" data-act="down" title="Move down" aria-label="Move down" class="nl-in grid place-items-center w-7 h-7 rounded-full text-fg-3 hover:text-fg hover:bg-ink/5"><i data-lucide="arrow-down" class="w-3.5 h-3.5"></i></button>
+        <button type="button" data-act="remove" class="nl-in h-7 px-2.5 inline-flex items-center gap-1 rounded-full text-xs font-medium text-fg-3 hover:text-fg bg-ink/5 hover:bg-ink/10"><i data-lucide="x" class="w-3.5 h-3.5"></i>Remove</button>
+        <button type="button" data-act="add" class="nl-out h-7 px-2.5 inline-flex items-center gap-1 rounded-full text-xs font-medium bg-brand text-black hover:bg-brand-hover"><i data-lucide="plus" class="w-3.5 h-3.5"></i>Add</button>
+      </span>
+    </div>
+    <p class="nl-out text-sm font-medium text-fg">{{ item.title }}</p>
+    <input type="text" name="item_title" value="{{ item.title }}" aria-label="Title" class="field font-medium">
+    <textarea name="item_summary" rows="3" aria-label="Summary" class="field">{{ item.summary }}</textarea>
+  </li>
+{% endmacro %}
+
+{% block content %}
+{% set editable = issue.status == 'draft' %}
+<style>
+  /* Buttons depend on which list a block is in; position numbers come from the list order */
+  #nl-included .nl-out, #nl-available .nl-in { display: none; }
+  #nl-included { counter-reset: nl; }
+  #nl-included .nl-position::before { counter-increment: nl; content: counter(nl) "."; }
+  #nl-available .nl-item input.field, #nl-available .nl-item textarea { display: none; }
+</style>
+<div class="space-y-6 pb-16">
+  <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+    <div class="min-w-0">
+      <a href="/newsletters" class="inline-flex items-center gap-1 text-xs font-medium text-fg-3 hover:text-fg"><i data-lucide="arrow-left" class="w-3.5 h-3.5"></i>All issues</a>
+      <h1 class="mt-2 text-2xl sm:text-3xl font-semibold tracking-[-0.03em] text-fg truncate">{{ issue.title }}</h1>
+      <p class="text-[13px] text-fg-3 mt-1.5 flex flex-wrap items-center gap-2">
+        <span class="chip {{ 'chip-success' if issue.status == 'final' else 'chip-warning' }}">{{ issue.status | title }}</span>
+        Signals from <span class="font-mono">{{ issue.date_from }}</span> to <span class="font-mono">{{ issue.date_to }}</span>
+      </p>
+    </div>
+    <div class="flex flex-wrap items-center gap-1.5">
+      <a href="/newsletters/{{ issue.id }}/export.html" target="_blank" class="h-9 px-3.5 inline-flex items-center gap-1.5 rounded-full text-[13px] font-medium text-fg-2 bg-ink/5 hover:bg-ink/10 transition-colors"><i data-lucide="eye" class="w-4 h-4"></i>Preview</a>
+      <a href="/newsletters/{{ issue.id }}/export.html?download=1" class="h-9 px-3.5 inline-flex items-center gap-1.5 rounded-full text-[13px] font-medium text-fg-2 bg-ink/5 hover:bg-ink/10 transition-colors"><i data-lucide="download" class="w-4 h-4"></i>HTML</a>
+      <a href="/newsletters/{{ issue.id }}/export.md?download=1" class="h-9 px-3.5 inline-flex items-center gap-1.5 rounded-full text-[13px] font-medium text-fg-2 bg-ink/5 hover:bg-ink/10 transition-colors"><i data-lucide="download" class="w-4 h-4"></i>Markdown</a>
+    </div>
+  </div>
+
+  {% if saved %}
+    <p class="chip chip-success"><i data-lucide="check" class="w-3.5 h-3.5"></i>Saved</p>
+  {% endif %}
+  {% if not editable %}
+    <p class="text-[13px] text-fg-3">This issue is final and read-only. Reopen it as a draft to change it.</p>
+  {% endif %}
+
+  <form id="nl-form" method="post" action="/newsletters/{{ issue.id }}" class="space-y-6">
+    <fieldset {{ 'disabled' if not editable }} class="space-y-6 min-w-0">
+      <div class="card rounded-3xl p-6 space-y-4">
+        <label class="block text-xs text-fg-4 space-y-1.5">
+          <span>Title</span>
+          <input type="text" name="title" value="{{ issue.title }}" required class="field text-[15px] font-medium">
+        </label>
+        <label class="block text-xs text-fg-4 space-y-1.5">
+          <span>Introduction (optional, Markdown allowed)</span>
+          <textarea name="intro" rows="4" class="field" placeholder="A few lines on what matters in this issue.">{{ issue.intro }}</textarea>
+        </label>
+      </div>
+
+      <div class="space-y-2.5">
+        <h2 class="text-[13px] font-medium text-fg-3 px-1">In this issue · <span id="nl-count" class="font-mono">{{ items|length }}</span></h2>
+        <ol id="nl-included" class="space-y-2.5">
+          {% for item in items %}{{ block(item) }}{% endfor %}
+        </ol>
+        <p id="nl-empty" class="text-sm text-fg-3 px-1 {{ 'hidden' if items }}">No signal in this issue yet.{% if editable %} Add some from the list below.{% endif %}</p>
+      </div>
+    </fieldset>
+
+    {% if editable %}
+    <div class="sticky bottom-4 z-10 flex flex-wrap items-center gap-2 p-2 pl-4 rounded-full card shadow-xl shadow-black/10 dark:shadow-black/60">
+      <span id="nl-dirty" class="text-xs text-fg-3 mr-auto">Preview and exports show the last saved version.</span>
+      <button type="submit" class="inline-flex items-center gap-2 h-9 px-4 text-[13px] font-semibold rounded-full bg-brand hover:bg-brand-hover text-black transition-colors">
+        <i data-lucide="save" class="w-4 h-4"></i>Save draft
+      </button>
+    </div>
+    {% endif %}
+  </form>
+
+  {% if editable %}
+  <!-- Approved signals of the period that are not in the issue (outside the form, so not submitted) -->
+  <div class="space-y-2.5">
+    <h2 class="text-[13px] font-medium text-fg-3 px-1">Approved, not included · <span id="nl-available-count" class="font-mono">{{ available|length }}</span></h2>
+    <ul id="nl-available" class="space-y-2.5">
+      {% for item in available %}{{ block(item) }}{% endfor %}
+    </ul>
+  </div>
+  {% endif %}
+
+  <div class="flex flex-wrap items-center justify-between gap-3 pt-4">
+    <form method="post" action="/newsletters/{{ issue.id }}/status">
+      <input type="hidden" name="status" value="{{ 'final' if editable else 'draft' }}">
+      <button type="submit" {% if editable %}onclick="return confirm('Mark as final? Unsaved changes are lost, so save first.')"{% endif %}
+              class="h-9 px-4 inline-flex items-center gap-2 rounded-full text-[13px] font-medium text-fg-2 bg-ink/5 hover:bg-ink/10 transition-colors">
+        <i data-lucide="{{ 'lock' if editable else 'pencil' }}" class="w-4 h-4"></i>{{ 'Mark as final' if editable else 'Reopen as draft' }}
+      </button>
+    </form>
+    <form method="post" action="/newsletters/{{ issue.id }}/delete" onsubmit="return confirm('Delete this issue? This cannot be undone.')">
+      <button type="submit" class="h-9 px-4 inline-flex items-center gap-2 rounded-full text-[13px] font-medium text-fg-3 hover:text-rose-400 hover:bg-ink/5 transition-colors">
+        <i data-lucide="trash-2" class="w-4 h-4"></i>Delete issue
+      </button>
+    </form>
+  </div>
+</div>
+
+<script>
+  (function () {
+    const included = document.getElementById('nl-included');
+    const available = document.getElementById('nl-available');
+    const form = document.getElementById('nl-form');
+    let dirty = false;
+
+    function refresh() {
+      document.getElementById('nl-count').textContent = included.children.length;
+      document.getElementById('nl-empty').classList.toggle('hidden', included.children.length > 0);
+      if (available) document.getElementById('nl-available-count').textContent = available.children.length;
+    }
+    function markDirty() {
+      dirty = true;
+      const note = document.getElementById('nl-dirty');
+      if (note) note.textContent = 'Unsaved changes.';
+    }
+
+    document.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-act]');
+      const item = btn && btn.closest('.nl-item');
+      if (!item) return;
+      const act = btn.dataset.act;
+      if (act === 'up' && item.previousElementSibling) included.insertBefore(item, item.previousElementSibling);
+      else if (act === 'down' && item.nextElementSibling) included.insertBefore(item.nextElementSibling, item);
+      else if (act === 'remove' && available) available.prepend(item);
+      else if (act === 'add') included.append(item);
+      else return;
+      markDirty();
+      refresh();
+    });
+    form.addEventListener('input', markDirty);
+    form.addEventListener('submit', () => { dirty = false; });
+    window.addEventListener('beforeunload', (e) => { if (dirty) e.preventDefault(); });
+  })();
+</script>
+{% endblock %}

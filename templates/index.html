@@ -21,7 +21,7 @@
   <!-- TAB 1: Intelligence Feed -->
   <div id="feed-tab-content" class="space-y-4">
     <!-- Filter Bar -->
-    <form id="filter-form" hx-get="/items" hx-target="#items-container" hx-indicator="#items-skeleton" hx-trigger="change, keyup delay:300ms from:#search-input"
+    <form id="filter-form" hx-get="/items" hx-target="#items-container" hx-indicator="#items-skeleton" hx-trigger="change, keyup delay:300ms from:#search-input, review-changed from:body"
           class="flex flex-col md:flex-row md:items-center gap-2">
       <!-- Full-Text Search -->
       <div class="relative flex-1">

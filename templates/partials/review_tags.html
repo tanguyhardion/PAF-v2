@@ -10,5 +10,9 @@
       </select>
     </label>
   {% endfor %}
+  {% set ai_changed = (item.ai_theme and item.ai_theme != item.theme) or (item.ai_industry and item.ai_industry != item.industry) %}
+  {% if ai_changed %}
+    <span class="text-xs text-fg-4" title="Tags the AI assigned before a reviewer changed them">AI suggested: {{ item.ai_theme }} · {{ item.ai_industry }}</span>
+  {% endif %}
   {% if saved %}<span class="inline-flex items-center gap-1 text-xs text-fg-3"><i data-lucide="check" class="w-3.5 h-3.5"></i>Saved</span>{% endif %}
 </form>

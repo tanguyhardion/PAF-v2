@@ -3,6 +3,7 @@ import json
 import logging
 import markdown as md_parser
 from datetime import datetime
+from email.utils import parseaddr
 from contextlib import asynccontextmanager
 from typing import Optional
 
@@ -33,6 +34,7 @@ from aidwatch.config import (
     RSSSource,
     SearchQuerySource,
     ProspectsConfig,
+    NewsletterConfig,
     parse_targets,
     format_targets,
     parse_offers,
@@ -56,6 +58,8 @@ from aidwatch.db import (
     update_newsletter,
     set_newsletter_status,
     delete_newsletter,
+    record_newsletter_send,
+    get_newsletter_sends,
     get_digest,
     get_all_digests,
     get_ingestion_runs,
@@ -68,7 +72,9 @@ from aidwatch.db import (
     delete_company,
 )
 from aidwatch.digest import refresh_digest
-from aidwatch.newsletter import ISSUE_STATUSES, issue_items, render_markdown, snapshot_item
+from aidwatch.newsletter import (
+    MailError, issue_items, mail_configured, parse_recipients, render_markdown, send_issue, snapshot_item,
+)
 from aidwatch.prospects import heat_score, country_name, COUNTRIES
 from aidwatch.scheduler import (
     init_scheduler,
@@ -415,7 +421,15 @@ async def newsletter_edit(request: Request, issue_id: int, saved: int = Query(0)
     return templates.TemplateResponse(
         request=request,
         name="newsletter_edit.html",
-        context={"issue": issue, "items": items, "available": available, "saved": bool(saved), "active_page": "newsletters"},
+        context={
+            "issue": issue, "items": items, "available": available, "saved": bool(saved),
+            "active_page": "newsletters",
+            "flash": request.session.pop("flash", None),
+            "mail_ready": mail_configured(),
+            "recipients": load_config().newsletter.recipients,
+            "default_test_to": parseaddr(os.getenv("MAIL_FROM", ""))[1],
+            "sends": get_newsletter_sends(issue_id),
+        },
     )
 
 
@@ -458,14 +472,73 @@ async def newsletter_save(request: Request, issue_id: int):
 
 @app.post("/newsletters/{issue_id}/status", dependencies=[Depends(require_admin)])
 async def newsletter_status(issue_id: int, status: str = Form(...)):
-    if status not in ISSUE_STATUSES or not get_newsletter(issue_id):
+    issue = get_newsletter(issue_id)
+    if status not in ("draft", "final") or not issue:
         return HTMLResponse("Invalid issue or status.", status_code=400)
+    if issue["status"] == "sent":
+        return HTMLResponse("A sent issue is a record and cannot be reopened.", status_code=400)
     set_newsletter_status(issue_id, status)
+    return RedirectResponse(f"/newsletters/{issue_id}", status_code=303)
+
+
+def _email_html(issue: dict) -> str:
+    return templates.get_template("newsletter_email.html").render(
+        issue=issue,
+        items=issue_items(issue),
+        intro_html=md_parser.markdown(issue["intro"]) if issue["intro"].strip() else "",
+    )
+
+
+# Plain `def`: SMTP is blocking, so FastAPI runs these in a worker thread
+@app.post("/newsletters/{issue_id}/send-test", dependencies=[Depends(require_admin)])
+def newsletter_send_test(request: Request, issue_id: int, to: str = Form(...)):
+    """Send the saved version to one address. Nothing is recorded and the status does not change."""
+    issue = get_newsletter(issue_id)
+    if not issue:
+        return RedirectResponse("/newsletters", status_code=303)
+    try:
+        recipients = parse_recipients(to)[:1]
+        _, failed = send_issue(issue, _email_html(issue), recipients, subject_prefix="[Test] ")
+        if failed:
+            raise MailError(f"{recipients[0]} was refused: {failed[recipients[0]]}")
+        request.session["flash"] = {"ok": True, "text": f"Test sent to {recipients[0]}."}
+    except (MailError, ValueError) as e:
+        request.session["flash"] = {"ok": False, "text": str(e)}
+    return RedirectResponse(f"/newsletters/{issue_id}", status_code=303)
+
+
+@app.post("/newsletters/{issue_id}/send", dependencies=[Depends(require_admin)])
+def newsletter_send(request: Request, issue_id: int):
+    """Send a final issue to the recipients set in Settings, once."""
+    issue = get_newsletter(issue_id)
+    if not issue:
+        return RedirectResponse("/newsletters", status_code=303)
+    if issue["status"] != "final":
+        return HTMLResponse("Only a final issue that has not been sent can be sent.", status_code=400)
+    try:
+        delivered, failed = send_issue(issue, _email_html(issue), load_config().newsletter.recipients)
+    except MailError as e:
+        request.session["flash"] = {"ok": False, "text": str(e)}
+        return RedirectResponse(f"/newsletters/{issue_id}", status_code=303)
+    if not delivered:
+        # Nothing went out, so the issue stays final and can be sent again
+        reason = next(iter(failed.values()), "")
+        request.session["flash"] = {"ok": False, "text": f"No recipient accepted the message. {reason}".strip()}
+        return RedirectResponse(f"/newsletters/{issue_id}", status_code=303)
+    record_newsletter_send(issue_id, os.getenv("ADMIN_USERNAME", "admin"), delivered, list(failed))
+    logger.info(f"Newsletter {issue_id} sent to {len(delivered)} recipient(s), {len(failed)} failed.")
+    text = f"Sent to {len(delivered)} recipient{'' if len(delivered) == 1 else 's'}."
+    if failed:
+        text += " Not delivered to: " + ", ".join(failed) + "."
+    request.session["flash"] = {"ok": not failed, "text": text}
     return RedirectResponse(f"/newsletters/{issue_id}", status_code=303)
 
 
 @app.post("/newsletters/{issue_id}/delete", dependencies=[Depends(require_admin)])
 async def newsletter_delete(issue_id: int):
+    issue = get_newsletter(issue_id)
+    if issue and issue["status"] == "sent":
+        return HTMLResponse("A sent issue is a record and cannot be deleted.", status_code=400)
     delete_newsletter(issue_id)
     return RedirectResponse("/newsletters", status_code=303)
 
@@ -669,6 +742,7 @@ async def save_settings(request: Request):
                 min_confidence=int(form.get("prospects_min_confidence", 50)),
                 retention_days=int(form.get("prospects_retention", 365)),
             ),
+            newsletter=NewsletterConfig(recipients=parse_recipients(form.get("newsletter_recipients", ""))),
         )
 
         save_config(new_config)

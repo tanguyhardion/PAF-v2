@@ -190,9 +190,88 @@ def test_newsletter(item_id, other_id, today):
     assert get_item_by_id(other_id)["summary"] != "Edited summary."
 
     assert [i["id"] for i in get_newsletters()] == [issue_id]
+    test_newsletter_email(issue)
     delete_newsletter(issue_id)
     assert get_newsletter(issue_id) is None
     print("✔ Newsletter issues verified (compose, edit, finalize, export, delete).")
+
+
+def test_newsletter_email(issue):
+    """Sending over SMTP, with the SMTP server replaced by a fake."""
+    import smtplib
+    from aidwatch import newsletter
+    from aidwatch.db import get_newsletter, get_newsletter_sends, record_newsletter_send
+    from aidwatch.newsletter import MailError, mail_configured, parse_recipients, send_issue
+
+    assert parse_recipients("a@example.com, b@example.com\nA@example.com;") == ["a@example.com", "b@example.com"]
+    try:
+        parse_recipients("not-an-address")
+        assert False, "An invalid address should be refused"
+    except ValueError:
+        pass
+
+    saved = {k: os.environ.pop(k, None) for k in ("SMTP_HOST", "SMTP_PORT", "SMTP_SECURITY", "SMTP_USER", "SMTP_PASSWORD", "MAIL_FROM")}
+    real_smtp = smtplib.SMTP
+    sent, calls = [], []
+
+    class FakeSMTP:
+        def __init__(self, host, port, timeout=None):
+            calls.append(("connect", host, port))
+        def __enter__(self):
+            return self
+        def __exit__(self, *exc):
+            return False
+        def starttls(self):
+            calls.append(("starttls",))
+        def login(self, user, password):
+            calls.append(("login", user))
+        def send_message(self, msg):
+            if msg["To"].startswith("bounce"):
+                raise smtplib.SMTPRecipientsRefused({msg["To"]: (550, b"No such user")})
+            sent.append(msg)
+
+    try:
+        assert not mail_configured()
+        try:
+            send_issue(issue, "<p>html</p>", ["a@example.com"])
+            assert False, "Sending without SMTP settings should fail"
+        except MailError:
+            pass
+
+        os.environ.update(SMTP_HOST="smtp.example.com", SMTP_USER="watch", SMTP_PASSWORD="secret",
+                          MAIL_FROM="AI & Data Watch <watch@example.com>")
+        newsletter.smtplib.SMTP = FakeSMTP
+        assert mail_configured()
+        try:
+            send_issue(issue, "<p>html</p>", [])
+            assert False, "Sending without recipients should fail"
+        except MailError:
+            pass
+
+        delivered, failed = send_issue(issue, "<p>html version</p>", ["a@example.com", "bounce@example.com", "b@example.com"])
+        assert delivered == ["a@example.com", "b@example.com"] and list(failed) == ["bounce@example.com"]
+        assert calls == [("connect", "smtp.example.com", 587), ("starttls",), ("login", "watch")]
+        # One message per recipient, HTML with a plain-text fallback
+        assert [m["To"] for m in sent] == delivered and "Bcc" not in sent[0]
+        assert sent[0]["Subject"] == issue["title"] and "watch@example.com" in sent[0]["From"]
+        assert "Edited summary." in sent[0].get_body(("plain",)).get_content()
+        assert "html version" in sent[0].get_body(("html",)).get_content()
+
+        send_issue(issue, "<p>html</p>", ["me@example.com"], subject_prefix="[Test] ")
+        assert sent[-1]["Subject"] == "[Test] " + issue["title"]
+    finally:
+        newsletter.smtplib.SMTP = real_smtp
+        for key, value in saved.items():
+            os.environ.pop(key, None)
+            if value is not None:
+                os.environ[key] = value
+
+    record_newsletter_send(issue["id"], "admin", delivered, list(failed))
+    record = get_newsletter_sends(issue["id"])
+    assert get_newsletter(issue["id"])["status"] == "sent"
+    assert len(record) == 1 and record[0]["recipients"] == "a@example.com, b@example.com"
+    assert record[0]["failed"] == "bounce@example.com" and record[0]["sent_by"] == "admin"
+    print("✔ Newsletter email verified (recipients, SMTP send, partial failure, sent record).")
 
 
 def test_prospects(cfg, test_db):

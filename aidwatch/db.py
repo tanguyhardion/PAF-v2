@@ -156,6 +156,27 @@ class _Backend(ABC):
                 updated_at  TEXT NOT NULL
             )
         """, mode="none")
+        # One row per real send (test sends are not recorded)
+        self._query(f"""
+            CREATE TABLE IF NOT EXISTS newsletter_sends (
+                id             {self.ID_COLUMN},
+                newsletter_id  INTEGER NOT NULL,
+                sent_at        TEXT NOT NULL,
+                sent_by        TEXT NOT NULL DEFAULT '',
+                recipients     TEXT NOT NULL DEFAULT '',
+                failed         TEXT NOT NULL DEFAULT ''
+            )
+        """, mode="none")
+
+    def record_newsletter_send(self, newsletter_id: int, sent_by: str, recipients: str, failed: str, now: str) -> None:
+        self._query(
+            "INSERT INTO newsletter_sends (newsletter_id, sent_at, sent_by, recipients, failed) VALUES (?, ?, ?, ?, ?)",
+            (newsletter_id, now, sent_by, recipients, failed), "none",
+        )
+        self._query("UPDATE newsletters SET status = 'sent', updated_at = ? WHERE id = ?", (now, newsletter_id), "none")
+
+    def get_newsletter_sends(self, newsletter_id: int) -> List[Dict[str, Any]]:
+        return self._query("SELECT * FROM newsletter_sends WHERE newsletter_id = ? ORDER BY id DESC", (newsletter_id,))
 
     def create_newsletter(self, title: str, date_from: str, date_to: str, items_json: str, now: str) -> int:
         return self._query(
@@ -178,6 +199,7 @@ class _Backend(ABC):
         self._query("UPDATE newsletters SET status = ?, updated_at = ? WHERE id = ?", (status, now, newsletter_id), "none")
 
     def delete_newsletter(self, newsletter_id: int) -> None:
+        self._query("DELETE FROM newsletter_sends WHERE newsletter_id = ?", (newsletter_id,), "none")
         self._query("DELETE FROM newsletters WHERE id = ?", (newsletter_id,), "none")
 
     # ── Prospect Watch ──────────────────────────────────────────────────────
@@ -1132,6 +1154,17 @@ def update_newsletter(newsletter_id: int, title: str, intro: str, items_json: st
 
 def set_newsletter_status(newsletter_id: int, status: str) -> None:
     get_backend().set_newsletter_status(newsletter_id, status, datetime.now().isoformat())
+
+
+def record_newsletter_send(newsletter_id: int, sent_by: str, recipients: List[str], failed: List[str]) -> None:
+    """Keep who an issue was sent to and mark the issue as sent."""
+    get_backend().record_newsletter_send(
+        newsletter_id, sent_by, ", ".join(recipients), ", ".join(failed), datetime.now().isoformat()
+    )
+
+
+def get_newsletter_sends(newsletter_id: int) -> List[Dict[str, Any]]:
+    return get_backend().get_newsletter_sends(newsletter_id)
 
 
 def delete_newsletter(newsletter_id: int) -> None:

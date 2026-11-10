@@ -38,7 +38,7 @@
       <a href="/newsletters" class="inline-flex items-center gap-1 text-xs font-medium text-fg-3 hover:text-fg"><i data-lucide="arrow-left" class="w-3.5 h-3.5"></i>All issues</a>
       <h1 class="mt-2 text-2xl sm:text-3xl font-semibold tracking-[-0.03em] text-fg truncate">{{ issue.title }}</h1>
       <p class="text-[13px] text-fg-3 mt-1.5 flex flex-wrap items-center gap-2">
-        <span class="chip {{ 'chip-success' if issue.status == 'final' else 'chip-warning' }}">{{ issue.status | title }}</span>
+        <span class="chip {{ 'chip-warning' if issue.status == 'draft' else 'chip-success' }}">{{ issue.status | title }}</span>
         Signals from <span class="font-mono">{{ issue.date_from }}</span> to <span class="font-mono">{{ issue.date_to }}</span>
       </p>
     </div>
@@ -52,9 +52,54 @@
   {% if saved %}
     <p class="chip chip-success"><i data-lucide="check" class="w-3.5 h-3.5"></i>Saved</p>
   {% endif %}
-  {% if not editable %}
-    <p class="text-[13px] text-fg-3">This issue is final and read-only. Reopen it as a draft to change it.</p>
+  {% if flash %}
+    <p role="status" class="chip {{ 'chip-success' if flash.ok else 'chip-danger' }}" style="height:auto;white-space:normal;padding-top:6px;padding-bottom:6px"><i data-lucide="{{ 'check' if flash.ok else 'circle-alert' }}" class="w-3.5 h-3.5 shrink-0"></i>{{ flash.text }}</p>
   {% endif %}
+  {% if issue.status == 'final' %}
+    <p class="text-[13px] text-fg-3">This issue is final and read-only. Reopen it as a draft to change it.</p>
+  {% elif issue.status == 'sent' %}
+    <p class="text-[13px] text-fg-3">This issue was sent and is kept as a record. It cannot be changed or deleted.</p>
+  {% endif %}
+
+  <!-- Email: test send any time, real send once the issue is final -->
+  <div class="card rounded-3xl p-6 space-y-4">
+    <div class="flex items-center gap-3">
+      <span class="grid place-items-center w-8 h-8 rounded-xl bg-brand/15 text-brand-fg"><i data-lucide="mail" class="w-4 h-4"></i></span>
+      <h2 class="text-base font-semibold text-fg tracking-[-0.01em]">Email</h2>
+    </div>
+    {% if not mail_ready %}
+      <p class="text-[13px] text-fg-3">Email is not configured. Set <code class="text-fg-2">SMTP_HOST</code> and <code class="text-fg-2">MAIL_FROM</code> in <code class="text-fg-2">.env</code>, then restart the app.</p>
+    {% else %}
+      {% for send in sends %}
+        <div class="text-[13px] text-fg-3 space-y-1">
+          <p><span class="text-fg-2 font-medium">Sent {{ send.sent_at | datetime }}</span> by {{ send.sent_by }} to {{ send.recipients.split(', ') | length }} recipient{{ '' if send.recipients.split(', ') | length == 1 else 's' }}</p>
+          <p class="font-mono text-xs break-words">{{ send.recipients }}</p>
+          {% if send.failed %}<p class="text-xs break-words">Not delivered: <span class="font-mono">{{ send.failed }}</span></p>{% endif %}
+        </div>
+      {% endfor %}
+      {% if issue.status != 'sent' %}
+        <form method="post" action="/newsletters/{{ issue.id }}/send-test" class="flex flex-wrap items-end gap-2">
+          <label class="block text-xs text-fg-4 space-y-1.5 flex-1 min-w-[14rem]">
+            <span>Send a test of the last saved version to</span>
+            <input type="email" name="to" value="{{ default_test_to }}" required class="field">
+          </label>
+          <button type="submit" class="h-9 px-4 inline-flex items-center gap-2 rounded-full text-[13px] font-medium text-fg-2 bg-ink/5 hover:bg-ink/10 transition-colors"><i data-lucide="send" class="w-4 h-4"></i>Send test</button>
+        </form>
+        <div class="flex flex-wrap items-center gap-3 pt-1">
+          {% if issue.status == 'draft' %}
+            <p class="text-[13px] text-fg-3">Mark the issue as final to send it to the {{ recipients | length }} recipient{{ '' if recipients | length == 1 else 's' }}.</p>
+          {% elif not recipients %}
+            <p class="text-[13px] text-fg-3">No recipient yet. Add them in <a href="/settings" class="underline hover:text-fg">Settings</a>.</p>
+          {% else %}
+            <form method="post" action="/newsletters/{{ issue.id }}/send" onsubmit="return confirm('Send this issue to {{ recipients | length }} recipient{{ '' if recipients | length == 1 else 's' }}? This cannot be undone.')">
+              <button type="submit" class="inline-flex items-center gap-2 h-9 px-4 text-[13px] font-semibold rounded-full bg-brand hover:bg-brand-hover text-black transition-colors"><i data-lucide="send" class="w-4 h-4"></i>Send to {{ recipients | length }} recipient{{ '' if recipients | length == 1 else 's' }}</button>
+            </form>
+            <p class="text-xs text-fg-4 font-mono break-words min-w-0">{{ recipients | join(', ') }}</p>
+          {% endif %}
+        </div>
+      {% endif %}
+    {% endif %}
+  </div>
 
   <form id="nl-form" method="post" action="/newsletters/{{ issue.id }}" class="space-y-6">
     <fieldset {{ 'disabled' if not editable }} class="space-y-6 min-w-0">
@@ -98,6 +143,7 @@
   </div>
   {% endif %}
 
+  {% if issue.status != 'sent' %}
   <div class="flex flex-wrap items-center justify-between gap-3 pt-4">
     <form method="post" action="/newsletters/{{ issue.id }}/status">
       <input type="hidden" name="status" value="{{ 'final' if editable else 'draft' }}">
@@ -112,6 +158,7 @@
       </button>
     </form>
   </div>
+  {% endif %}
 </div>
 
 <script>

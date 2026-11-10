@@ -1,5 +1,6 @@
 import sys
 import os
+import time
 from datetime import datetime, timezone, timedelta
 
 def run_tests():
@@ -358,6 +359,89 @@ def test_prospects(cfg, test_db):
     print("✔ Prospect Watch pipeline verified (signals, proposals, review, erasure).")
 
 
+def test_outbound_fetching():
+    """Links from feeds stay on the public internet, downloads have a time limit, and a production
+    server never switches to another database on its own."""
+    import http.server
+    import socket
+    import threading
+    from aidwatch import db, net
+    from aidwatch.parser import extract_article_text
+
+    for internal in ("http://127.0.0.1:8000/admin", "http://localhost/", "http://10.1.2.3/", "http://169.254.169.254/latest",
+                     "http://[::1]/", "http://192.168.1.10/wiki", "file:///etc/passwd", "ftp://example.com/x", ""):
+        assert not net.is_public_url(internal), internal
+    assert net.is_public_url("https://8.8.8.8/") and net.is_public_url("http://[2001:4860:4860::8888]/")
+
+    article = b"<html><body><article><h1>Internal plan</h1><p>" + b"Confidential roadmap of the company. " * 20 + b"</p></article></body></html>"
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            if self.path == "/redirect":
+                self.send_response(302)
+                self.send_header("Location", f"http://127.0.0.1:{self.server.server_port}/page")
+                self.end_headers()
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.end_headers()
+            self.wfile.write(article)
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    stalled = socket.socket()          # accepts connections and never answers
+    stalled.bind(("127.0.0.1", 0))
+    stalled.listen(1)
+    local = f"http://127.0.0.1:{server.server_port}"
+    saved = {k: os.environ.get(k) for k in ("ALLOW_INTERNAL_URLS", "APP_ENV", "DATABASE_URL")}
+    real_check = net.is_public_url
+    try:
+        os.environ.pop("ALLOW_INTERNAL_URLS", None)
+        # A source chosen by an admin may be anywhere; a link found in a feed may not be internal
+        assert "Confidential" in net.fetch_text(f"{local}/page", "test")
+        assert extract_article_text(f"{local}/page", "the snippet") == "the snippet"
+        # A public page that redirects to an internal one is refused at the redirect
+        net.is_public_url = lambda url: "/redirect" in url
+        assert extract_article_text(f"{local}/redirect", "the snippet") == "the snippet"
+        net.is_public_url = real_check
+        os.environ["ALLOW_INTERNAL_URLS"] = "1"
+        assert "Confidential" in extract_article_text(f"{local}/page", "the snippet")
+        os.environ.pop("ALLOW_INTERNAL_URLS")
+
+        # A source that never answers ends in an error instead of blocking the run for ever
+        started = time.monotonic()
+        try:
+            net.fetch_feed(f"http://127.0.0.1:{stalled.getsockname()[1]}/feed", "test", timeout=1)
+            raise AssertionError("a stalled feed should time out")
+        except OSError:
+            pass
+        assert time.monotonic() - started < 10
+
+        # Production: PostgreSQL being down is an error, and the app keeps the database it was using
+        current = db._backend
+        os.environ.update(APP_ENV="production", DATABASE_URL="postgresql://u:p@127.0.0.1:1/none?connect_timeout=2")
+        try:
+            db.init_db()
+            raise AssertionError("a production server must not switch to SQLite on its own")
+        except AssertionError:
+            raise
+        except Exception:
+            pass
+        assert db._backend is current
+    finally:
+        net.is_public_url = real_check
+        server.shutdown()
+        stalled.close()
+        for key, value in saved.items():
+            os.environ.pop(key, None)
+            if value is not None:
+                os.environ[key] = value
+    print("✔ Outbound fetching verified (internal links refused, time limit on feeds, no silent database switch).")
+
+
 def test_security(dummy_item):
     from aidwatch.parser import canonicalize_url
     from aidwatch.security import LoginThrottle, is_same_origin, production_problems, safe_markdown
@@ -387,6 +471,27 @@ def test_security(dummy_item):
     assert throttle.retry_after("1.2.3.4", now=110) == 50 and throttle.retry_after("5.6.7.8", now=110) == 0
     assert throttle.retry_after("1.2.3.4", now=161) == 0
 
+    # The clean-up of old entries, once many addresses have failed, does not break the next failure
+    crowded = LoginThrottle(max_failures=3, window_seconds=60)
+    for n in range(10001):
+        crowded.record_failure(f"10.0.{n // 256}.{n % 256}", now=0)
+    crowded.record_failure("9.9.9.9", now=1000)
+    assert list(crowded._failures) == ["9.9.9.9"]
+
+    # Behind a proxy, a made-up first X-Forwarded-For entry does not give a fresh login counter
+    from aidwatch.security import client_address
+    forged = {"x-forwarded-for": "6.6.6.6, 203.0.113.9"}
+    saved_proxy = os.environ.get("FORWARDED_ALLOW_IPS")
+    os.environ["FORWARDED_ALLOW_IPS"] = "*"
+    assert client_address(forged, "172.17.0.1") == "203.0.113.9" and client_address({}, "172.17.0.1") == "172.17.0.1"
+    os.environ["FORWARDED_ALLOW_IPS"] = "10.0.0.5"
+    assert client_address(forged, "203.0.113.9") == "203.0.113.9"
+    os.environ.pop("FORWARDED_ALLOW_IPS")
+    if saved_proxy is not None:
+        os.environ["FORWARDED_ALLOW_IPS"] = saved_proxy
+
+    test_outbound_fetching()
+
     saved = {k: os.environ.get(k) for k in ("SESSION_SECRET", "ADMIN_PASSWORD", "REQUIRE_LOGIN")}
     try:
         os.environ.update(SESSION_SECRET="change-me", ADMIN_PASSWORD="admin")
@@ -413,6 +518,8 @@ def test_security(dummy_item):
         assert page.status_code == 200 and "<script>alert" not in page.text and "<img src=x" not in page.text
         assert page.headers["x-frame-options"] == "DENY" and "content-security-policy" in page.headers
         assert client.get("/docs").status_code == 404
+        missing = client.get("/digest/%3Cimg%20src%3Dx%20onerror%3Dalert(1)%3E")
+        assert "<img" not in missing.text and "&lt;img" in missing.text
 
         login = {"username": "admin", "password": "a-much-longer-passphrase"}
         assert client.post("/login", data=login, headers={"origin": "https://evil.example.com"}).status_code == 403

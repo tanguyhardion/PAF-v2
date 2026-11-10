@@ -1,0 +1,100 @@
+"""Outbound page and feed fetching: always with a time limit and a size cap.
+
+Links that come from feeds and search results are not chosen by an admin, so they are only followed
+when they point to the public internet (`public_only=True`). Without that check a feed entry could make
+the server read a page on the company network and publish its summary. Set ALLOW_INTERNAL_URLS=1 to turn
+the check off, for example to watch an intranet source.
+"""
+import ipaddress
+import os
+import socket
+import time
+import urllib.error
+import urllib.request
+from typing import Optional, Tuple
+from urllib.parse import urlsplit
+
+FETCH_TIMEOUT = 20          # seconds without any data before giving up
+TOTAL_TIMEOUT = 60          # seconds for the whole download
+MAX_BYTES = 5_000_000
+
+
+class BlockedURL(urllib.error.URLError):
+    """The address is not on the public internet."""
+
+
+def internal_urls_allowed() -> bool:
+    return os.getenv("ALLOW_INTERNAL_URLS", "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def _uses_proxy(scheme: str, host: str) -> bool:
+    return scheme in urllib.request.getproxies() and not urllib.request.proxy_bypass(host)
+
+
+def is_public_url(url: str) -> bool:
+    """True for an http(s) address whose host is on the public internet (not loopback, private or link-local)."""
+    try:
+        parts = urlsplit(url or "")
+        host = parts.hostname
+    except ValueError:
+        return False
+    if parts.scheme not in ("http", "https") or not host:
+        return False
+    try:
+        return ipaddress.ip_address(host).is_global
+    except ValueError:
+        pass  # a name, not an IP address
+    try:
+        addresses = {info[4][0] for info in socket.getaddrinfo(host, None)}
+    except OSError:
+        # Not resolvable from here. Behind a company proxy that is normal for outside names: the proxy resolves them.
+        return _uses_proxy(parts.scheme, host)
+    try:
+        return bool(addresses) and all(ipaddress.ip_address(a.split("%")[0]).is_global for a in addresses)
+    except ValueError:
+        return False
+
+
+class _PublicRedirectsOnly(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not is_public_url(newurl):
+            raise BlockedURL(f"redirect to a non-public address refused: {newurl}")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def fetch_bytes(url: str, user_agent: str, *, public_only: bool = False, timeout: float = FETCH_TIMEOUT,
+                max_bytes: int = MAX_BYTES, accept: str = "*/*") -> Tuple[bytes, Optional[str]]:
+    """Download a page. Returns (body, charset declared by the server). Raises on errors and time-outs."""
+    check = public_only and not internal_urls_allowed()
+    if check and not is_public_url(url):
+        raise BlockedURL(f"non-public address refused: {url}")
+    opener = urllib.request.build_opener(*([_PublicRedirectsOnly()] if check else []))
+    request = urllib.request.Request(url, headers={"User-Agent": user_agent, "Accept": accept})
+    deadline = time.monotonic() + max(TOTAL_TIMEOUT, timeout)
+    chunks, size = [], 0
+    with opener.open(request, timeout=timeout) as response:
+        while size < max_bytes:
+            chunk = response.read1(min(65536, max_bytes - size))
+            if not chunk:
+                break
+            chunks.append(chunk)
+            size += len(chunk)
+            if time.monotonic() > deadline:
+                raise TimeoutError(f"download of {url} took too long")
+        return b"".join(chunks), response.headers.get_content_charset()
+
+
+def fetch_text(url: str, user_agent: str, **options) -> str:
+    body, charset = fetch_bytes(url, user_agent, **options)
+    try:
+        return body.decode(charset or "utf-8", errors="replace")
+    except LookupError:  # the server declared an unknown charset
+        return body.decode("utf-8", errors="replace")
+
+
+def fetch_feed(url: str, user_agent: str, **options):
+    """Download and parse an RSS/Atom feed. feedparser's own download has no time limit, so it is not used."""
+    import feedparser
+
+    body, _ = fetch_bytes(url, user_agent, accept="application/rss+xml, application/atom+xml, application/xml, text/xml, */*", **options)
+    return feedparser.parse(body, response_headers={"content-location": url})

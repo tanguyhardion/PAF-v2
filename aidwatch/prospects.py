@@ -18,13 +18,11 @@ import re
 import time
 import urllib.error
 import urllib.parse
-import urllib.request
 import urllib.robotparser
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Dict, List, Literal, Optional, Set
 
-import feedparser
 import trafilatura
 from duckduckgo_search import DDGS
 from langchain_core.prompts import ChatPromptTemplate
@@ -42,6 +40,7 @@ from aidwatch.db import (
     start_ingestion_run,
 )
 from aidwatch.llm import LLMClient
+from aidwatch.net import fetch_feed, fetch_text
 from aidwatch.parser import canonicalize_url, parse_date_to_utc
 
 logger = logging.getLogger("aidwatch.prospects")
@@ -113,11 +112,8 @@ class PoliteFetcher:
         self._last_fetch = 0.0
 
     def _get(self, url: str) -> Optional[str]:
-        req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-        with urllib.request.urlopen(req, timeout=FETCH_TIMEOUT) as resp:
-            if resp.status != 200:
-                return None
-            return resp.read(2_000_000).decode(resp.headers.get_content_charset() or "utf-8", "replace")
+        # Links come from news search and feeds, so only public addresses are read
+        return fetch_text(url, USER_AGENT, public_only=True, timeout=FETCH_TIMEOUT, max_bytes=2_000_000)
 
     def allowed_by_robots(self, url: str) -> bool:
         parts = urllib.parse.urlsplit(url)
@@ -266,7 +262,7 @@ class ProspectPipeline:
         } for r in results]
 
     def read_feed(self, url: str) -> List[Dict[str, Any]]:
-        feed = feedparser.parse(url, agent=USER_AGENT)
+        feed = fetch_feed(url, USER_AGENT, timeout=FETCH_TIMEOUT)
         return [{
             "url": e.get("link", ""),
             "title": e.get("title", ""),

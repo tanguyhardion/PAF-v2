@@ -4,6 +4,10 @@ from datetime import datetime, timezone, timedelta
 from typing import Optional, Any
 import trafilatura
 
+from aidwatch.net import fetch_text
+
+ARTICLE_USER_AGENT = "Mozilla/5.0 (compatible; AIDWatch/1.0; +https://github.com/tanguyhardion/PAF-v2)"
+
 # Common URL tracking parameters to strip for deterministic deduplication
 TRACKING_PARAMS = {
     "utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content",
@@ -81,11 +85,12 @@ def is_older_than_48h(dt: Optional[datetime], now_utc: Optional[datetime] = None
 
 def extract_article_text(url: str, fallback_snippet: str = "") -> str:
     """
-    Uses trafilatura to fetch and extract boilerplate-free clean text.
-    Falls back to provided snippet if extraction fails or empty.
+    Fetches the article and extracts boilerplate-free clean text with trafilatura.
+    Falls back to provided snippet if extraction fails or empty, or if the link (which comes from a
+    feed or a search result) does not point to the public internet.
     """
     try:
-        downloaded = trafilatura.fetch_url(url)
+        downloaded = fetch_text(url, ARTICLE_USER_AGENT, public_only=True, accept="text/html,*/*")
         if downloaded:
             extracted = trafilatura.extract(downloaded, include_comments=False, include_tables=False)
             if extracted and len(extracted.strip()) > 100:

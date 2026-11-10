@@ -6,8 +6,6 @@ from collections import Counter
 from html.parser import HTMLParser
 from typing import Callable, List, Dict, Any, Optional, Tuple
 from urllib.parse import urljoin, urlparse
-import urllib.request
-import feedparser
 from duckduckgo_search import DDGS
 
 from aidwatch.config import AppConfig, load_config
@@ -27,6 +25,7 @@ from aidwatch.parser import (
 from aidwatch.scorer import compute_item_score
 from aidwatch.llm import LLMClient
 from aidwatch.digest import generate_daily_digest
+from aidwatch.net import fetch_feed, fetch_text
 
 logger = logging.getLogger("aidwatch.ingest")
 
@@ -63,9 +62,7 @@ class _LinkCollector(HTMLParser):
 
 
 def _http_get(url: str) -> str:
-    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "text/html,*/*"})
-    with urllib.request.urlopen(req, timeout=20) as resp:
-        return resp.read().decode(resp.headers.get_content_charset() or "utf-8", errors="replace")
+    return fetch_text(url, USER_AGENT, accept="text/html,*/*")
 
 
 def _feed_entries_to_items(entries, source_name: str, tier: str) -> List[Dict[str, Any]]:
@@ -95,7 +92,11 @@ def fetch_page_items(source_name: str, page_url: str, tier: str) -> List[Dict[st
     collector.feed(html)
 
     for href in collector.feeds:
-        feed = feedparser.parse(urljoin(page_url, href), agent=USER_AGENT)
+        try:
+            feed = fetch_feed(urljoin(page_url, href), USER_AGENT)
+        except Exception as e:
+            logger.warning(f"Could not read the feed advertised by {source_name}: {e}")
+            continue
         if feed.entries:
             return _feed_entries_to_items(feed.entries, source_name, tier)
 
@@ -147,7 +148,7 @@ class IngestionPipeline:
         advertised RSS/Atom feed, or else to scraping article links from the page."""
         raw_items = []
         try:
-            feed = feedparser.parse(feed_url, agent=USER_AGENT)
+            feed = fetch_feed(feed_url, USER_AGENT)
             if not feed.entries:
                 return fetch_page_items(source_name, feed_url, tier)
 

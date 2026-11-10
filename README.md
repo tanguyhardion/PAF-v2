@@ -148,5 +148,5 @@ Run the offline verification test suite:
 pip install -r requirements-dev.txt
 python test_pipeline.py
 ```
-The same script runs on every pull request (`.github/workflows/ci.yml`), followed by a build of the container image.
+The same script runs on every pull request (`.github/workflows/ci.yml`). The container image is not built there: build it by hand with `docker build -t aidwatch .` or `docker compose up -d --build`.
 

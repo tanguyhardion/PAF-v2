@@ -22,5 +22,3 @@ jobs:
         run: pip install -r requirements.lock "httpx>=0.27"
       - name: Run the test script
         run: python test_pipeline.py
-      - name: Build the container image
-        run: docker build -t aidwatch:ci .

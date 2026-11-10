@@ -44,6 +44,18 @@ from aidwatch.db import (
     get_items,
     get_latest_item_date,
     get_item_by_id,
+    set_item_review,
+    set_item_tags,
+    get_review_counts,
+    REVIEW_STATUSES,
+    bulk_review_pending,
+    get_approved_items,
+    create_newsletter,
+    get_newsletters,
+    get_newsletter,
+    update_newsletter,
+    set_newsletter_status,
+    delete_newsletter,
     get_digest,
     get_all_digests,
     get_ingestion_runs,
@@ -55,6 +67,8 @@ from aidwatch.db import (
     set_proposal_status,
     delete_company,
 )
+from aidwatch.digest import refresh_digest
+from aidwatch.newsletter import ISSUE_STATUSES, issue_items, render_markdown, snapshot_item
 from aidwatch.prospects import heat_score, country_name, COUNTRIES
 from aidwatch.scheduler import (
     init_scheduler,
@@ -101,6 +115,8 @@ def parse_json(value: str):
 templates.env.filters["parse_json"] = parse_json
 # Every template can check `is_admin(request)` to show or hide admin controls
 templates.env.globals["is_admin"] = is_admin
+# Pending count for the Review badge in the header (admins only)
+templates.env.globals["pending_review_count"] = lambda: get_review_counts()["pending"]
 
 
 def _to_datetime(value) -> Optional[datetime]:
@@ -182,7 +198,7 @@ def resolve_period(period: Optional[str]) -> dict:
 @app.get("/", response_class=HTMLResponse)
 async def index(request: Request):
     config = load_config()
-    items = get_items(limit=50, **resolve_period("latest"))
+    items = get_items(limit=50, hide_rejected=True, **resolve_period("latest"))
     digests = get_all_digests(limit=10)
     
     # Load today's digest if available
@@ -230,6 +246,7 @@ async def list_items(
         industry=industry,
         min_score=min_score,
         limit=50,
+        hide_rejected=True,
         **window,
     )
     return templates.TemplateResponse(
@@ -241,14 +258,236 @@ async def list_items(
 @app.get("/items/{item_id}", response_class=HTMLResponse)
 async def item_detail(request: Request, item_id: int):
     item = get_item_by_id(item_id)
-    if not item:
+    # Rejected signals stay visible to admins only
+    if not item or (item["review_status"] == "rejected" and not is_admin(request)):
         return HTMLResponse("<div class='p-4 text-red-500'>Item not found.</div>", status_code=404)
-    
+
     breakdown = parse_json(item["score_breakdown_json"])
     return templates.TemplateResponse(
         request=request,
         name="partials/item_modal.html",
-        context={"item": item, "breakdown": breakdown}
+        context={"item": item, "breakdown": breakdown, **_tag_options()}
+    )
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Review workflow (admin only): approve / reject signals and correct their tags
+# ─────────────────────────────────────────────────────────────────────────────
+
+def _tag_options() -> dict:
+    config = load_config()
+    return {"themes": config.themes, "industries": config.industries}
+
+
+@app.get("/review", response_class=HTMLResponse)
+async def review_page(request: Request, status: str = Query("pending")):
+    if not is_admin(request):
+        return login_redirect(request)
+    if status not in REVIEW_STATUSES:
+        status = "pending"
+    return templates.TemplateResponse(
+        request=request,
+        name="review.html",
+        context={
+            "items": get_items(review_status=status, limit=100),
+            "counts": get_review_counts(),
+            "current_status": status,
+            "active_page": "review",
+            **_tag_options(),
+        },
+    )
+
+
+@app.post("/items/{item_id}/review", response_class=HTMLResponse, dependencies=[Depends(require_admin)])
+async def item_review(request: Request, item_id: int, status: str = Form(...)):
+    item = get_item_by_id(item_id)
+    if status not in REVIEW_STATUSES or not item:
+        return HTMLResponse("Invalid item or status.", status_code=400)
+    set_item_review(item_id, status)
+    # A rejection (or its undo) changes which signals belong in that day's digest
+    if "rejected" in (status, item["review_status"]):
+        refresh_digest(item["ingested_date"])
+    response = templates.TemplateResponse(
+        request=request,
+        name="partials/review_actions.html",
+        context={"item": get_item_by_id(item_id), "oob_counts": get_review_counts()},
+    )
+    # Lets the feed reload its list behind an open detail view
+    response.headers["HX-Trigger"] = "review-changed"
+    return response
+
+
+@app.post("/review/bulk", dependencies=[Depends(require_admin)])
+async def review_bulk(action: str = Form(...), threshold: float = Form(...)):
+    """Reject pending signals below a score, or approve those at or above it."""
+    if action == "reject_below":
+        dates = bulk_review_pending("rejected", below=threshold)
+    elif action == "approve_from":
+        dates = bulk_review_pending("approved", at_least=threshold)
+    else:
+        return HTMLResponse("Unknown bulk action.", status_code=400)
+    if action == "reject_below":
+        for date in dates:
+            refresh_digest(date)
+    return RedirectResponse("/review", status_code=303)
+
+
+@app.post("/items/{item_id}/tags", response_class=HTMLResponse, dependencies=[Depends(require_admin)])
+async def item_tags(request: Request, item_id: int, theme: str = Form(...), industry: str = Form(...)):
+    item = get_item_by_id(item_id)
+    options = _tag_options()
+    # Only the configured taxonomy is allowed, plus whatever the item already carries
+    if (
+        not item
+        or theme not in options["themes"] + [item["theme"]]
+        or industry not in options["industries"] + [item["industry"]]
+    ):
+        return HTMLResponse("Invalid item or tag.", status_code=400)
+    set_item_tags(item_id, theme, industry)
+    refresh_digest(item["ingested_date"])  # the digest groups signals by theme
+    response = templates.TemplateResponse(
+        request=request,
+        name="partials/review_tags.html",
+        context={"item": get_item_by_id(item_id), "saved": True, **options},
+    )
+    response.headers["HX-Trigger"] = "review-changed"
+    return response
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Newsletter (admin only): compose an issue from approved signals, export it
+# ─────────────────────────────────────────────────────────────────────────────
+
+def _valid_date(value: str) -> bool:
+    try:
+        datetime.strptime(value, "%Y-%m-%d")
+        return True
+    except (TypeError, ValueError):
+        return False
+
+
+@app.get("/newsletters", response_class=HTMLResponse)
+async def newsletters_page(request: Request):
+    if not is_admin(request):
+        return login_redirect(request)
+    from datetime import timedelta
+    today = datetime.now()
+    issues = get_newsletters()
+    for issue in issues:
+        issue["item_count"] = len(issue_items(issue))
+    return templates.TemplateResponse(
+        request=request,
+        name="newsletters.html",
+        context={
+            "issues": issues,
+            "default_from": (today - timedelta(days=6)).strftime("%Y-%m-%d"),
+            "default_to": today.strftime("%Y-%m-%d"),
+            "approved_count": get_review_counts()["approved"],
+            "active_page": "newsletters",
+        },
+    )
+
+
+@app.post("/newsletters", dependencies=[Depends(require_admin)])
+async def newsletter_create(title: str = Form(""), date_from: str = Form(...), date_to: str = Form(...)):
+    if not (_valid_date(date_from) and _valid_date(date_to)) or date_from > date_to:
+        return HTMLResponse("Invalid date range.", status_code=400)
+    title = title.strip() or f"AI & Data Watch · {date_from} to {date_to}"
+    # A new issue starts with every approved signal of the period, best score first
+    items = [snapshot_item(i) for i in get_approved_items(date_from, date_to)]
+    issue_id = create_newsletter(title, date_from, date_to, json.dumps(items))
+    return RedirectResponse(f"/newsletters/{issue_id}", status_code=303)
+
+
+@app.get("/newsletters/{issue_id}", response_class=HTMLResponse)
+async def newsletter_edit(request: Request, issue_id: int, saved: int = Query(0)):
+    if not is_admin(request):
+        return login_redirect(request)
+    issue = get_newsletter(issue_id)
+    if not issue:
+        return RedirectResponse("/newsletters", status_code=303)
+    items = issue_items(issue)
+    included = {i["item_id"] for i in items}
+    available = [
+        snapshot_item(i) for i in get_approved_items(issue["date_from"], issue["date_to"])
+        if i["id"] not in included
+    ]
+    return templates.TemplateResponse(
+        request=request,
+        name="newsletter_edit.html",
+        context={"issue": issue, "items": items, "available": available, "saved": bool(saved), "active_page": "newsletters"},
+    )
+
+
+@app.post("/newsletters/{issue_id}", dependencies=[Depends(require_admin)])
+async def newsletter_save(request: Request, issue_id: int):
+    issue = get_newsletter(issue_id)
+    if not issue or issue["status"] != "draft":
+        return HTMLResponse("Only a draft issue can be edited.", status_code=400)
+    form = await request.form()
+    kept = {i["item_id"]: i for i in issue_items(issue)}
+    items = []
+    # The order of the posted blocks is the order of the issue
+    for raw_id, title, summary in zip(form.getlist("item_id"), form.getlist("item_title"), form.getlist("item_summary")):
+        try:
+            item_id = int(raw_id)
+        except ValueError:
+            continue
+        entry = kept.get(item_id)
+        if entry is None:
+            # Newly added: only approved signals can go into an issue
+            source = get_item_by_id(item_id)
+            if not source or source["review_status"] != "approved":
+                continue
+            entry = snapshot_item(source)
+        if item_id in {i["item_id"] for i in items}:
+            continue
+        items.append({
+            **entry,
+            "title": title.strip() or entry["title"],
+            "summary": summary.replace("\r\n", "\n").strip() or entry["summary"],
+        })
+    update_newsletter(
+        issue_id,
+        (form.get("title") or "").strip() or issue["title"],
+        (form.get("intro") or "").replace("\r\n", "\n").strip(),
+        json.dumps(items),
+    )
+    return RedirectResponse(f"/newsletters/{issue_id}?saved=1", status_code=303)
+
+
+@app.post("/newsletters/{issue_id}/status", dependencies=[Depends(require_admin)])
+async def newsletter_status(issue_id: int, status: str = Form(...)):
+    if status not in ISSUE_STATUSES or not get_newsletter(issue_id):
+        return HTMLResponse("Invalid issue or status.", status_code=400)
+    set_newsletter_status(issue_id, status)
+    return RedirectResponse(f"/newsletters/{issue_id}", status_code=303)
+
+
+@app.post("/newsletters/{issue_id}/delete", dependencies=[Depends(require_admin)])
+async def newsletter_delete(issue_id: int):
+    delete_newsletter(issue_id)
+    return RedirectResponse("/newsletters", status_code=303)
+
+
+@app.get("/newsletters/{issue_id}/export.{fmt}", dependencies=[Depends(require_admin)])
+async def newsletter_export(request: Request, issue_id: int, fmt: str, download: int = Query(0)):
+    from fastapi.responses import PlainTextResponse
+    issue = get_newsletter(issue_id)
+    if not issue or fmt not in ("md", "html"):
+        return PlainTextResponse("Not found", status_code=404)
+    headers = {"Content-Disposition": f'attachment; filename="newsletter-{issue_id}.{fmt}"'} if download else {}
+    if fmt == "md":
+        return PlainTextResponse(render_markdown(issue), media_type="text/markdown" if download else "text/plain", headers=headers)
+    return templates.TemplateResponse(
+        request=request,
+        name="newsletter_email.html",
+        context={
+            "issue": issue,
+            "items": issue_items(issue),
+            "intro_html": md_parser.markdown(issue["intro"]) if issue["intro"].strip() else "",
+        },
+        headers=headers,
     )
 
 @app.get("/digest/{target_date}", response_class=HTMLResponse)

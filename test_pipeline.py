@@ -79,7 +79,10 @@ def run_tests():
     assert "score_breakdown_json" in scores
     print(f"✔ Scorer verified. Total score: {scores['total_score']}/100")
 
-    # 5. Prospect Watch (offline: fake search, fetcher and LLM)
+    # 5. Review workflow
+    test_review(dummy_item, item_id, test_db)
+
+    # 6. Prospect Watch (offline: fake search, fetcher and LLM)
     test_prospects(cfg, test_db)
 
     # Clean up test db
@@ -88,6 +91,109 @@ def run_tests():
             os.remove(test_db + suffix)
 
     print("\nAll component tests passed successfully!")
+
+def test_review(dummy_item, item_id, test_db):
+    from aidwatch.db import (
+        get_items, get_item_by_id, get_review_counts, get_top_items_by_date,
+        insert_item, set_item_review, set_item_tags,
+    )
+    today = dummy_item["ingested_date"]
+    other_id = insert_item({**dummy_item, "canonical_url": "https://example.com/other", "title": "Cloud pricing update"}, test_db)
+
+    # New signals wait in the queue
+    assert get_item_by_id(item_id)["review_status"] == "pending"
+    assert get_review_counts() == {"pending": 2, "approved": 0, "rejected": 0}
+
+    set_item_review(item_id, "approved")
+    set_item_review(other_id, "rejected")
+    assert get_item_by_id(item_id)["reviewed_at"]
+    assert get_review_counts() == {"pending": 0, "approved": 1, "rejected": 1}
+    assert [i["id"] for i in get_items(review_status="rejected")] == [other_id]
+
+    # Rejected signals leave the public feed and the digest
+    assert [i["id"] for i in get_items(hide_rejected=True)] == [item_id]
+    assert [i["id"] for i in get_top_items_by_date(today)] == [item_id]
+
+    # Back to pending clears the review date
+    set_item_review(other_id, "pending")
+    assert get_item_by_id(other_id)["reviewed_at"] is None
+    try:
+        set_item_review(item_id, "maybe")
+        raise AssertionError("Unknown status should be refused")
+    except ValueError:
+        pass
+
+    # Manual tags replace the AI ones and stay searchable
+    set_item_tags(item_id, "Data Platforms", "Healthcare")
+    item = get_item_by_id(item_id)
+    assert (item["theme"], item["industry"]) == ("Data Platforms", "Healthcare")
+    assert [i["id"] for i in get_items(query="Healthcare")] == [item_id]
+    assert get_items(theme="Data Platforms")[0]["id"] == item_id
+    assert (item["ai_theme"], item["ai_industry"]) == (dummy_item["theme"], dummy_item["industry"])
+    set_item_tags(item_id, "Cloud", "Healthcare")
+    assert get_item_by_id(item_id)["ai_theme"] == dummy_item["theme"], "The AI's first tags are kept"
+    print("✔ Review workflow verified (approve, reject, undo, manual tags).")
+
+    # Bulk review only touches pending signals in the score range
+    from aidwatch.db import bulk_review_pending, get_digest
+    from aidwatch.digest import generate_daily_digest, refresh_digest
+    low_id = insert_item({**dummy_item, "canonical_url": "https://example.com/low", "title": "Minor note", "total_score": 20.0}, test_db)
+    assert bulk_review_pending("rejected", below=40) == [today]
+    assert get_item_by_id(low_id)["review_status"] == "rejected"
+    assert get_item_by_id(other_id)["review_status"] == "pending"
+    assert bulk_review_pending("approved", at_least=40) == [today]
+    assert get_review_counts() == {"pending": 0, "approved": 2, "rejected": 1}
+
+    # A digest is rebuilt when one of its signals is rejected, and removed when none is left
+    generate_daily_digest(today)
+    assert "Cloud pricing update" in get_digest(today)["markdown_content"]
+    set_item_review(other_id, "rejected")
+    refresh_digest(today)
+    digest = get_digest(today)
+    assert digest["item_count"] == 1 and "Cloud pricing update" not in digest["markdown_content"]
+    set_item_review(item_id, "rejected")
+    refresh_digest(today)
+    assert get_digest(today) is None
+    set_item_review(item_id, "approved")
+    set_item_review(other_id, "approved")
+    print("✔ Bulk review and digest refresh verified.")
+
+    test_newsletter(item_id, other_id, today)
+
+
+def test_newsletter(item_id, other_id, today):
+    import json
+    from aidwatch.db import (
+        create_newsletter, delete_newsletter, get_approved_items, get_item_by_id,
+        get_newsletter, get_newsletters, set_newsletter_status, update_newsletter,
+    )
+    from aidwatch.newsletter import issue_items, render_markdown, snapshot_item
+
+    approved = get_approved_items(today, today)
+    assert {i["id"] for i in approved} == {item_id, other_id}
+    assert get_approved_items("2000-01-01", "2000-01-02") == []
+
+    issue_id = create_newsletter("Weekly watch", today, today, json.dumps([snapshot_item(i) for i in approved]))
+    issue = get_newsletter(issue_id)
+    assert issue["status"] == "draft" and len(issue_items(issue)) == 2
+
+    # Edit: keep one signal, reword it, add an intro
+    kept = {**snapshot_item(get_item_by_id(other_id)), "summary": "Edited summary."}
+    update_newsletter(issue_id, "Weekly watch #1", "Hello team.", json.dumps([kept]))
+    set_newsletter_status(issue_id, "final")
+    issue = get_newsletter(issue_id)
+    markdown = render_markdown(issue)
+    assert issue["status"] == "final" and markdown.startswith("# Weekly watch #1")
+    assert "Hello team." in markdown and "Edited summary." in markdown
+    assert "(https://example.com/other)" in markdown and "Autonomous Agent" not in markdown
+    # The signal itself is untouched by edits made in the issue
+    assert get_item_by_id(other_id)["summary"] != "Edited summary."
+
+    assert [i["id"] for i in get_newsletters()] == [issue_id]
+    delete_newsletter(issue_id)
+    assert get_newsletter(issue_id) is None
+    print("✔ Newsletter issues verified (compose, edit, finalize, export, delete).")
+
 
 def test_prospects(cfg, test_db):
     import urllib.robotparser

@@ -19,6 +19,8 @@ from typing import Any, Dict, List, Optional
 
 logger = logging.getLogger("aidwatch.db")
 
+REVIEW_STATUSES = ("pending", "approved", "rejected")
+
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Abstract backend interface
@@ -45,6 +47,8 @@ class _Backend(ABC):
         limit: int,
         offset: int,
         date_from: Optional[str] = None,
+        review_status: Optional[str] = None,
+        hide_rejected: bool = False,
     ) -> List[Dict[str, Any]]: ...
 
     @abstractmethod
@@ -85,12 +89,98 @@ class _Backend(ABC):
     @abstractmethod
     def mark_interrupted_runs(self, finished_at: str) -> int: ...
 
-    # ── Prospect Watch: shared SQL, written with "?" placeholders ───────────
+    # ── Shared SQL, written with "?" placeholders ───────────────────────────
     ID_COLUMN = "INTEGER PRIMARY KEY AUTOINCREMENT"
 
     @abstractmethod
     def _query(self, sql: str, params: tuple = (), mode: str = "all") -> Any:
         """Run one statement. mode: "all" -> list of dicts, "one" -> dict|None, "id" -> new row id, "count" -> rowcount."""
+
+    # ── Review workflow ─────────────────────────────────────────────────────
+    def set_item_review(self, item_id: int, status: str, reviewed_at: Optional[str]) -> None:
+        self._query("UPDATE items SET review_status = ?, reviewed_at = ? WHERE id = ?",
+                    (status, reviewed_at, item_id), "none")
+
+    def set_item_tags(self, item_id: int, theme: str, industry: str) -> None:
+        # The first manual edit keeps the AI's original tags in ai_theme / ai_industry
+        self._query(
+            "UPDATE items SET ai_theme = COALESCE(ai_theme, theme), ai_industry = COALESCE(ai_industry, industry), "
+            "theme = ?, industry = ? WHERE id = ?",
+            (theme, industry, item_id), "none",
+        )
+
+    def bulk_review_pending(self, status: str, reviewed_at: str, below: Optional[float], at_least: Optional[float]) -> List[str]:
+        """Set every pending signal in the score range to `status`. Returns the ingestion dates touched."""
+        where, params = "review_status = 'pending'", []
+        if below is not None:
+            where += " AND total_score < ?"
+            params.append(below)
+        if at_least is not None:
+            where += " AND total_score >= ?"
+            params.append(at_least)
+        dates = [r["ingested_date"] for r in self._query(f"SELECT DISTINCT ingested_date FROM items WHERE {where}", tuple(params))]
+        self._query(f"UPDATE items SET review_status = ?, reviewed_at = ? WHERE {where}",
+                    (status, reviewed_at, *params), "none")
+        return [str(d) for d in dates]
+
+    def get_approved_items(self, date_from: str, date_to: str) -> List[Dict[str, Any]]:
+        return self._query(
+            "SELECT * FROM items WHERE review_status = 'approved' AND ingested_date >= ? AND ingested_date <= ? "
+            "ORDER BY total_score DESC, id DESC",
+            (date_from, date_to),
+        )
+
+    def delete_digest(self, date: str) -> None:
+        self._query("DELETE FROM digests WHERE date = ?", (date,), "none")
+
+    def get_review_counts(self) -> Dict[str, int]:
+        rows = self._query("SELECT review_status, COUNT(*) AS n FROM items GROUP BY review_status")
+        counts = {status: 0 for status in REVIEW_STATUSES}
+        for row in rows:
+            if row["review_status"] in counts:
+                counts[row["review_status"]] = row["n"]
+        return counts
+
+    # ── Newsletter issues ───────────────────────────────────────────────────
+    def init_newsletter_tables(self) -> None:
+        self._query(f"""
+            CREATE TABLE IF NOT EXISTS newsletters (
+                id          {self.ID_COLUMN},
+                title       TEXT NOT NULL,
+                intro       TEXT NOT NULL DEFAULT '',
+                status      TEXT NOT NULL DEFAULT 'draft',
+                date_from   TEXT NOT NULL,
+                date_to     TEXT NOT NULL,
+                items_json  TEXT NOT NULL DEFAULT '[]',
+                created_at  TEXT NOT NULL,
+                updated_at  TEXT NOT NULL
+            )
+        """, mode="none")
+
+    def create_newsletter(self, title: str, date_from: str, date_to: str, items_json: str, now: str) -> int:
+        return self._query(
+            "INSERT INTO newsletters (title, intro, status, date_from, date_to, items_json, created_at, updated_at) "
+            "VALUES (?, '', 'draft', ?, ?, ?, ?, ?)",
+            (title, date_from, date_to, items_json, now, now), "id",
+        )
+
+    def get_newsletters(self, limit: int) -> List[Dict[str, Any]]:
+        return self._query("SELECT * FROM newsletters ORDER BY id DESC LIMIT ?", (limit,))
+
+    def get_newsletter(self, newsletter_id: int) -> Optional[Dict[str, Any]]:
+        return self._query("SELECT * FROM newsletters WHERE id = ?", (newsletter_id,), "one")
+
+    def update_newsletter(self, newsletter_id: int, title: str, intro: str, items_json: str, now: str) -> None:
+        self._query("UPDATE newsletters SET title = ?, intro = ?, items_json = ?, updated_at = ? WHERE id = ?",
+                    (title, intro, items_json, now, newsletter_id), "none")
+
+    def set_newsletter_status(self, newsletter_id: int, status: str, now: str) -> None:
+        self._query("UPDATE newsletters SET status = ?, updated_at = ? WHERE id = ?", (status, now, newsletter_id), "none")
+
+    def delete_newsletter(self, newsletter_id: int) -> None:
+        self._query("DELETE FROM newsletters WHERE id = ?", (newsletter_id,), "none")
+
+    # ── Prospect Watch ──────────────────────────────────────────────────────
 
     def init_prospect_tables(self) -> None:
         self._query(f"""
@@ -310,6 +400,17 @@ class SQLiteBackend(_Backend):
             if column not in existing:
                 c.execute(f"ALTER TABLE ingestion_runs ADD COLUMN {column} TEXT")
 
+        # Review workflow: every signal starts as pending
+        existing = {row["name"] for row in c.execute("PRAGMA table_info(items)")}
+        if "review_status" not in existing:
+            c.execute("ALTER TABLE items ADD COLUMN review_status TEXT NOT NULL DEFAULT 'pending'")
+        if "reviewed_at" not in existing:
+            c.execute("ALTER TABLE items ADD COLUMN reviewed_at TEXT")
+        # The AI's original tags, kept when a reviewer changes them
+        for column in ("ai_theme", "ai_industry"):
+            if column not in existing:
+                c.execute(f"ALTER TABLE items ADD COLUMN {column} TEXT")
+
         conn.commit()
         conn.close()
 
@@ -355,6 +456,8 @@ class SQLiteBackend(_Backend):
         limit: int = 50,
         offset: int = 0,
         date_from: Optional[str] = None,
+        review_status: Optional[str] = None,
+        hide_rejected: bool = False,
     ) -> List[Dict[str, Any]]:
         conn = self._connect()
         c = conn.cursor()
@@ -380,6 +483,11 @@ class SQLiteBackend(_Backend):
         if min_score is not None and min_score > 0:
             conditions.append("items.total_score >= ?")
             params.append(min_score)
+        if review_status:
+            conditions.append("items.review_status = ?")
+            params.append(review_status)
+        elif hide_rejected:
+            conditions.append("items.review_status != 'rejected'")
 
         where = f"WHERE {' AND '.join(conditions)}" if conditions else ""
         sql = f"""
@@ -414,7 +522,7 @@ class SQLiteBackend(_Backend):
         conn = self._connect()
         c = conn.cursor()
         c.execute(
-            "SELECT * FROM items WHERE ingested_date = ? ORDER BY total_score DESC LIMIT ?",
+            "SELECT * FROM items WHERE ingested_date = ? AND review_status != 'rejected' ORDER BY total_score DESC LIMIT ?",
             (target_date, limit),
         )
         rows = c.fetchall()
@@ -648,6 +756,13 @@ class PostgresBackend(_Backend):
             c.execute("ALTER TABLE ingestion_runs ADD COLUMN IF NOT EXISTS triggered_by TEXT;")
             c.execute("ALTER TABLE ingestion_runs ADD COLUMN IF NOT EXISTS llm_usage TEXT;")
 
+            # Review workflow: every signal starts as pending
+            c.execute("ALTER TABLE items ADD COLUMN IF NOT EXISTS review_status TEXT NOT NULL DEFAULT 'pending';")
+            c.execute("ALTER TABLE items ADD COLUMN IF NOT EXISTS reviewed_at TEXT;")
+            # The AI's original tags, kept when a reviewer changes them
+            c.execute("ALTER TABLE items ADD COLUMN IF NOT EXISTS ai_theme TEXT;")
+            c.execute("ALTER TABLE items ADD COLUMN IF NOT EXISTS ai_industry TEXT;")
+
             conn.commit()
         finally:
             self._put_conn(conn)
@@ -700,6 +815,8 @@ class PostgresBackend(_Backend):
         limit: int = 50,
         offset: int = 0,
         date_from: Optional[str] = None,
+        review_status: Optional[str] = None,
+        hide_rejected: bool = False,
     ) -> List[Dict[str, Any]]:
         conn = self._get_conn()
         try:
@@ -730,6 +847,11 @@ class PostgresBackend(_Backend):
             if min_score is not None and min_score > 0:
                 conditions.append("total_score >= %s")
                 params.append(min_score)
+            if review_status:
+                conditions.append("review_status = %s")
+                params.append(review_status)
+            elif hide_rejected:
+                conditions.append("review_status != 'rejected'")
 
             where = f"WHERE {' AND '.join(conditions)}" if conditions else ""
             sql = f"""
@@ -769,7 +891,7 @@ class PostgresBackend(_Backend):
         try:
             c = conn.cursor()
             c.execute(
-                "SELECT * FROM items WHERE ingested_date = %s ORDER BY total_score DESC LIMIT %s",
+                "SELECT * FROM items WHERE ingested_date = %s AND review_status != 'rejected' ORDER BY total_score DESC LIMIT %s",
                 (target_date, limit),
             )
             return self._rows_to_dicts(c)
@@ -918,6 +1040,7 @@ def init_db(db_path: Optional[str] = None) -> None:
     try:
         _backend.init_db()
         _backend.init_prospect_tables()
+        _backend.init_newsletter_tables()
     except Exception as e:
         if isinstance(_backend, SQLiteBackend):
             raise
@@ -925,6 +1048,7 @@ def init_db(db_path: Optional[str] = None) -> None:
         _backend = _make_sqlite(db_path)
         _backend.init_db()
         _backend.init_prospect_tables()
+        _backend.init_newsletter_tables()
 
 
 def is_url_ingested(canonical_url: str, db_path: Optional[str] = None) -> bool:
@@ -945,10 +1069,73 @@ def get_items(
     offset: int = 0,
     db_path: Optional[str] = None,
     date_from: Optional[str] = None,
+    review_status: Optional[str] = None,
+    hide_rejected: bool = False,
 ) -> List[Dict[str, Any]]:
+    """review_status keeps one status; hide_rejected drops rejected signals (the public feed)."""
     return get_backend(db_path).get_items(
-        query, theme, industry, date, min_score, limit, offset, date_from
+        query, theme, industry, date, min_score, limit, offset, date_from, review_status, hide_rejected
     )
+
+
+def set_item_review(item_id: int, status: str) -> None:
+    """Approve, reject or send a signal back to pending."""
+    if status not in REVIEW_STATUSES:
+        raise ValueError(f"Unknown review status: {status}")
+    reviewed_at = None if status == "pending" else datetime.now().isoformat()
+    get_backend().set_item_review(item_id, status, reviewed_at)
+
+
+def set_item_tags(item_id: int, theme: str, industry: str) -> None:
+    """Overwrite the AI-assigned theme and industry with a reviewer's choice."""
+    get_backend().set_item_tags(item_id, theme, industry)
+
+
+def get_review_counts() -> Dict[str, int]:
+    """Number of signals per review status."""
+    return get_backend().get_review_counts()
+
+
+def bulk_review_pending(status: str, below: Optional[float] = None, at_least: Optional[float] = None) -> List[str]:
+    """Approve or reject every pending signal in a score range. Returns the ingestion dates touched."""
+    if status not in ("approved", "rejected"):
+        raise ValueError(f"Unknown bulk review status: {status}")
+    return get_backend().bulk_review_pending(status, datetime.now().isoformat(), below, at_least)
+
+
+def get_approved_items(date_from: str, date_to: str) -> List[Dict[str, Any]]:
+    """Approved signals ingested in a date range (inclusive), best score first."""
+    return get_backend().get_approved_items(date_from, date_to)
+
+
+def delete_digest(date: str) -> None:
+    get_backend().delete_digest(date)
+
+
+# ── Newsletter issues ───────────────────────────────────────────────────────
+
+def create_newsletter(title: str, date_from: str, date_to: str, items_json: str) -> int:
+    return get_backend().create_newsletter(title, date_from, date_to, items_json, datetime.now().isoformat())
+
+
+def get_newsletters(limit: int = 50) -> List[Dict[str, Any]]:
+    return get_backend().get_newsletters(limit)
+
+
+def get_newsletter(newsletter_id: int) -> Optional[Dict[str, Any]]:
+    return get_backend().get_newsletter(newsletter_id)
+
+
+def update_newsletter(newsletter_id: int, title: str, intro: str, items_json: str) -> None:
+    get_backend().update_newsletter(newsletter_id, title, intro, items_json, datetime.now().isoformat())
+
+
+def set_newsletter_status(newsletter_id: int, status: str) -> None:
+    get_backend().set_newsletter_status(newsletter_id, status, datetime.now().isoformat())
+
+
+def delete_newsletter(newsletter_id: int) -> None:
+    get_backend().delete_newsletter(newsletter_id)
 
 
 def get_latest_item_date(db_path: Optional[str] = None) -> Optional[str]:

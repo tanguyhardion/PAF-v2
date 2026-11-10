@@ -218,3 +218,9 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Local data and backups written by the app
+*.db
+*.db-wal
+*.db-shm
+config.yaml.bak

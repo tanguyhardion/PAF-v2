@@ -14,6 +14,9 @@ Turn market and tech intelligence into searchable knowledge and a daily digest r
 - **Daily Markdown Digest:** Aggregates top 10 items grouped by theme with direct links and executive summaries.
 - **Minimal UI:** HTMX + Tailwind CSS interface with live filters (Theme, Industry, Score, Keywords) and manual "Run Now" trigger.
 - **Visitor & Admin Roles:** Anyone can browse the feed, digest and run history without logging in. Logging in as admin (`ADMIN_USERNAME` / `ADMIN_PASSWORD`, default `admin` / `admin`) unlocks "Run Now" and Settings. Set `SESSION_SECRET` so admin sessions survive restarts.
+- **Review Workflow (admin only):** Every new signal starts as *pending*. On the **Review** page (or in a signal's detail view) an admin approves or rejects it and can correct its theme and industry; the AI's original tags are kept and shown next to a manual change. A bulk action rejects pending signals below a score or approves those at or above it. Rejected signals leave the feed, and the digest of that day is rebuilt without them. The header shows how many signals are waiting, and admins see each signal's status on the feed.
+- **Newsletter (admin only):** On the **Newsletter** page, create an issue for a date range. It starts with every approved signal of the period; reorder, remove or re-add signals, reword titles and summaries, add an introduction, and save it as a draft. Preview it, export it as Markdown or email-ready HTML, and mark it as final to keep it as a read-only record. Nothing is sent from the app.
+- **No external assets:** Tailwind CSS, htmx, Lucide and the Geist fonts are served from `static/`, so the UI works without internet access.
 
 - **Prospect Watch (admin only):** Monitors companies in chosen industries and countries, plus a list of watched companies, through news search and company feeds. The LLM turns relevant items into need signals (funding, M&A, leadership change, expansion…) and drafts project proposals matched to your service lines. Proposals wait on the **Prospects** page for approval, can be exported as Markdown, and are never sent automatically. See [Prospect Watch](#prospect-watch).
 
@@ -84,6 +87,18 @@ Built for EU/French rules (GDPR, CNIL guidance on prospecting and web scraping, 
 - **LLM data.** The free Gemini tier may use prompts to improve Google's products. Use a paid tier or set `LLM_PROVIDERS=ollama` for prospect data.
 
 This is not legal advice; have counsel review before production use, especially outside the EU.
+
+---
+
+## Changing the UI styles
+
+The stylesheet `static/css/tailwind.css` is built from the classes used in `templates/` and `aidwatch/`. After adding or changing Tailwind classes, rebuild it (needs Node.js) and commit the result:
+
+```bash
+npx tailwindcss@3 -c tailwind.config.js -o static/css/tailwind.css --minify
+```
+
+A class that is not in the built file has no effect, so rebuild whenever a new one does not show up.
 
 ---
 

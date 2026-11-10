@@ -31,6 +31,16 @@
     </div>
 
     <div class="px-7 pt-5 pb-3 space-y-7">
+      {% if is_admin(request) %}
+      <!-- Review (admin only) -->
+      <div class="p-4 rounded-2xl bg-elevated space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <h4 class="text-[13px] font-medium text-fg-3">Review</h4>
+          {% include "partials/review_actions.html" %}
+        </div>
+        {% include "partials/review_tags.html" %}
+      </div>
+      {% endif %}
       <!-- Executive Summary -->
       <div>
         <h4 class="text-[13px] font-medium text-fg-3 mb-2">Executive summary</h4>

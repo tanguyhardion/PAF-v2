@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>{{ issue.title }}</title>
+</head>
+{# Standalone, inline-styled HTML so it can be pasted into an email client #}
+<body style="margin:0;padding:24px 12px;background:#f3f3f4;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;color:#18181b;">
+  <div style="max-width:640px;margin:0 auto;background:#ffffff;border-radius:16px;overflow:hidden;">
+    <div style="padding:28px 32px 20px;border-top:6px solid #86BC25;">
+      <div style="font-size:12px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:#4d7c0f;">AI &amp; Data Watch</div>
+      <h1 style="margin:8px 0 0;font-size:24px;line-height:1.25;color:#09090b;">{{ issue.title }}</h1>
+      <div style="margin-top:6px;font-size:13px;color:#71717a;">Signals from {{ issue.date_from }} to {{ issue.date_to }}</div>
+    </div>
+    {% if intro_html %}
+    <div style="padding:0 32px 8px;font-size:15px;line-height:1.6;color:#3f3f46;">{{ intro_html | safe }}</div>
+    {% endif %}
+    {% for item in items %}
+    <div style="padding:20px 32px;border-top:1px solid #e4e4e7;">
+      <div style="font-size:12px;color:#71717a;">{{ item.source }} · {{ item.theme }} · {{ item.industry }}</div>
+      <h2 style="margin:6px 0 8px;font-size:17px;line-height:1.35;">
+        <a href="{{ item.url }}" style="color:#09090b;text-decoration:none;">{{ loop.index }}. {{ item.title }}</a>
+      </h2>
+      <p style="margin:0 0 10px;font-size:15px;line-height:1.6;color:#3f3f46;">{{ item.summary }}</p>
+      <a href="{{ item.url }}" style="font-size:13px;font-weight:600;color:#4d7c0f;text-decoration:none;">Read the source →</a>
+    </div>
+    {% else %}
+    <div style="padding:20px 32px;border-top:1px solid #e4e4e7;font-size:15px;color:#71717a;">This issue has no signal yet.</div>
+    {% endfor %}
+    <div style="padding:18px 32px 24px;border-top:1px solid #e4e4e7;font-size:12px;line-height:1.5;color:#a1a1aa;">
+      Summaries are AI-generated from the linked articles and reviewed before publication.
+    </div>
+  </div>
+</body>
+</html>

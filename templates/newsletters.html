@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="space-y-8">
+  <div>
+    <h1 class="text-3xl sm:text-4xl font-semibold tracking-[-0.035em] text-fg">Newsletter</h1>
+    <p class="text-[15px] text-fg-3 mt-2">Compose an issue from approved signals, edit it, then export it. Nothing is sent from here.</p>
+  </div>
+
+  <!-- New issue -->
+  <form method="post" action="/newsletters" class="card rounded-3xl p-6 space-y-4">
+    <h2 class="text-base font-semibold text-fg tracking-[-0.01em]">New issue</h2>
+    <div class="grid grid-cols-1 sm:grid-cols-[1fr_auto_auto] gap-3">
+      <label class="block text-xs text-fg-4 space-y-1.5">
+        <span>Title (optional)</span>
+        <input type="text" name="title" class="field" placeholder="AI &amp; Data Watch · this week">
+      </label>
+      <label class="block text-xs text-fg-4 space-y-1.5">
+        <span>Signals from</span>
+        <input type="date" name="date_from" value="{{ default_from }}" required class="field">
+      </label>
+      <label class="block text-xs text-fg-4 space-y-1.5">
+        <span>to</span>
+        <input type="date" name="date_to" value="{{ default_to }}" required class="field">
+      </label>
+    </div>
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <p class="text-xs text-fg-4">
+        The issue starts with every approved signal of the period.
+        {% if approved_count %}<span class="font-mono text-fg-3">{{ approved_count }}</span> approved in total.{% else %}No signal is approved yet: <a href="/review" class="underline underline-offset-2 hover:text-fg">review some first</a>.{% endif %}
+      </p>
+      <button type="submit" class="inline-flex items-center gap-2 h-9 px-4 text-[13px] font-semibold rounded-full bg-brand hover:bg-brand-hover text-black transition-colors">
+        <i data-lucide="plus" class="w-4 h-4"></i>Create draft
+      </button>
+    </div>
+  </form>
+
+  <!-- Issues -->
+  <div class="space-y-2.5">
+    <h2 class="text-[13px] font-medium text-fg-3 px-1">Issues</h2>
+    {% for issue in issues %}
+      <a href="/newsletters/{{ issue.id }}" class="card card-interactive rounded-2xl px-5 py-4 flex items-center gap-4">
+        <div class="flex-1 min-w-0">
+          <h3 class="text-sm font-semibold text-fg truncate">{{ issue.title }}</h3>
+          <p class="text-xs text-fg-4 mt-0.5">
+            <span class="font-mono">{{ issue.date_from }}</span> to <span class="font-mono">{{ issue.date_to }}</span>
+            · {{ issue.item_count }} signal{{ '' if issue.item_count == 1 else 's' }} · updated {{ issue.updated_at | datetime }}
+          </p>
+        </div>
+        <span class="chip {{ 'chip-success' if issue.status == 'final' else 'chip-warning' }}">{{ issue.status | title }}</span>
+      </a>
+    {% else %}
+      <p class="text-sm text-fg-3 px-1">No issue yet.</p>
+    {% endfor %}
+  </div>
+</div>
+{% endblock %}

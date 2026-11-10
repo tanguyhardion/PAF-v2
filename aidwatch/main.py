@@ -44,6 +44,10 @@ from aidwatch.db import (
     get_items,
     get_latest_item_date,
     get_item_by_id,
+    set_item_review,
+    set_item_tags,
+    get_review_counts,
+    REVIEW_STATUSES,
     get_digest,
     get_all_digests,
     get_ingestion_runs,
@@ -101,6 +105,8 @@ def parse_json(value: str):
 templates.env.filters["parse_json"] = parse_json
 # Every template can check `is_admin(request)` to show or hide admin controls
 templates.env.globals["is_admin"] = is_admin
+# Pending count for the Review badge in the header (admins only)
+templates.env.globals["pending_review_count"] = lambda: get_review_counts()["pending"]
 
 
 def _to_datetime(value) -> Optional[datetime]:
@@ -182,7 +188,7 @@ def resolve_period(period: Optional[str]) -> dict:
 @app.get("/", response_class=HTMLResponse)
 async def index(request: Request):
     config = load_config()
-    items = get_items(limit=50, **resolve_period("latest"))
+    items = get_items(limit=50, hide_rejected=True, **resolve_period("latest"))
     digests = get_all_digests(limit=10)
     
     # Load today's digest if available
@@ -230,6 +236,7 @@ async def list_items(
         industry=industry,
         min_score=min_score,
         limit=50,
+        hide_rejected=True,
         **window,
     )
     return templates.TemplateResponse(
@@ -241,14 +248,74 @@ async def list_items(
 @app.get("/items/{item_id}", response_class=HTMLResponse)
 async def item_detail(request: Request, item_id: int):
     item = get_item_by_id(item_id)
-    if not item:
+    # Rejected signals stay visible to admins only
+    if not item or (item["review_status"] == "rejected" and not is_admin(request)):
         return HTMLResponse("<div class='p-4 text-red-500'>Item not found.</div>", status_code=404)
-    
+
     breakdown = parse_json(item["score_breakdown_json"])
     return templates.TemplateResponse(
         request=request,
         name="partials/item_modal.html",
-        context={"item": item, "breakdown": breakdown}
+        context={"item": item, "breakdown": breakdown, **_tag_options()}
+    )
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Review workflow (admin only): approve / reject signals and correct their tags
+# ─────────────────────────────────────────────────────────────────────────────
+
+def _tag_options() -> dict:
+    config = load_config()
+    return {"themes": config.themes, "industries": config.industries}
+
+
+@app.get("/review", response_class=HTMLResponse)
+async def review_page(request: Request, status: str = Query("pending")):
+    if not is_admin(request):
+        return login_redirect(request)
+    if status not in REVIEW_STATUSES:
+        status = "pending"
+    return templates.TemplateResponse(
+        request=request,
+        name="review.html",
+        context={
+            "items": get_items(review_status=status, limit=100),
+            "counts": get_review_counts(),
+            "current_status": status,
+            "active_page": "review",
+            **_tag_options(),
+        },
+    )
+
+
+@app.post("/items/{item_id}/review", response_class=HTMLResponse, dependencies=[Depends(require_admin)])
+async def item_review(request: Request, item_id: int, status: str = Form(...)):
+    if status not in REVIEW_STATUSES or not get_item_by_id(item_id):
+        return HTMLResponse("Invalid item or status.", status_code=400)
+    set_item_review(item_id, status)
+    return templates.TemplateResponse(
+        request=request,
+        name="partials/review_actions.html",
+        context={"item": get_item_by_id(item_id), "oob_counts": get_review_counts()},
+    )
+
+
+@app.post("/items/{item_id}/tags", response_class=HTMLResponse, dependencies=[Depends(require_admin)])
+async def item_tags(request: Request, item_id: int, theme: str = Form(...), industry: str = Form(...)):
+    item = get_item_by_id(item_id)
+    options = _tag_options()
+    # Only the configured taxonomy is allowed, plus whatever the item already carries
+    if (
+        not item
+        or theme not in options["themes"] + [item["theme"]]
+        or industry not in options["industries"] + [item["industry"]]
+    ):
+        return HTMLResponse("Invalid item or tag.", status_code=400)
+    set_item_tags(item_id, theme, industry)
+    return templates.TemplateResponse(
+        request=request,
+        name="partials/review_tags.html",
+        context={"item": get_item_by_id(item_id), "saved": True, **options},
     )
 
 @app.get("/digest/{target_date}", response_class=HTMLResponse)

@@ -544,6 +544,10 @@
             {% if active_page == 'runs' %}<span class="pill-thumb bg-fg"></span>{% endif %}<span class="pill-label">Runs</span>
           </a>
           {% if is_admin(request) %}
+          {% set pending_n = pending_review_count() %}
+          <a href="/review" class="pill px-3.5 py-1.5 rounded-full text-[13px] font-medium transition-colors {% if active_page == 'review' %}text-canvas{% else %}text-fg-3 hover:text-fg hover:bg-ink/5{% endif %}"{% if active_page == 'review' %} aria-current="page"{% endif %}>
+            {% if active_page == 'review' %}<span class="pill-thumb bg-fg"></span>{% endif %}<span class="pill-label">Review<span id="nav-review-count" class="ml-1.5 font-mono text-[11px] px-1.5 rounded-full bg-brand text-black {{ 'hidden' if not pending_n }}">{{ pending_n }}</span></span>
+          </a>
           <a href="/prospects" class="pill px-3.5 py-1.5 rounded-full text-[13px] font-medium transition-colors {% if active_page == 'prospects' %}text-canvas{% else %}text-fg-3 hover:text-fg hover:bg-ink/5{% endif %}"{% if active_page == 'prospects' %} aria-current="page"{% endif %}>
             {% if active_page == 'prospects' %}<span class="pill-thumb bg-fg"></span>{% endif %}<span class="pill-label">Prospects</span>
           </a>
@@ -566,6 +570,9 @@
           <i data-lucide="activity" class="w-4 h-4"></i>
         </a>
         {% if is_admin(request) %}
+        <a href="/review" class="md:hidden grid place-items-center w-9 h-9 text-fg-3 hover:text-fg rounded-full hover:bg-ink/5 transition-colors" title="Review">
+          <i data-lucide="list-checks" class="w-4 h-4"></i>
+        </a>
         <a href="/prospects" class="md:hidden grid place-items-center w-9 h-9 text-fg-3 hover:text-fg rounded-full hover:bg-ink/5 transition-colors" title="Prospects">
           <i data-lucide="radar" class="w-4 h-4"></i>
         </a>

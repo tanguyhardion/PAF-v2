@@ -19,6 +19,8 @@ from typing import Any, Dict, List, Optional
 
 logger = logging.getLogger("aidwatch.db")
 
+REVIEW_STATUSES = ("pending", "approved", "rejected")
+
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Abstract backend interface
@@ -45,6 +47,8 @@ class _Backend(ABC):
         limit: int,
         offset: int,
         date_from: Optional[str] = None,
+        review_status: Optional[str] = None,
+        hide_rejected: bool = False,
     ) -> List[Dict[str, Any]]: ...
 
     @abstractmethod
@@ -85,12 +89,30 @@ class _Backend(ABC):
     @abstractmethod
     def mark_interrupted_runs(self, finished_at: str) -> int: ...
 
-    # ── Prospect Watch: shared SQL, written with "?" placeholders ───────────
+    # ── Shared SQL, written with "?" placeholders ───────────────────────────
     ID_COLUMN = "INTEGER PRIMARY KEY AUTOINCREMENT"
 
     @abstractmethod
     def _query(self, sql: str, params: tuple = (), mode: str = "all") -> Any:
         """Run one statement. mode: "all" -> list of dicts, "one" -> dict|None, "id" -> new row id, "count" -> rowcount."""
+
+    # ── Review workflow ─────────────────────────────────────────────────────
+    def set_item_review(self, item_id: int, status: str, reviewed_at: Optional[str]) -> None:
+        self._query("UPDATE items SET review_status = ?, reviewed_at = ? WHERE id = ?",
+                    (status, reviewed_at, item_id), "none")
+
+    def set_item_tags(self, item_id: int, theme: str, industry: str) -> None:
+        self._query("UPDATE items SET theme = ?, industry = ? WHERE id = ?", (theme, industry, item_id), "none")
+
+    def get_review_counts(self) -> Dict[str, int]:
+        rows = self._query("SELECT review_status, COUNT(*) AS n FROM items GROUP BY review_status")
+        counts = {status: 0 for status in REVIEW_STATUSES}
+        for row in rows:
+            if row["review_status"] in counts:
+                counts[row["review_status"]] = row["n"]
+        return counts
+
+    # ── Prospect Watch ──────────────────────────────────────────────────────
 
     def init_prospect_tables(self) -> None:
         self._query(f"""
@@ -310,6 +332,13 @@ class SQLiteBackend(_Backend):
             if column not in existing:
                 c.execute(f"ALTER TABLE ingestion_runs ADD COLUMN {column} TEXT")
 
+        # Review workflow: every signal starts as pending
+        existing = {row["name"] for row in c.execute("PRAGMA table_info(items)")}
+        if "review_status" not in existing:
+            c.execute("ALTER TABLE items ADD COLUMN review_status TEXT NOT NULL DEFAULT 'pending'")
+        if "reviewed_at" not in existing:
+            c.execute("ALTER TABLE items ADD COLUMN reviewed_at TEXT")
+
         conn.commit()
         conn.close()
 
@@ -355,6 +384,8 @@ class SQLiteBackend(_Backend):
         limit: int = 50,
         offset: int = 0,
         date_from: Optional[str] = None,
+        review_status: Optional[str] = None,
+        hide_rejected: bool = False,
     ) -> List[Dict[str, Any]]:
         conn = self._connect()
         c = conn.cursor()
@@ -380,6 +411,11 @@ class SQLiteBackend(_Backend):
         if min_score is not None and min_score > 0:
             conditions.append("items.total_score >= ?")
             params.append(min_score)
+        if review_status:
+            conditions.append("items.review_status = ?")
+            params.append(review_status)
+        elif hide_rejected:
+            conditions.append("items.review_status != 'rejected'")
 
         where = f"WHERE {' AND '.join(conditions)}" if conditions else ""
         sql = f"""
@@ -414,7 +450,7 @@ class SQLiteBackend(_Backend):
         conn = self._connect()
         c = conn.cursor()
         c.execute(
-            "SELECT * FROM items WHERE ingested_date = ? ORDER BY total_score DESC LIMIT ?",
+            "SELECT * FROM items WHERE ingested_date = ? AND review_status != 'rejected' ORDER BY total_score DESC LIMIT ?",
             (target_date, limit),
         )
         rows = c.fetchall()
@@ -648,6 +684,10 @@ class PostgresBackend(_Backend):
             c.execute("ALTER TABLE ingestion_runs ADD COLUMN IF NOT EXISTS triggered_by TEXT;")
             c.execute("ALTER TABLE ingestion_runs ADD COLUMN IF NOT EXISTS llm_usage TEXT;")
 
+            # Review workflow: every signal starts as pending
+            c.execute("ALTER TABLE items ADD COLUMN IF NOT EXISTS review_status TEXT NOT NULL DEFAULT 'pending';")
+            c.execute("ALTER TABLE items ADD COLUMN IF NOT EXISTS reviewed_at TEXT;")
+
             conn.commit()
         finally:
             self._put_conn(conn)
@@ -700,6 +740,8 @@ class PostgresBackend(_Backend):
         limit: int = 50,
         offset: int = 0,
         date_from: Optional[str] = None,
+        review_status: Optional[str] = None,
+        hide_rejected: bool = False,
     ) -> List[Dict[str, Any]]:
         conn = self._get_conn()
         try:
@@ -730,6 +772,11 @@ class PostgresBackend(_Backend):
             if min_score is not None and min_score > 0:
                 conditions.append("total_score >= %s")
                 params.append(min_score)
+            if review_status:
+                conditions.append("review_status = %s")
+                params.append(review_status)
+            elif hide_rejected:
+                conditions.append("review_status != 'rejected'")
 
             where = f"WHERE {' AND '.join(conditions)}" if conditions else ""
             sql = f"""
@@ -769,7 +816,7 @@ class PostgresBackend(_Backend):
         try:
             c = conn.cursor()
             c.execute(
-                "SELECT * FROM items WHERE ingested_date = %s ORDER BY total_score DESC LIMIT %s",
+                "SELECT * FROM items WHERE ingested_date = %s AND review_status != 'rejected' ORDER BY total_score DESC LIMIT %s",
                 (target_date, limit),
             )
             return self._rows_to_dicts(c)
@@ -945,10 +992,31 @@ def get_items(
     offset: int = 0,
     db_path: Optional[str] = None,
     date_from: Optional[str] = None,
+    review_status: Optional[str] = None,
+    hide_rejected: bool = False,
 ) -> List[Dict[str, Any]]:
+    """review_status keeps one status; hide_rejected drops rejected signals (the public feed)."""
     return get_backend(db_path).get_items(
-        query, theme, industry, date, min_score, limit, offset, date_from
+        query, theme, industry, date, min_score, limit, offset, date_from, review_status, hide_rejected
     )
+
+
+def set_item_review(item_id: int, status: str) -> None:
+    """Approve, reject or send a signal back to pending."""
+    if status not in REVIEW_STATUSES:
+        raise ValueError(f"Unknown review status: {status}")
+    reviewed_at = None if status == "pending" else datetime.now().isoformat()
+    get_backend().set_item_review(item_id, status, reviewed_at)
+
+
+def set_item_tags(item_id: int, theme: str, industry: str) -> None:
+    """Overwrite the AI-assigned theme and industry with a reviewer's choice."""
+    get_backend().set_item_tags(item_id, theme, industry)
+
+
+def get_review_counts() -> Dict[str, int]:
+    """Number of signals per review status."""
+    return get_backend().get_review_counts()
 
 
 def get_latest_item_date(db_path: Optional[str] = None) -> Optional[str]:

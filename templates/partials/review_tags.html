@@ -1,0 +1,14 @@
+{# Manual tagging: changing a select saves the signal's theme and industry #}
+<form id="review-tags-{{ item.id }}" hx-post="/items/{{ item.id }}/tags" hx-trigger="change" hx-swap="outerHTML"
+      class="flex flex-wrap items-center gap-2">
+  {% for name, label, current, options in [('theme', 'Theme', item.theme, themes), ('industry', 'Industry', item.industry, industries)] %}
+    <label class="flex items-center gap-1.5 text-xs text-fg-4">
+      {{ label }}
+      <select name="{{ name }}" aria-label="{{ label }}" class="field field-sm !w-auto max-w-[16rem] text-[13px] text-fg">
+        {% if current not in options %}<option value="{{ current }}" selected>{{ current }}</option>{% endif %}
+        {% for o in options %}<option value="{{ o }}" {{ 'selected' if o == current }}>{{ o }}</option>{% endfor %}
+      </select>
+    </label>
+  {% endfor %}
+  {% if saved %}<span class="inline-flex items-center gap-1 text-xs text-fg-3"><i data-lucide="check" class="w-3.5 h-3.5"></i>Saved</span>{% endif %}
+</form>

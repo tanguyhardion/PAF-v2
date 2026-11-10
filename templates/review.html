@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% from "partials/score.html" import ring %}
+
+{% block content %}
+<div class="space-y-8">
+  <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-5">
+    <div>
+      <h1 class="text-3xl sm:text-4xl font-semibold tracking-[-0.035em] text-fg">Review</h1>
+      <p class="text-[15px] text-fg-3 mt-2">Approve or reject signals and correct their tags. Rejected signals leave the feed and the digest.</p>
+    </div>
+    <div class="segmented self-start sm:self-auto" data-pills="review-tabs">
+      {% for status in ['pending', 'approved', 'rejected'] %}
+        <a href="/review?status={{ status }}" class="pill" aria-selected="{{ 'true' if status == current_status else 'false' }}"{% if status == current_status %} aria-current="page"{% endif %}>
+          {% if status == current_status %}<span class="pill-thumb"></span>{% endif %}
+          <span class="pill-label">{{ status | title }} <span id="review-count-{{ status }}" class="font-mono text-xs text-fg-4">{{ counts[status] }}</span></span>
+        </a>
+      {% endfor %}
+    </div>
+  </div>
+
+  {% if items %}
+    <div class="space-y-2.5">
+      {% for item in items %}
+        <article class="card rounded-3xl p-5 sm:p-6">
+          <div class="flex items-start gap-4">
+            <div class="pt-0.5">{{ ring(item.total_score, title='Overall score out of 100') }}</div>
+            <div class="flex-1 min-w-0 space-y-3">
+              <div>
+                <div class="flex items-center gap-2 mb-1.5 text-xs">
+                  <span class="font-semibold text-fg-2 truncate">{{ item.source_name }}</span>
+                  <span class="text-fg-4">·</span>
+                  <span class="text-fg-4 font-mono whitespace-nowrap">{{ item.ingested_date }}</span>
+                </div>
+                <h3 class="text-base font-semibold text-fg leading-snug tracking-[-0.015em]">
+                  <a href="{{ item.canonical_url }}" target="_blank" rel="noopener noreferrer" class="hover:underline underline-offset-4">{{ item.title }}</a>
+                </h3>
+                <p class="mt-1.5 text-sm text-fg-3 leading-relaxed">{{ item.summary }}</p>
+              </div>
+              <div class="flex flex-wrap items-center justify-between gap-3">
+                {% include "partials/review_tags.html" %}
+                {% include "partials/review_actions.html" %}
+              </div>
+            </div>
+          </div>
+        </article>
+      {% endfor %}
+    </div>
+    {% if items|length == 100 %}
+      <p class="text-[13px] text-fg-4 text-center">Showing the 100 highest-scoring signals. Review these to see the rest.</p>
+    {% endif %}
+  {% else %}
+    <div class="py-16 px-6 text-center rounded-3xl card">
+      <div class="w-14 h-14 rounded-2xl bg-brand/15 text-brand-fg grid place-items-center mx-auto mb-4">
+        <i data-lucide="list-checks" class="w-6 h-6"></i>
+      </div>
+      <p class="text-base font-semibold text-fg">No {{ current_status }} signals</p>
+      {% if current_status == 'pending' %}
+        <p class="text-sm text-fg-3 mt-1 max-w-sm mx-auto">Everything has been reviewed. New signals arrive with the next run.</p>
+      {% endif %}
+    </div>
+  {% endif %}
+</div>
+{% endblock %}

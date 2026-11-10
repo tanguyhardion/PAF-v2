@@ -14,6 +14,7 @@ Turn market and tech intelligence into searchable knowledge and a daily digest r
 - **Daily Markdown Digest:** Aggregates top 10 items grouped by theme with direct links and executive summaries.
 - **Minimal UI:** HTMX + Tailwind CSS interface with live filters (Theme, Industry, Score, Keywords) and manual "Run Now" trigger.
 - **Visitor & Admin Roles:** Anyone can browse the feed, digest and run history without logging in. Logging in as admin (`ADMIN_USERNAME` / `ADMIN_PASSWORD`, default `admin` / `admin`) unlocks "Run Now" and Settings. Set `SESSION_SECRET` so admin sessions survive restarts.
+- **Review Workflow (admin only):** Every new signal starts as *pending*. On the **Review** page (or in a signal's detail view) an admin approves or rejects it and can correct its theme and industry. Rejected signals leave the feed and are skipped by the digest; the header shows how many signals are waiting.
 
 - **Prospect Watch (admin only):** Monitors companies in chosen industries and countries, plus a list of watched companies, through news search and company feeds. The LLM turns relevant items into need signals (funding, M&A, leadership change, expansion…) and drafts project proposals matched to your service lines. Proposals wait on the **Prospects** page for approval, can be exported as Markdown, and are never sent automatically. See [Prospect Watch](#prospect-watch).
 

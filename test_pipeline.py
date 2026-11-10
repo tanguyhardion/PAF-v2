@@ -79,7 +79,10 @@ def run_tests():
     assert "score_breakdown_json" in scores
     print(f"✔ Scorer verified. Total score: {scores['total_score']}/100")
 
-    # 5. Prospect Watch (offline: fake search, fetcher and LLM)
+    # 5. Review workflow
+    test_review(dummy_item, item_id, test_db)
+
+    # 6. Prospect Watch (offline: fake search, fetcher and LLM)
     test_prospects(cfg, test_db)
 
     # Clean up test db
@@ -88,6 +91,46 @@ def run_tests():
             os.remove(test_db + suffix)
 
     print("\nAll component tests passed successfully!")
+
+def test_review(dummy_item, item_id, test_db):
+    from aidwatch.db import (
+        get_items, get_item_by_id, get_review_counts, get_top_items_by_date,
+        insert_item, set_item_review, set_item_tags,
+    )
+    today = dummy_item["ingested_date"]
+    other_id = insert_item({**dummy_item, "canonical_url": "https://example.com/other", "title": "Cloud pricing update"}, test_db)
+
+    # New signals wait in the queue
+    assert get_item_by_id(item_id)["review_status"] == "pending"
+    assert get_review_counts() == {"pending": 2, "approved": 0, "rejected": 0}
+
+    set_item_review(item_id, "approved")
+    set_item_review(other_id, "rejected")
+    assert get_item_by_id(item_id)["reviewed_at"]
+    assert get_review_counts() == {"pending": 0, "approved": 1, "rejected": 1}
+    assert [i["id"] for i in get_items(review_status="rejected")] == [other_id]
+
+    # Rejected signals leave the public feed and the digest
+    assert [i["id"] for i in get_items(hide_rejected=True)] == [item_id]
+    assert [i["id"] for i in get_top_items_by_date(today)] == [item_id]
+
+    # Back to pending clears the review date
+    set_item_review(other_id, "pending")
+    assert get_item_by_id(other_id)["reviewed_at"] is None
+    try:
+        set_item_review(item_id, "maybe")
+        raise AssertionError("Unknown status should be refused")
+    except ValueError:
+        pass
+
+    # Manual tags replace the AI ones and stay searchable
+    set_item_tags(item_id, "Data Platforms", "Healthcare")
+    item = get_item_by_id(item_id)
+    assert (item["theme"], item["industry"]) == ("Data Platforms", "Healthcare")
+    assert [i["id"] for i in get_items(query="Healthcare")] == [item_id]
+    assert get_items(theme="Data Platforms")[0]["id"] == item_id
+    print("✔ Review workflow verified (approve, reject, undo, manual tags).")
+
 
 def test_prospects(cfg, test_db):
     import urllib.robotparser

@@ -28,6 +28,7 @@
 .action-bar {
   position: sticky;
   bottom: 1rem;
+  margin-inline: 3rem;   /* slightly narrower than the page */
   z-index: 20;
   display: flex;
   align-items: center;

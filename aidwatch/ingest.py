@@ -18,7 +18,7 @@ from aidwatch.db import (
 from aidwatch.parser import (
     canonicalize_url,
     parse_date_to_utc,
-    is_older_than_48h,
+    is_older_than,
     extract_article_text,
 )
 from aidwatch.scorer import compute_item_score
@@ -292,9 +292,9 @@ class IngestionPipeline:
             if not canonical_url:
                 continue
 
-            # Check if older than 48 hours
+            # Check if older than the configured maximum age
             published_dt = item.get("published_at")
-            if is_older_than_48h(published_dt, now_utc):
+            if is_older_than(published_dt, self.config.max_age_hours, now_utc):
                 continue
 
             # Deduplication: already ingested?
@@ -340,6 +340,7 @@ class IngestionPipeline:
                 relevance_score=llm_result["relevance_score"],
                 published_at_utc=published_dt,
                 weights_config=self.config.weights,
+                max_age_hours=self.config.max_age_hours,
                 now_utc=now_utc,
             )
 

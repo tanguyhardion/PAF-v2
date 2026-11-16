@@ -71,15 +71,15 @@ def parse_date_to_utc(date_str_or_struct: Any) -> Optional[datetime]:
         pass
     return None
 
-def is_older_than_48h(dt: Optional[datetime], now_utc: Optional[datetime] = None) -> bool:
+def is_older_than(dt: Optional[datetime], max_age_hours: float, now_utc: Optional[datetime] = None) -> bool:
     """
-    Returns True if datetime is older than 48 hours. If dt is missing, defaults to False (allow it).
+    Returns True if datetime is older than max_age_hours. If dt is missing, defaults to False (allow it).
     """
     if not dt:
         return False
     if now_utc is None:
         now_utc = datetime.now(timezone.utc)
-    cutoff = now_utc - timedelta(hours=48)
+    cutoff = now_utc - timedelta(hours=max_age_hours)
     return dt < cutoff
 
 def extract_article_text(url: str, fallback_snippet: str = "") -> str:

@@ -63,6 +63,7 @@ def config_from_form(form: FormData) -> AppConfig:
             "tier_2": int(form.get("tier_2", 70)),
             "tier_3": int(form.get("tier_3", 40)),
         },
+        max_age_hours=int(form.get("max_age_hours") or 48),
         interest_profile=form.get("interest_profile", "").strip(),
         themes=_lines(form.get("themes", "")),
         industries=_lines(form.get("industries", "")),

@@ -31,7 +31,7 @@ def resolve_period(period: Optional[str]) -> dict:
     return {"date": latest} if latest else {}
 
 
-@router.get("/", response_class=HTMLResponse)
+@router.get("/feed", response_class=HTMLResponse)
 async def index(request: Request):
     tags = tag_options()
     digests = get_all_digests(limit=10)

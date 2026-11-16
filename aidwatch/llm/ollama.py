@@ -22,9 +22,11 @@ class OllamaProvider(LLMProvider):
 
     def _build_chat_model(self, model_name: str) -> ChatOllama:
         # Local inference is slower than a hosted API, so allow a longer request timeout.
+        # Ollama's default context window is small; the overview prompt (many signals at once) needs more.
         return ChatOllama(
             model=model_name,
             base_url=self.base_url,
             temperature=0.1,
-            client_kwargs={"timeout": 120},
+            num_ctx=int(os.getenv("OLLAMA_NUM_CTX", "8192")),
+            client_kwargs={"timeout": 300},
         )

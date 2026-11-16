@@ -1,0 +1,125 @@
+{% extends "base.html" %}
+{% from "macros/controls.html" import dropdown %}
+
+{% block content %}
+<div class="space-y-8 animate-fade-in pb-16">
+  <!-- Page header -->
+  <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-5">
+    <div>
+      <h1 class="text-3xl sm:text-4xl font-semibold tracking-[-0.035em] text-fg">Overview</h1>
+      <p class="text-[15px] text-fg-3 mt-2">One article that sums up everything collected. Click a number to open its source.</p>
+      <a href="/feed" class="inline-flex items-center gap-1.5 mt-2 text-[13px] font-medium text-fg-2 hover:text-fg">
+        Browse every signal in the feed &amp; digest<i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
+      </a>
+    </div>
+    {% if is_admin(request) %}
+    <form method="post" action="/overview/generate" class="flex items-center gap-2 self-start sm:self-auto"
+          onsubmit="const b = this.querySelector('button'); b.disabled = true; b.querySelector('span').textContent = 'Writing… (up to a few minutes)';">
+      {{ dropdown("period", periods, briefing.period if briefing else "latest", label="Period") }}
+      <button type="submit" class="inline-flex items-center gap-2 h-9 px-4 text-[13px] font-semibold rounded-full bg-brand hover:bg-brand-hover text-black transition-colors disabled:opacity-60 disabled:cursor-wait">
+        <i data-lucide="sparkles" class="w-4 h-4"></i><span>Write overview</span>
+      </button>
+    </form>
+    {% endif %}
+  </div>
+
+  {% if error == 'failed' %}
+  <div class="card rounded-2xl px-5 py-3 text-sm text-fg-2">
+    Could not write the overview: there are no signals for that period, or every AI model failed. Check the server log.
+  </div>
+  {% elif error == 'busy' %}
+  <div class="card rounded-2xl px-5 py-3 text-sm text-fg-2">An overview is already being written. Reload this page in a minute.</div>
+  {% endif %}
+
+  {% if briefing %}
+  <div class="grid grid-cols-1 lg:grid-cols-[1fr_20rem] gap-6 items-start">
+    <!-- The article -->
+    <article class="p-6 sm:p-10 rounded-3xl card">
+      <div class="flex flex-wrap items-center gap-2 text-xs text-fg-4 mb-4">
+        <span class="chip chip-brand !py-0.5">{{ periods.get(briefing.period, briefing.period) }}</span>
+        <span class="font-mono">{{ briefing.date_from }}{% if briefing.date_to != briefing.date_from %} → {{ briefing.date_to }}{% endif %}</span>
+        <span>·</span>
+        <span>{{ briefing.sources|length }} sources</span>
+        <span>·</span>
+        <span title="{{ briefing.llm_model }}">written {{ briefing.created_at|datetime }}</span>
+      </div>
+      <h2 class="text-2xl sm:text-3xl font-semibold text-fg leading-tight tracking-[-0.03em]">{{ briefing.title }}</h2>
+      <div class="overview-prose overview-lede mt-4">{{ briefing.overview_html|safe }}</div>
+      <div class="overview-prose mt-6">{{ briefing.body_html|safe }}</div>
+      <p class="mt-8 text-xs text-fg-4">Written by AI ({{ briefing.llm_model }}) from the signals listed here. Check the sources before you quote it.</p>
+    </article>
+
+    <!-- Sources -->
+    <aside class="lg:sticky lg:top-24 lg:max-h-[calc(100vh-7rem)] lg:overflow-y-auto space-y-2">
+      <h3 class="text-[13px] font-medium text-fg-3 px-1">Sources</h3>
+      <ol class="space-y-1.5">
+        {% for s in briefing.sources %}
+        {% if s.section and loop.changed(s.section) %}
+        <li class="px-1 {{ 'pt-2' if not loop.first }} text-[11px] font-semibold uppercase tracking-wide text-fg-4" aria-hidden="true">{{ s.section }}</li>
+        {% endif %}
+        <li id="source-{{ s.n }}" class="card rounded-2xl px-4 py-3 {{ '' if s.cited else 'opacity-60' }}">
+          <div class="flex items-start gap-3">
+            <span class="cite cite-static shrink-0 mt-0.5">{{ s.n }}</span>
+            <div class="min-w-0 flex-1">
+              <a href="{{ s.url }}" target="_blank" rel="noopener noreferrer"
+                 class="text-[13px] font-medium text-fg leading-snug hover:text-brand-fg hover:underline underline-offset-2">{{ s.title }}</a>
+              <div class="flex flex-wrap items-center gap-x-1.5 mt-1 text-xs text-fg-4">
+                <span class="truncate">{{ s.source }}</span>
+                <span>·</span>
+                <span class="font-mono">{{ s.published_at|pub_date }}</span>
+                <button type="button" class="ml-auto inline-flex items-center gap-1 hover:text-fg"
+                        hx-get="/items/{{ s.id }}" hx-target="#modal-container" hx-swap="innerHTML" title="Open the signal">
+                  <i data-lucide="panel-right-open" class="w-3.5 h-3.5"></i>Details
+                </button>
+              </div>
+            </div>
+          </div>
+        </li>
+        {% endfor %}
+      </ol>
+      {% if briefing.sources|rejectattr('cited')|list %}
+      <p class="text-xs text-fg-4 px-1">Faded sources were given to the AI but not cited.</p>
+      {% endif %}
+
+      {% if history|length > 1 %}
+      <h3 class="text-[13px] font-medium text-fg-3 px-1 pt-4">Earlier overviews</h3>
+      <div class="space-y-0.5">
+        {% for h in history %}
+        <a href="/?id={{ h.id }}" aria-current="{{ 'true' if h.id == briefing.id else 'false' }}"
+           class="block px-3 py-2 rounded-xl text-[13px] text-fg-2 hover:text-fg hover:bg-ink/[0.04] aria-[current=true]:bg-surface aria-[current=true]:text-fg">
+          <span class="block truncate font-medium">{{ h.title }}</span>
+          <span class="text-xs text-fg-4">{{ periods.get(h.period, h.period) }} · <span class="font-mono">{{ h.date_to }}</span></span>
+        </a>
+        {% endfor %}
+      </div>
+      {% endif %}
+    </aside>
+  </div>
+  {% else %}
+  <div class="card rounded-3xl text-center py-16 px-6">
+    <div class="w-12 h-12 rounded-2xl bg-brand/15 text-brand-fg grid place-items-center mx-auto mb-4">
+      <i data-lucide="sparkles" class="w-5 h-5"></i>
+    </div>
+    <p class="text-base font-semibold text-fg">No overview yet</p>
+    {% if is_admin(request) %}
+    <p class="text-sm text-fg-3 mt-1 max-w-sm mx-auto">Pick a period and hit <span class="font-medium text-fg-2">Write overview</span>. One is also written after each run.</p>
+    {% else %}
+    <p class="text-sm text-fg-3 mt-1 max-w-sm mx-auto">An overview is written after each run and will appear here.</p>
+    {% endif %}
+  </div>
+  {% endif %}
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  // Hovering a citation in the article highlights its source in the list
+  document.addEventListener('mouseover', (e) => {
+    const cite = e.target.closest('article a.cite');
+    document.querySelectorAll('.source-hit').forEach((el) => el.classList.remove('source-hit'));
+    if (!cite) return;
+    const source = document.getElementById('source-' + cite.dataset.n);
+    if (source) { source.classList.add('source-hit'); source.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
+  });
+</script>
+{% endblock %}

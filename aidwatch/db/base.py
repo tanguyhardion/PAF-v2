@@ -133,6 +133,45 @@ class _Backend(ABC):
                 counts[row["review_status"]] = row["n"]
         return counts
 
+    # ── Overviews (LLM-written summary of a period) ─────────────────────────
+    def init_briefing_tables(self) -> None:
+        self._query(f"""
+            CREATE TABLE IF NOT EXISTS briefings (
+                id            {self.ID_COLUMN},
+                period        TEXT NOT NULL,
+                date_from     TEXT NOT NULL,
+                date_to       TEXT NOT NULL,
+                title         TEXT NOT NULL,
+                overview      TEXT NOT NULL DEFAULT '',
+                body          TEXT NOT NULL DEFAULT '',
+                sources_json  TEXT NOT NULL DEFAULT '[]',
+                llm_model     TEXT NOT NULL DEFAULT '',
+                created_at    TEXT NOT NULL
+            )
+        """, mode="none")
+
+    def save_briefing(self, b: Dict[str, Any]) -> int:
+        return self._query(
+            "INSERT INTO briefings (period, date_from, date_to, title, overview, body, sources_json, llm_model, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (b["period"], b["date_from"], b["date_to"], b["title"], b["overview"], b["body"],
+             b["sources_json"], b["llm_model"], b["created_at"]), "id",
+        )
+
+    def get_briefing(self, briefing_id: int) -> Optional[Dict[str, Any]]:
+        return self._query("SELECT * FROM briefings WHERE id = ?", (briefing_id,), "one")
+
+    def get_latest_briefing(self, period: Optional[str] = None) -> Optional[Dict[str, Any]]:
+        if period:
+            return self._query("SELECT * FROM briefings WHERE period = ? ORDER BY id DESC LIMIT 1", (period,), "one")
+        return self._query("SELECT * FROM briefings ORDER BY id DESC LIMIT 1", (), "one")
+
+    def get_briefings(self, limit: int) -> List[Dict[str, Any]]:
+        return self._query(
+            "SELECT id, period, date_from, date_to, title, llm_model, created_at FROM briefings ORDER BY id DESC LIMIT ?",
+            (limit,),
+        )
+
     # ── Newsletter issues ───────────────────────────────────────────────────
     def init_newsletter_tables(self) -> None:
         self._query(f"""

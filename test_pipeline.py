@@ -86,7 +86,10 @@ def run_tests():
     # 6. Prospect Watch (offline: fake search, fetcher and LLM)
     test_prospects(cfg, test_db)
 
-    # 7. Deployment hardening
+    # 7. Overview article (offline: fake LLM)
+    test_briefing(cfg)
+
+    # 8. Deployment hardening
     test_security(dummy_item)
 
     # Clean up test db
@@ -442,6 +445,53 @@ def test_outbound_fetching():
     print("✔ Outbound fetching verified (internal links refused, time limit on feeds, no silent database switch).")
 
 
+def test_briefing(cfg):
+    from aidwatch.briefing import generate_briefing, render_briefing, _link_citations
+    from aidwatch.db import get_latest_briefing
+
+    sources = [
+        {"title": 'A "quoted" <title>', "source": "Src", "url": "https://example.com/a?x=1&y=2"},
+        {"title": "Bad", "source": "Src", "url": "javascript:alert(1)"},
+    ]
+    linked = _link_citations("<p>Fact [1]. Bad link [2]. Unknown [9]. Pair [1, 2].</p>", sources)
+    assert linked.count('class="cite"') == 2, linked
+    assert 'href="https://example.com/a?x=1&amp;y=2"' in linked
+    assert "javascript:" not in linked and "[9]" not in linked and "<title>" not in linked
+
+    from aidwatch.briefing import SectionOutput, _cited
+
+    # Citations outside a section's own signals are dropped; its signals the model did not cite are appended
+    assert _cited("Fact [2]. Wrong [9]. Pair [2, 9].", [2, 3]) == "Fact [2]. Wrong . Pair [2]. [3]"
+
+    class FakeLLM:
+        def __init__(self, section, head=None):
+            self.section, self.head, self.seen = section, head, []
+
+        def structured(self, prompt, schema, inputs):
+            self.seen.append(inputs)
+            return self.section if schema is SectionOutput else self.head
+
+    fake = FakeLLM(
+        {"heading": "## Agents", "text": "An agent shipped [1]. <script>x</script>", "llm_model": "fake/model"},
+        {"title": "Agents everywhere", "overview": "Agents moved fast.", "llm_model": "fake/model"},
+    )
+    saved = generate_briefing("7d", config=cfg, llm=fake)
+    assert saved and saved["id"] and "[1]" in fake.seen[0]["signals"]
+    assert saved["title"] == "Agents everywhere" and saved["llm_model"] == "fake/model"
+    assert saved["body"].startswith("## Agents\n\nAn agent shipped [1].") and "###" not in saved["body"]
+    stored = get_latest_briefing()
+    assert stored["title"] == "Agents everywhere" and stored["period"] == "7d"
+    shown = render_briefing(stored)
+    assert shown["sources"] and shown["sources"][0]["cited"]
+    assert 'class="cite"' in shown["body_html"] and "<script>" not in shown["body_html"]
+
+    # Every model failing stores nothing
+    before = get_latest_briefing()["id"]
+    assert generate_briefing("7d", config=cfg, llm=FakeLLM(None, None)) is None
+    assert get_latest_briefing()["id"] == before
+    print("✔ Overview verified (citations linked and escaped, stored, model failure handled).")
+
+
 def test_security(dummy_item):
     from aidwatch.parser import canonicalize_url
     from aidwatch.security import LoginThrottle, is_same_origin, production_problems, safe_markdown
@@ -533,7 +583,14 @@ def test_security(dummy_item):
         assert client.post("/login", data=login, headers=same_site).status_code == 429
         auth_routes.login_throttle = LoginThrottle()
 
+        # The overview is the home page; the feed and its partial live under /feed and /items
+        home = client.get("/")
+        assert home.status_code == 200 and 'href="/feed"' in home.text and "Overview" in home.text
+        assert client.get("/overview").status_code == 200
+        assert client.get("/feed").status_code == 200 and 'id="filter-form"' in client.get("/feed").text
+
         os.environ["REQUIRE_LOGIN"] = "1"
+        assert client.get("/feed", follow_redirects=False).status_code == 303
         closed = client.get("/", follow_redirects=False)
         assert closed.status_code == 303 and closed.headers["location"].startswith("/login")
         assert client.get("/healthz").status_code == 200 and client.get("/login").status_code == 200

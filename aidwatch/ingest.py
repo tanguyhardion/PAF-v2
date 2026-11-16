@@ -24,6 +24,7 @@ from aidwatch.parser import (
 from aidwatch.scorer import compute_item_score
 from aidwatch.llm import LLMClient
 from aidwatch.digest import generate_daily_digest
+from aidwatch.briefing import generate_briefing
 from aidwatch.net import fetch_feed, fetch_text
 
 logger = logging.getLogger("aidwatch.ingest")
@@ -220,6 +221,17 @@ class IngestionPipeline:
                 msg = f"Failed to generate daily digest: {e}"
                 logger.error(msg)
                 log_error(msg)
+
+            # 7. Overview article of the latest day, when the run brought something new
+            if items_ingested:
+                report({"stage": "Writing overview", "current_item": None})
+                try:
+                    if not generate_briefing("latest", config=self.config, llm=self.llm):
+                        log_error("Could not write the overview: every AI model failed.")
+                except Exception as e:
+                    msg = f"Failed to write the overview: {e}"
+                    logger.error(msg)
+                    log_error(msg)
             status = "SUCCESS"
         except Exception as e:
             logger.exception("Ingestion run crashed")

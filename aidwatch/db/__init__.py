@@ -71,6 +71,7 @@ def init_db(db_path: Optional[str] = None) -> None:
         _backend.init_db()
         _backend.init_prospect_tables()
         _backend.init_newsletter_tables()
+        _backend.init_briefing_tables()
     except Exception as e:
         if isinstance(_backend, SQLiteBackend) or is_production():
             raise
@@ -79,6 +80,25 @@ def init_db(db_path: Optional[str] = None) -> None:
         _backend.init_db()
         _backend.init_prospect_tables()
         _backend.init_newsletter_tables()
+        _backend.init_briefing_tables()
+
+
+# ── Overviews ────────────────────────────────────────────────────────────────
+
+def save_briefing(briefing: Dict[str, Any]) -> int:
+    return get_backend().save_briefing(briefing)
+
+
+def get_briefing(briefing_id: int) -> Optional[Dict[str, Any]]:
+    return get_backend().get_briefing(briefing_id)
+
+
+def get_latest_briefing(period: Optional[str] = None) -> Optional[Dict[str, Any]]:
+    return get_backend().get_latest_briefing(period)
+
+
+def get_briefings(limit: int = 20) -> List[Dict[str, Any]]:
+    return get_backend().get_briefings(limit)
 
 
 def is_url_ingested(canonical_url: str, db_path: Optional[str] = None) -> bool:

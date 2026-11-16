@@ -6,7 +6,9 @@ from aidwatch.llm.base import LLMProvider
 
 # Ordered model fallback list requested by the user
 GEMINI_MODELS: List[str] = [
+    'gemini-4-hydrogen',
     'gemini-3.8-flash',
+    'gemini-3.7-flash',
     'gemini-3.6-flash',
     'gemini-3-flash-preview',
     'gemini-2.5-pro',

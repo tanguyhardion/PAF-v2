@@ -5,8 +5,8 @@ Turn market and tech intelligence into searchable knowledge and a daily digest r
 ## Features
 - **Deterministic Pre-Parsing:** Canonical URL normalization (stripping UTM tracking params), 48h recency drop window, and boilerplate-free body text extraction via `trafilatura`.
 - **Search & RSS Ingestion:** RSS feeds (`feedparser`) and free DuckDuckGo keyword queries (`duckduckgo_search`).
-- **Modular LLM Providers (Gemini → Ollama):** `aidwatch/llm/` holds one connector per backend behind a shared `LLMProvider` interface. Gemini (`langchain-google-genai`) is used by default and steps through 10 models on rate limits or quota errors:
-  `gemini-3.8-flash` -> `gemini-3.6-flash` -> `gemini-3-flash-preview` -> `gemini-2.5-pro` -> `gemini-3.1-flash-lite` -> `gemini-3.5-flash-lite` -> `gemini-2.5-flash` -> `gemini-2.5-flash-lite` -> `gemma-4-31b-it` -> `gemma-4-26b-a4b-it`.
+- **Modular LLM Providers (Gemini → Ollama):** `aidwatch/llm/` holds one connector per backend behind a shared `LLMProvider` interface. Gemini (`langchain-google-genai`) is used by default and steps through 12 models on rate limits or quota errors:
+  `gemini-4-hydrogen` -> `gemini-3.8-flash` -> `gemini-3.7-flash` -> `gemini-3.6-flash` -> `gemini-3-flash-preview` -> `gemini-2.5-pro` -> `gemini-3.1-flash-lite` -> `gemini-3.5-flash-lite` -> `gemini-2.5-flash` -> `gemini-2.5-flash-lite` -> `gemma-4-31b-it` -> `gemma-4-26b-a4b-it`.
   If every Gemini model fails (or no `GEMINI_API_KEY` is set), it falls back to local models served by [Ollama](https://ollama.com) (`langchain-ollama`). Order and models are set via `LLM_PROVIDERS`, `OLLAMA_BASE_URL` and `OLLAMA_MODELS`. To add a backend, subclass `LLMProvider` and register it in `PROVIDERS`.
 - **Structured Output Synthesis:** LangChain `with_structured_output` against a Pydantic schema for title, summary, theme, industry, and relevance scoring (0-100) with 1 retry on malformed output.
 - **Weighted 0-100 Scoring:** Source Tier + LLM Relevance + Recency with transparent breakdown display in the UI.

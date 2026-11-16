@@ -26,7 +26,7 @@ flowchart LR
     end
 
     Pipe -- "fetch" --> Sources["RSS feeds<br/>DuckDuckGo search<br/>article pages"]
-    LLM -- "1st choice" --> Gemini["Gemini API<br/>10-model cascade"]
+    LLM -- "1st choice" --> Gemini["Gemini API<br/>12-model cascade"]
     LLM -- "fallback" --> Ollama["Ollama<br/>local models"]
     UI --> DB
     Pipe --> DB

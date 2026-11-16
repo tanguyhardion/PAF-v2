@@ -1,11 +1,11 @@
-"""Prospect Watch (admin only: proposals are internal commercial material)."""
+"""Prospect Watch: viewing is open to everyone; running, reviewing proposals and erasing data are admin only."""
 
 from typing import Optional
 
 from fastapi import APIRouter, Depends, Form, Query, Request
 from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
 
-from aidwatch.auth import is_admin, login_redirect, require_admin
+from aidwatch.auth import require_admin
 from aidwatch.config import load_config
 from aidwatch.db import delete_company, get_proposal, get_proposals, get_prospects, get_signals, set_proposal_status
 from aidwatch.prospects import country_name, heat_score
@@ -55,8 +55,6 @@ async def prospects_page(
     industry: Optional[str] = Query(None),
     status: str = Query("draft"),
 ):
-    if not is_admin(request):
-        return login_redirect(request)
     config = load_config().prospects
     prospects = get_prospects(country=country or None, industry=industry or None)
     for p in prospects:
@@ -85,8 +83,6 @@ async def prospects_page(
 
 @router.get("/prospects/company/{key}", response_class=HTMLResponse)
 async def prospect_detail(request: Request, key: str):
-    if not is_admin(request):
-        return login_redirect(request)
     signals = get_signals(company_key=key, limit=200)
     if not signals:
         return RedirectResponse("/prospects", status_code=303)

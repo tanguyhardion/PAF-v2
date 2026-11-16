@@ -75,10 +75,10 @@ sources:
   - name: MIT Technology Review
     url: https://www.technologyreview.com/feed/
     tier: tier_2
-  - name: 'Harvard Business Review (HBR)'
+  - name: Harvard Business Review (HBR)
     url: https://hbr.org/feed
     tier: tier_2
-  - name: 'EUR-Lex (EU legislation & regulation)'
+  - name: EUR-Lex (EU legislation & regulation)
     url: https://eur-lex.europa.eu/tools/rss.do?type=whatsNew
     tier: tier_1
   search_queries:
@@ -95,13 +95,13 @@ sources:
     tier: tier_1
     max_results: 5
 prospects:
-  enabled: false
-  countries:
-  - FR
-  - BE
+  enabled: true
   industries:
   - Logistics
   - Retail
+  countries:
+  - FR
+  - BE
   targets:
   - name: Example Logistics
     website: example.com
@@ -115,8 +115,11 @@ prospects:
     description: GenAI use cases, process automation, MLOps
   - name: ERP & transformation
     description: ERP selection and rollout, post-merger IT integration
-  signal_keywords: investment OR acquisition OR expansion OR transformation OR digital OR hiring
+  signal_keywords: investment OR acquisition OR expansion OR transformation OR digital
+    OR hiring
   max_results_per_query: 5
   lookback_days: 14
   min_confidence: 50
   retention_days: 365
+newsletter:
+  recipients: []

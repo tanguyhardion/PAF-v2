@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>AI & Data Watch</title>
-  <link rel="icon" type="image/svg+xml" href='data:image/svg+xml,%3Csvg viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg"%3E %3Crect width="32" height="32" rx="9" fill="%2386BC25"/%3E %3Cpath d="M4.5 16.5C8 11 11.8 8.75 16 8.75S24 11 27.5 16.5C24 22 20.2 24.25 16 24.25S8 22 4.5 16.5Z" stroke="%230B0B0C" stroke-width="2.2" stroke-linejoin="round"/%3E %3Ccircle cx="16" cy="16.5" r="5.25" fill="%230B0B0C"/%3E %3Crect x="13.1" y="16.6" width="1.6" height="2.7" rx="0.6" fill="%2386BC25"/%3E %3Crect x="15.2" y="14.2" width="1.6" height="5.1" rx="0.6" fill="%2386BC25"/%3E %3Crect x="17.3" y="12.9" width="1.6" height="6.4" rx="0.6" fill="%2386BC25"/%3E %3Cpath d="M25.5 3.25C25.8 5.35 26.65 6.2 28.75 6.5C26.65 6.8 25.8 7.65 25.5 9.75C25.2 7.65 24.35 6.8 22.25 6.5C24.35 6.2 25.2 5.35 25.5 3.25Z" fill="%230B0B0C"/%3E %3C/svg%3E'>
+  <link rel="icon" type="image/svg+xml" href="{{ static('favicon.svg') }}">
   <!-- Theme bootstrap: explicit choice wins, otherwise follow the device preference (runs before paint to avoid a flash) -->
   <script>
     (function () {
@@ -45,8 +45,8 @@
           <a href="/" class="pill px-3.5 py-1.5 rounded-full text-[13px] font-medium transition-colors {% if active_page == 'feed' or not active_page %}text-canvas{% else %}text-fg-3 hover:text-fg hover:bg-ink/5{% endif %}"{% if active_page == 'feed' or not active_page %} aria-current="page"{% endif %}>
             {% if active_page == 'feed' or not active_page %}<span class="pill-thumb bg-fg"></span>{% endif %}<span class="pill-label">Feed &amp; Digest</span>
           </a>
-          <a href="/runs" class="pill px-3.5 py-1.5 rounded-full text-[13px] font-medium transition-colors {% if active_page == 'runs' %}text-canvas{% else %}text-fg-3 hover:text-fg hover:bg-ink/5{% endif %}"{% if active_page == 'runs' %} aria-current="page"{% endif %}>
-            {% if active_page == 'runs' %}<span class="pill-thumb bg-fg"></span>{% endif %}<span class="pill-label">Runs</span>
+          <a href="/prospects" class="pill px-3.5 py-1.5 rounded-full text-[13px] font-medium transition-colors {% if active_page == 'prospects' %}text-canvas{% else %}text-fg-3 hover:text-fg hover:bg-ink/5{% endif %}"{% if active_page == 'prospects' %} aria-current="page"{% endif %}>
+            {% if active_page == 'prospects' %}<span class="pill-thumb bg-fg"></span>{% endif %}<span class="pill-label">Prospects</span>
           </a>
           {% if is_admin(request) %}
           {% set pending_n = pending_review_count() %}
@@ -56,9 +56,11 @@
           <a href="/newsletters" class="pill px-3.5 py-1.5 rounded-full text-[13px] font-medium transition-colors {% if active_page == 'newsletters' %}text-canvas{% else %}text-fg-3 hover:text-fg hover:bg-ink/5{% endif %}"{% if active_page == 'newsletters' %} aria-current="page"{% endif %}>
             {% if active_page == 'newsletters' %}<span class="pill-thumb bg-fg"></span>{% endif %}<span class="pill-label">Newsletter</span>
           </a>
-          <a href="/prospects" class="pill px-3.5 py-1.5 rounded-full text-[13px] font-medium transition-colors {% if active_page == 'prospects' %}text-canvas{% else %}text-fg-3 hover:text-fg hover:bg-ink/5{% endif %}"{% if active_page == 'prospects' %} aria-current="page"{% endif %}>
-            {% if active_page == 'prospects' %}<span class="pill-thumb bg-fg"></span>{% endif %}<span class="pill-label">Prospects</span>
+          {% endif %}
+          <a href="/runs" class="pill px-3.5 py-1.5 rounded-full text-[13px] font-medium transition-colors {% if active_page == 'runs' %}text-canvas{% else %}text-fg-3 hover:text-fg hover:bg-ink/5{% endif %}"{% if active_page == 'runs' %} aria-current="page"{% endif %}>
+            {% if active_page == 'runs' %}<span class="pill-thumb bg-fg"></span>{% endif %}<span class="pill-label">Runs</span>
           </a>
+          {% if is_admin(request) %}
           <a href="/settings" class="pill px-3.5 py-1.5 rounded-full text-[13px] font-medium transition-colors {% if active_page == 'settings' %}text-canvas{% else %}text-fg-3 hover:text-fg hover:bg-ink/5{% endif %}"{% if active_page == 'settings' %} aria-current="page"{% endif %}>
             {% if active_page == 'settings' %}<span class="pill-thumb bg-fg"></span>{% endif %}<span class="pill-label">Settings</span>
           </a>
@@ -74,8 +76,8 @@
           <i data-lucide="sun" class="w-4 h-4 hidden dark:block"></i>
           <i data-lucide="moon" class="w-4 h-4 block dark:hidden"></i>
         </button>
-        <a href="/runs" class="lg:hidden grid place-items-center w-8 sm:w-9 h-9 text-fg-3 hover:text-fg rounded-full hover:bg-ink/5 transition-colors" title="Runs">
-          <i data-lucide="activity" class="w-4 h-4"></i>
+        <a href="/prospects" class="lg:hidden grid place-items-center w-8 sm:w-9 h-9 text-fg-3 hover:text-fg rounded-full hover:bg-ink/5 transition-colors" title="Prospects">
+          <i data-lucide="radar" class="w-4 h-4"></i>
         </a>
         {% if is_admin(request) %}
         <a href="/review" class="lg:hidden grid place-items-center w-8 sm:w-9 h-9 text-fg-3 hover:text-fg rounded-full hover:bg-ink/5 transition-colors" title="Review">
@@ -84,9 +86,11 @@
         <a href="/newsletters" class="lg:hidden grid place-items-center w-8 sm:w-9 h-9 text-fg-3 hover:text-fg rounded-full hover:bg-ink/5 transition-colors" title="Newsletter">
           <i data-lucide="mail" class="w-4 h-4"></i>
         </a>
-        <a href="/prospects" class="lg:hidden grid place-items-center w-8 sm:w-9 h-9 text-fg-3 hover:text-fg rounded-full hover:bg-ink/5 transition-colors" title="Prospects">
-          <i data-lucide="radar" class="w-4 h-4"></i>
+        {% endif %}
+        <a href="/runs" class="lg:hidden grid place-items-center w-8 sm:w-9 h-9 text-fg-3 hover:text-fg rounded-full hover:bg-ink/5 transition-colors" title="Runs">
+          <i data-lucide="activity" class="w-4 h-4"></i>
         </a>
+        {% if is_admin(request) %}
         <a href="/settings" class="lg:hidden grid place-items-center w-8 sm:w-9 h-9 text-fg-3 hover:text-fg rounded-full hover:bg-ink/5 transition-colors" title="Settings">
           <i data-lucide="settings" class="w-4 h-4"></i>
         </a>

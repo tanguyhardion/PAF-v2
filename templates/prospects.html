@@ -9,7 +9,8 @@
       <p class="text-[15px] text-fg-3 mt-2">Need signals from companies' public news, and AI-drafted proposals to review.</p>
     </div>
     <div class="flex items-center gap-2" id="prospects-run">
-      {% if not config.enabled %}
+      {% if not is_admin(request) %}
+      {% elif not config.enabled %}
         <a href="/settings" class="chip chip-warning">Disabled · enable in Settings</a>
       {% elif status.is_running %}
         <span class="chip chip-brand">A run is in progress</span>

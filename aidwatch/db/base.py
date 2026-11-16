@@ -1,0 +1,309 @@
+"""
+The storage interface shared by both databases: abstract per-backend operations, plus the operations whose
+SQL is the same on SQLite and PostgreSQL (written with "?" placeholders and run through _query).
+"""
+
+from abc import ABC, abstractmethod
+from datetime import datetime
+from typing import Any, Dict, List, Optional
+
+REVIEW_STATUSES = ("pending", "approved", "rejected")
+
+
+class _Backend(ABC):
+    @abstractmethod
+    def init_db(self) -> None: ...
+
+    @abstractmethod
+    def is_url_ingested(self, canonical_url: str) -> bool: ...
+
+    @abstractmethod
+    def insert_item(self, item_data: Dict[str, Any]) -> Optional[int]: ...
+
+    @abstractmethod
+    def get_items(
+        self,
+        query: Optional[str],
+        theme: Optional[str],
+        industry: Optional[str],
+        date: Optional[str],
+        min_score: Optional[float],
+        limit: int,
+        offset: int,
+        date_from: Optional[str] = None,
+        review_status: Optional[str] = None,
+        hide_rejected: bool = False,
+    ) -> List[Dict[str, Any]]: ...
+
+    @abstractmethod
+    def get_latest_item_date(self) -> Optional[str]: ...
+
+    @abstractmethod
+    def get_item_by_id(self, item_id: int) -> Optional[Dict[str, Any]]: ...
+
+    @abstractmethod
+    def get_top_items_by_date(self, target_date: str, limit: int) -> List[Dict[str, Any]]: ...
+
+    @abstractmethod
+    def save_digest(self, date: str, markdown_content: str, item_count: int) -> None: ...
+
+    @abstractmethod
+    def get_digest(self, date: str) -> Optional[Dict[str, Any]]: ...
+
+    @abstractmethod
+    def get_all_digests(self, limit: int) -> List[Dict[str, Any]]: ...
+
+    @abstractmethod
+    def start_ingestion_run(self, started_at: str, trigger: str) -> int: ...
+
+    @abstractmethod
+    def finish_ingestion_run(
+        self,
+        run_id: int,
+        finished_at: str,
+        status: str,
+        items_ingested: int,
+        errors_logged: str,
+        llm_usage: str,
+    ) -> None: ...
+
+    @abstractmethod
+    def get_ingestion_runs(self, limit: int) -> List[Dict[str, Any]]: ...
+
+    @abstractmethod
+    def mark_interrupted_runs(self, finished_at: str) -> int: ...
+
+    # ── Shared SQL, written with "?" placeholders ───────────────────────────
+    ID_COLUMN = "INTEGER PRIMARY KEY AUTOINCREMENT"
+
+    @abstractmethod
+    def _query(self, sql: str, params: tuple = (), mode: str = "all") -> Any:
+        """Run one statement. mode: "all" -> list of dicts, "one" -> dict|None, "id" -> new row id, "count" -> rowcount."""
+
+    # ── Review workflow ─────────────────────────────────────────────────────
+    def set_item_review(self, item_id: int, status: str, reviewed_at: Optional[str]) -> None:
+        self._query("UPDATE items SET review_status = ?, reviewed_at = ? WHERE id = ?",
+                    (status, reviewed_at, item_id), "none")
+
+    def set_item_tags(self, item_id: int, theme: str, industry: str) -> None:
+        # The first manual edit keeps the AI's original tags in ai_theme / ai_industry
+        self._query(
+            "UPDATE items SET ai_theme = COALESCE(ai_theme, theme), ai_industry = COALESCE(ai_industry, industry), "
+            "theme = ?, industry = ? WHERE id = ?",
+            (theme, industry, item_id), "none",
+        )
+
+    def bulk_review_pending(self, status: str, reviewed_at: str, below: Optional[float], at_least: Optional[float]) -> List[str]:
+        """Set every pending signal in the score range to `status`. Returns the ingestion dates touched."""
+        where, params = "review_status = 'pending'", []
+        if below is not None:
+            where += " AND total_score < ?"
+            params.append(below)
+        if at_least is not None:
+            where += " AND total_score >= ?"
+            params.append(at_least)
+        dates = [r["ingested_date"] for r in self._query(f"SELECT DISTINCT ingested_date FROM items WHERE {where}", tuple(params))]
+        self._query(f"UPDATE items SET review_status = ?, reviewed_at = ? WHERE {where}",
+                    (status, reviewed_at, *params), "none")
+        return [str(d) for d in dates]
+
+    def get_approved_items(self, date_from: str, date_to: str) -> List[Dict[str, Any]]:
+        return self._query(
+            "SELECT * FROM items WHERE review_status = 'approved' AND ingested_date >= ? AND ingested_date <= ? "
+            "ORDER BY total_score DESC, id DESC",
+            (date_from, date_to),
+        )
+
+    def delete_digest(self, date: str) -> None:
+        self._query("DELETE FROM digests WHERE date = ?", (date,), "none")
+
+    def get_review_counts(self) -> Dict[str, int]:
+        rows = self._query("SELECT review_status, COUNT(*) AS n FROM items GROUP BY review_status")
+        counts = {status: 0 for status in REVIEW_STATUSES}
+        for row in rows:
+            if row["review_status"] in counts:
+                counts[row["review_status"]] = row["n"]
+        return counts
+
+    # ── Newsletter issues ───────────────────────────────────────────────────
+    def init_newsletter_tables(self) -> None:
+        self._query(f"""
+            CREATE TABLE IF NOT EXISTS newsletters (
+                id          {self.ID_COLUMN},
+                title       TEXT NOT NULL,
+                intro       TEXT NOT NULL DEFAULT '',
+                status      TEXT NOT NULL DEFAULT 'draft',
+                date_from   TEXT NOT NULL,
+                date_to     TEXT NOT NULL,
+                items_json  TEXT NOT NULL DEFAULT '[]',
+                created_at  TEXT NOT NULL,
+                updated_at  TEXT NOT NULL
+            )
+        """, mode="none")
+        # One row per real send (test sends are not recorded)
+        self._query(f"""
+            CREATE TABLE IF NOT EXISTS newsletter_sends (
+                id             {self.ID_COLUMN},
+                newsletter_id  INTEGER NOT NULL,
+                sent_at        TEXT NOT NULL,
+                sent_by        TEXT NOT NULL DEFAULT '',
+                recipients     TEXT NOT NULL DEFAULT '',
+                failed         TEXT NOT NULL DEFAULT ''
+            )
+        """, mode="none")
+
+    def record_newsletter_send(self, newsletter_id: int, sent_by: str, recipients: str, failed: str, now: str) -> None:
+        self._query(
+            "INSERT INTO newsletter_sends (newsletter_id, sent_at, sent_by, recipients, failed) VALUES (?, ?, ?, ?, ?)",
+            (newsletter_id, now, sent_by, recipients, failed), "none",
+        )
+        self._query("UPDATE newsletters SET status = 'sent', updated_at = ? WHERE id = ?", (now, newsletter_id), "none")
+
+    def get_newsletter_sends(self, newsletter_id: int) -> List[Dict[str, Any]]:
+        return self._query("SELECT * FROM newsletter_sends WHERE newsletter_id = ? ORDER BY id DESC", (newsletter_id,))
+
+    def create_newsletter(self, title: str, date_from: str, date_to: str, items_json: str, now: str) -> int:
+        return self._query(
+            "INSERT INTO newsletters (title, intro, status, date_from, date_to, items_json, created_at, updated_at) "
+            "VALUES (?, '', 'draft', ?, ?, ?, ?, ?)",
+            (title, date_from, date_to, items_json, now, now), "id",
+        )
+
+    def get_newsletters(self, limit: int) -> List[Dict[str, Any]]:
+        return self._query("SELECT * FROM newsletters ORDER BY id DESC LIMIT ?", (limit,))
+
+    def get_newsletter(self, newsletter_id: int) -> Optional[Dict[str, Any]]:
+        return self._query("SELECT * FROM newsletters WHERE id = ?", (newsletter_id,), "one")
+
+    def update_newsletter(self, newsletter_id: int, title: str, intro: str, items_json: str, now: str) -> None:
+        self._query("UPDATE newsletters SET title = ?, intro = ?, items_json = ?, updated_at = ? WHERE id = ?",
+                    (title, intro, items_json, now, newsletter_id), "none")
+
+    def set_newsletter_status(self, newsletter_id: int, status: str, now: str) -> None:
+        self._query("UPDATE newsletters SET status = ?, updated_at = ? WHERE id = ?", (status, now, newsletter_id), "none")
+
+    def delete_newsletter(self, newsletter_id: int) -> None:
+        self._query("DELETE FROM newsletter_sends WHERE newsletter_id = ?", (newsletter_id,), "none")
+        self._query("DELETE FROM newsletters WHERE id = ?", (newsletter_id,), "none")
+
+    # ── Prospect Watch ──────────────────────────────────────────────────────
+
+    def init_prospect_tables(self) -> None:
+        self._query(f"""
+            CREATE TABLE IF NOT EXISTS prospect_signals (
+                id            {self.ID_COLUMN},
+                company_key   TEXT NOT NULL,
+                company       TEXT NOT NULL,
+                country       TEXT,
+                industry      TEXT,
+                is_target     INTEGER DEFAULT 0,
+                signal_type   TEXT NOT NULL,
+                title         TEXT NOT NULL,
+                summary       TEXT NOT NULL,
+                evidence      TEXT,
+                inferred_need TEXT,
+                confidence    INTEGER NOT NULL,
+                source_url    TEXT UNIQUE NOT NULL,
+                source_name   TEXT,
+                fetch_mode    TEXT,
+                published_at  TEXT,
+                llm_model     TEXT,
+                created_at    TEXT NOT NULL
+            )""", mode="none")
+        self._query("CREATE INDEX IF NOT EXISTS prospect_signals_company ON prospect_signals (company_key)", mode="none")
+        self._query(f"""
+            CREATE TABLE IF NOT EXISTS proposals (
+                id             {self.ID_COLUMN},
+                company_key    TEXT NOT NULL,
+                company        TEXT NOT NULL,
+                country        TEXT,
+                industry       TEXT,
+                title          TEXT NOT NULL,
+                need           TEXT NOT NULL,
+                project        TEXT NOT NULL,
+                why_now        TEXT NOT NULL,
+                scope          TEXT,
+                contact_angle  TEXT,
+                matched_offer  TEXT,
+                confidence     INTEGER NOT NULL,
+                signal_ids     TEXT,
+                status         TEXT NOT NULL DEFAULT 'draft',
+                llm_model      TEXT,
+                created_at     TEXT NOT NULL,
+                updated_at     TEXT NOT NULL
+            )""", mode="none")
+        self._query("CREATE INDEX IF NOT EXISTS proposals_company ON proposals (company_key)", mode="none")
+
+    def is_signal_url_seen(self, source_url: str) -> bool:
+        return self._query("SELECT 1 AS hit FROM prospect_signals WHERE source_url = ? LIMIT 1", (source_url,), "one") is not None
+
+    def insert_signal(self, data: Dict[str, Any]) -> Optional[int]:
+        cols = list(data.keys())
+        sql = f"INSERT INTO prospect_signals ({', '.join(cols)}) VALUES ({', '.join('?' for _ in cols)})"
+        try:
+            return self._query(sql, tuple(data[c] for c in cols), "id")
+        except Exception as e:
+            if "unique" in str(e).lower() or "duplicate" in str(e).lower():
+                return None
+            raise
+
+    def get_prospects(self, country: Optional[str], industry: Optional[str], since: Optional[str]) -> List[Dict[str, Any]]:
+        conditions, params = [], []
+        if country:
+            conditions.append("country = ?"); params.append(country)
+        if industry:
+            conditions.append("industry = ?"); params.append(industry)
+        if since:
+            conditions.append("created_at >= ?"); params.append(since)
+        where = f"WHERE {' AND '.join(conditions)}" if conditions else ""
+        return self._query(f"""
+            SELECT company_key, MAX(company) AS company, MAX(country) AS country, MAX(industry) AS industry,
+                   MAX(is_target) AS is_target, COUNT(*) AS signal_count, MAX(confidence) AS top_confidence,
+                   MAX(COALESCE(published_at, created_at)) AS last_signal_at,
+                   (SELECT COUNT(*) FROM proposals p WHERE p.company_key = s.company_key AND p.status = 'draft') AS draft_count
+            FROM prospect_signals s {where}
+            GROUP BY company_key
+            ORDER BY last_signal_at DESC""", tuple(params))
+
+    def get_signals(self, company_key: Optional[str], since: Optional[str], limit: int) -> List[Dict[str, Any]]:
+        conditions, params = [], []
+        if company_key:
+            conditions.append("company_key = ?"); params.append(company_key)
+        if since:
+            conditions.append("created_at >= ?"); params.append(since)
+        where = f"WHERE {' AND '.join(conditions)}" if conditions else ""
+        params.append(limit)
+        return self._query(
+            f"SELECT * FROM prospect_signals {where} ORDER BY COALESCE(published_at, created_at) DESC, id DESC LIMIT ?",
+            tuple(params))
+
+    def insert_proposal(self, data: Dict[str, Any]) -> Optional[int]:
+        cols = list(data.keys())
+        sql = f"INSERT INTO proposals ({', '.join(cols)}) VALUES ({', '.join('?' for _ in cols)})"
+        return self._query(sql, tuple(data[c] for c in cols), "id")
+
+    def get_proposals(self, status: Optional[str], company_key: Optional[str], limit: int) -> List[Dict[str, Any]]:
+        conditions, params = [], []
+        if status:
+            conditions.append("status = ?"); params.append(status)
+        if company_key:
+            conditions.append("company_key = ?"); params.append(company_key)
+        where = f"WHERE {' AND '.join(conditions)}" if conditions else ""
+        params.append(limit)
+        return self._query(f"SELECT * FROM proposals {where} ORDER BY id DESC LIMIT ?", tuple(params))
+
+    def get_proposal(self, proposal_id: int) -> Optional[Dict[str, Any]]:
+        return self._query("SELECT * FROM proposals WHERE id = ?", (proposal_id,), "one")
+
+    def set_proposal_status(self, proposal_id: int, status: str) -> None:
+        self._query("UPDATE proposals SET status = ?, updated_at = ? WHERE id = ?",
+                    (status, datetime.now().isoformat(), proposal_id), "none")
+
+    def delete_company(self, company_key: str) -> None:
+        self._query("DELETE FROM proposals WHERE company_key = ?", (company_key,), "none")
+        self._query("DELETE FROM prospect_signals WHERE company_key = ?", (company_key,), "none")
+
+    def purge_prospect_data(self, before: str) -> int:
+        removed = self._query("DELETE FROM prospect_signals WHERE created_at < ?", (before,), "count")
+        removed += self._query("DELETE FROM proposals WHERE created_at < ?", (before,), "count")
+        return removed

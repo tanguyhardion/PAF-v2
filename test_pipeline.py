@@ -1,4 +1,3 @@
-import sys
 import os
 import time
 from datetime import datetime, timezone, timedelta
@@ -15,7 +14,7 @@ def run_tests():
     print("✔ Config loaded successfully.")
 
     # 2. Canonical URL & Date Parser Test
-    from aidwatch.parser import canonicalize_url, parse_date_to_utc, is_older_than_48h
+    from aidwatch.parser import canonicalize_url, is_older_than_48h
     test_url = "https://example.com/article?utm_source=twitter&utm_medium=social&id=123#comments"
     clean_url = canonicalize_url(test_url)
     assert "utm_source" not in clean_url
@@ -503,6 +502,7 @@ def test_security(dummy_item):
         # Through the web app itself
         from fastapi.testclient import TestClient
         from aidwatch import main
+        from aidwatch.web.routes import auth as auth_routes
         from aidwatch.db import insert_item
         from aidwatch.digest import generate_daily_digest
 
@@ -526,11 +526,11 @@ def test_security(dummy_item):
         assert client.post("/login", data=login).status_code == 403  # no origin information at all
         assert client.post("/run", headers=same_site).status_code == 403  # not logged in
 
-        main.login_throttle = LoginThrottle(max_failures=3, window_seconds=60)
+        auth_routes.login_throttle = LoginThrottle(max_failures=3, window_seconds=60)
         for _ in range(3):
             assert client.post("/login", data={**login, "password": "wrong"}, headers=same_site).status_code == 401
         assert client.post("/login", data=login, headers=same_site).status_code == 429
-        main.login_throttle = LoginThrottle()
+        auth_routes.login_throttle = LoginThrottle()
 
         os.environ["REQUIRE_LOGIN"] = "1"
         closed = client.get("/", follow_redirects=False)

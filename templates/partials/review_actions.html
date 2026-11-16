@@ -1,9 +1,14 @@
-{# Review status + approve / reject buttons for one signal; a click swaps this block in place #}
+{# Review status + approve / reject buttons for one signal; a click swaps this block in place.
+   With `chip_apart` (Review page cards) the status chip lives in the card's top right instead, and is
+   refreshed out of band. #}
 {% set status_styles = {'pending': 'chip-warning', 'approved': 'chip-success', 'rejected': 'chip-danger'} %}
 <div id="review-actions-{{ item.id }}" class="flex flex-wrap items-center gap-1.5">
+  {% if not chip_apart %}
   <span class="chip {{ status_styles.get(item.review_status, '') }}">{{ item.review_status | title }}</span>
+  {% endif %}
   {% for action, label, icon in [('rejected', 'Reject', 'x'), ('approved', 'Approve', 'check'), ('pending', 'Back to pending', 'undo-2')] if action != item.review_status %}
-    <button type="button" hx-post="/items/{{ item.id }}/review" hx-vals='{"status": "{{ action }}"}'
+    <button type="button" hx-post="/items/{{ item.id }}/review"
+            hx-vals='{"status": "{{ action }}"{% if chip_apart %}, "chip_apart": "1"{% endif %}}'
             hx-target="#review-actions-{{ item.id }}" hx-swap="outerHTML"
             class="h-8 px-3 inline-flex items-center gap-1.5 rounded-full text-xs font-medium transition-colors
                    {{ 'bg-brand text-black hover:bg-brand-hover' if action == 'approved' else 'text-fg-3 hover:text-fg bg-ink/5 hover:bg-ink/10' }}">
@@ -11,6 +16,9 @@
     </button>
   {% endfor %}
 </div>
+{% if chip_apart and oob_counts %}
+  {% with oob = true %}{% include "partials/review_status_chip.html" %}{% endwith %}
+{% endif %}
 {% if oob_counts %}
   {# After a status change: refresh the counters on the Review tabs and in the header #}
   {% for status, n in oob_counts.items() %}

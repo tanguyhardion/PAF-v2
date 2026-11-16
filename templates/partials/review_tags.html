@@ -1,14 +1,9 @@
+{% from "macros/controls.html" import dropdown %}
 {# Manual tagging: changing a select saves the signal's theme and industry #}
 <form id="review-tags-{{ item.id }}" hx-post="/items/{{ item.id }}/tags" hx-trigger="change" hx-swap="outerHTML"
       class="flex flex-wrap items-center gap-2">
   {% for name, label, current, options in [('theme', 'Theme', item.theme, themes), ('industry', 'Industry', item.industry, industries)] %}
-    <label class="flex items-center gap-1.5 text-xs text-fg-4">
-      {{ label }}
-      <select name="{{ name }}" aria-label="{{ label }}" class="field field-sm !w-auto max-w-[16rem] text-[13px] text-fg">
-        {% if current not in options %}<option value="{{ current }}" selected>{{ current }}</option>{% endif %}
-        {% for o in options %}<option value="{{ o }}" {{ 'selected' if o == current }}>{{ o }}</option>{% endfor %}
-      </select>
-    </label>
+    {{ dropdown(name, ([current] if current not in options else []) + options | list, current, label=label, size="sm") }}
   {% endfor %}
   {% set ai_changed = (item.ai_theme and item.ai_theme != item.theme) or (item.ai_industry and item.ai_industry != item.industry) %}
   {% if ai_changed %}

@@ -1,4 +1,35 @@
 {% extends "base.html" %}
+{% from "macros/controls.html" import dropdown %}
+
+{% set TIERS = [("tier_1", "Tier 1"), ("tier_2", "Tier 2"), ("tier_3", "Tier 3")] %}
+
+{# One row of the RSS table; also rendered into a <template> that the "Add Feed" button clones #}
+{% macro rss_row(feed=none) %}
+  <tr class="group">
+    <td class="py-1 pr-2"><input type="text" name="rss_name[]" value="{{ feed.name if feed }}" required placeholder="Feed Name" class="field field-sm"></td>
+    <td class="py-1 pr-2"><input type="url" name="rss_url[]" value="{{ feed.url if feed }}" required placeholder="https://example.com/rss" class="field field-sm"></td>
+    <td class="py-1 pr-2">{{ dropdown("rss_tier[]", TIERS, feed.tier if feed else "tier_2", aria="Tier", size="sm", block=true) }}</td>
+    <td class="py-1 text-right">{{ remove_button() }}</td>
+  </tr>
+{% endmacro %}
+
+{# One row of the search query table; also cloned by "Add Query" #}
+{% macro query_row(q=none) %}
+  <tr class="group">
+    <td class="py-1 pr-2"><input type="text" name="query_name[]" value="{{ q.name if q }}" required placeholder="DDG: Topic" class="field field-sm"></td>
+    <td class="py-1 pr-2"><input type="text" name="query_string[]" value="{{ q.query if q }}" required placeholder="Search keywords..." class="field field-sm"></td>
+    <td class="py-1 pr-2">{{ dropdown("query_tier[]", TIERS, q.tier if q else "tier_2", aria="Tier", size="sm", block=true) }}</td>
+    <td class="py-1 pr-2"><input type="number" name="query_max[]" value="{{ q.max_results if q else 5 }}" min="1" max="25" aria-label="Max results" class="field field-sm"></td>
+    <td class="py-1 text-right">{{ remove_button() }}</td>
+  </tr>
+{% endmacro %}
+
+{% macro remove_button() %}
+  <button type="button" data-remove-row title="Remove" aria-label="Remove"
+          class="grid place-items-center w-8 h-8 ml-auto text-fg-4 hover:text-rose-400 hover:bg-rose-500/10 rounded-full transition-colors">
+    <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+  </button>
+{% endmacro %}
 
 {% block content %}
 <div class="max-w-4xl mx-auto space-y-8 animate-fade-in pb-16">
@@ -128,8 +159,8 @@
               max="1" 
               step="0.05" 
               value="{{ config.weights.relevance }}" 
-              class="w-full accent-brand cursor-pointer" 
-              oninput="updateWeights()"
+              class="w-full"
+              data-weight
             />
             <span class="text-xs text-fg-4 block">LLM match against profile</span>
           </div>
@@ -147,8 +178,8 @@
               max="1" 
               step="0.05" 
               value="{{ config.weights.tier }}" 
-              class="w-full accent-brand cursor-pointer" 
-              oninput="updateWeights()"
+              class="w-full"
+              data-weight
             />
             <span class="text-xs text-fg-4 block">Source reputation tier</span>
           </div>
@@ -166,8 +197,8 @@
               max="1" 
               step="0.05" 
               value="{{ config.weights.recency }}" 
-              class="w-full accent-brand cursor-pointer" 
-              oninput="updateWeights()"
+              class="w-full"
+              data-weight
             />
             <span class="text-xs text-fg-4 block">Linear decay within 48h</span>
           </div>
@@ -224,7 +255,7 @@
         </div>
         <button 
           type="button" 
-          onclick="addRssRow()"
+          data-add-row="rss"
           class="text-[13px] px-3.5 py-1.5 rounded-full bg-brand/15 text-brand-fg hover:bg-brand/25 font-medium transition-colors flex items-center gap-1.5"
         >
           <i data-lucide="plus" class="w-3.5 h-3.5"></i> Add Feed
@@ -241,53 +272,11 @@
               <th class="pb-2 pl-1 font-medium text-right w-12">Action</th>
             </tr>
           </thead>
-          <tbody id="rss-tbody" >
-            {% for feed in config.sources.rss %}
-            <tr class="group">
-              <td class="py-1 pr-2">
-                <input 
-                  type="text" 
-                  name="rss_name[]" 
-                  value="{{ feed.name }}" 
-                  required
-                  placeholder="Feed Name" 
-                  class="field field-sm"
-                />
-              </td>
-              <td class="py-1 pr-2">
-                <input 
-                  type="url" 
-                  name="rss_url[]" 
-                  value="{{ feed.url }}" 
-                  required
-                  placeholder="https://example.com/rss" 
-                  class="field field-sm"
-                />
-              </td>
-              <td class="py-1 pr-2">
-                <select 
-                  name="rss_tier[]" 
-                  class="field field-sm"
-                >
-                  <option value="tier_1" {% if feed.tier == 'tier_1' %}selected{% endif %}>Tier 1</option>
-                  <option value="tier_2" {% if feed.tier == 'tier_2' %}selected{% endif %}>Tier 2</option>
-                  <option value="tier_3" {% if feed.tier == 'tier_3' %}selected{% endif %}>Tier 3</option>
-                </select>
-              </td>
-              <td class="py-1 text-right">
-                <button 
-                  type="button" 
-                  onclick="removeRow(this)"
-                  class="grid place-items-center w-8 h-8 ml-auto text-fg-4 hover:text-rose-400 hover:bg-rose-500/10 rounded-full transition-colors"
-                  title="Remove"
-                >
-                  <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
-                </button>
-              </td>
-            </tr>
-            {% endfor %}
+          <tbody id="rss-tbody">
+            {% for feed in config.sources.rss %}{{ rss_row(feed) }}{% endfor %}
           </tbody>
         </table>
+        <template id="rss-row-template">{{ rss_row() }}</template>
       </div>
     </div>
 
@@ -300,7 +289,7 @@
         </div>
         <button 
           type="button" 
-          onclick="addSearchRow()"
+          data-add-row="search"
           class="text-[13px] px-3.5 py-1.5 rounded-full bg-brand/15 text-brand-fg hover:bg-brand/25 font-medium transition-colors flex items-center gap-1.5"
         >
           <i data-lucide="plus" class="w-3.5 h-3.5"></i> Add Query
@@ -314,67 +303,15 @@
               <th class="pb-2 pl-1 font-medium w-1/4">Label / Name</th>
               <th class="pb-2 pl-1 font-medium w-5/12">Search Query</th>
               <th class="pb-2 pl-1 font-medium w-1/6">Tier</th>
-              <th class="pb-2 pl-1 font-medium w-16">Max</th>
+              <th class="pb-2 pl-1 font-medium w-24">Max</th>
               <th class="pb-2 pl-1 font-medium text-right w-10">Action</th>
             </tr>
           </thead>
-          <tbody id="search-tbody" >
-            {% for q in config.sources.search_queries %}
-            <tr class="group">
-              <td class="py-1 pr-2">
-                <input 
-                  type="text" 
-                  name="query_name[]" 
-                  value="{{ q.name }}" 
-                  required
-                  placeholder="DDG: Topic" 
-                  class="field field-sm"
-                />
-              </td>
-              <td class="py-1 pr-2">
-                <input 
-                  type="text" 
-                  name="query_string[]" 
-                  value="{{ q.query }}" 
-                  required
-                  placeholder="Search keywords..." 
-                  class="field field-sm"
-                />
-              </td>
-              <td class="py-1 pr-2">
-                <select 
-                  name="query_tier[]" 
-                  class="field field-sm"
-                >
-                  <option value="tier_1" {% if q.tier == 'tier_1' %}selected{% endif %}>Tier 1</option>
-                  <option value="tier_2" {% if q.tier == 'tier_2' %}selected{% endif %}>Tier 2</option>
-                  <option value="tier_3" {% if q.tier == 'tier_3' %}selected{% endif %}>Tier 3</option>
-                </select>
-              </td>
-              <td class="py-1 pr-2">
-                <input 
-                  type="number" 
-                  name="query_max[]" 
-                  value="{{ q.max_results }}" 
-                  min="1" 
-                  max="25" 
-                  class="field field-sm"
-                />
-              </td>
-              <td class="py-1 text-right">
-                <button 
-                  type="button" 
-                  onclick="removeRow(this)"
-                  class="grid place-items-center w-8 h-8 ml-auto text-fg-4 hover:text-rose-400 hover:bg-rose-500/10 rounded-full transition-colors"
-                  title="Remove"
-                >
-                  <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
-                </button>
-              </td>
-            </tr>
-            {% endfor %}
+          <tbody id="search-tbody">
+            {% for q in config.sources.search_queries %}{{ query_row(q) }}{% endfor %}
           </tbody>
         </table>
+        <template id="search-row-template">{{ query_row() }}</template>
       </div>
     </div>
 
@@ -416,7 +353,7 @@
           <h2 class="text-base font-semibold text-fg tracking-[-0.01em]">Prospect Watch</h2>
         </div>
         <label class="inline-flex items-center gap-2 text-[13px] text-fg-2 cursor-pointer">
-          <input type="checkbox" name="prospects_enabled" value="1" {{ 'checked' if pw.enabled }} class="accent-[#86BC25] w-4 h-4">
+          <input type="checkbox" name="prospects_enabled" value="1" {{ 'checked' if pw.enabled }}>
           Enabled
         </label>
       </div>
@@ -481,7 +418,7 @@
     </div>
 
     <!-- Submit Bar -->
-    <div class="sticky bottom-4 z-20 flex items-center justify-between gap-4 py-3 pl-5 pr-3 bg-surface/80 backdrop-blur-xl rounded-2xl shadow-[0_8px_30px_-12px_rgb(0_0_0/0.25)] dark:shadow-[0_8px_30px_-12px_rgb(0_0_0/0.9)]">
+    <div class="action-bar justify-between">
       <div class="hidden sm:flex items-center gap-2 text-[13px] text-fg-3">
         <i data-lucide="shield-check" class="w-4 h-4 text-emerald-400"></i>
         <span>Changes will be safely validated and backed up to <code class="text-fg-2">config.yaml.bak</code></span>
@@ -503,91 +440,8 @@
   </form>
 </div>
 
-<script>
-  function updateWeights() {
-    const rel = parseFloat(document.getElementById('weight_relevance').value) || 0;
-    const tier = parseFloat(document.getElementById('weight_tier').value) || 0;
-    const rec = parseFloat(document.getElementById('weight_recency').value) || 0;
-
-    document.getElementById('label-relevance').textContent = Math.round(rel * 100) + '%';
-    document.getElementById('label-tier').textContent = Math.round(tier * 100) + '%';
-    document.getElementById('label-recency').textContent = Math.round(rec * 100) + '%';
-
-    const sum = Math.round((rel + tier + rec) * 100);
-    const totalEl = document.getElementById('weights-total');
-    totalEl.textContent = 'Total: ' + sum + '%';
-    if (sum === 100) {
-      totalEl.className = 'text-xs px-2.5 py-1 rounded-full font-mono font-medium bg-emerald-500/10 text-emerald-400';
-    } else {
-      totalEl.className = 'text-xs px-2.5 py-1 rounded-full font-mono font-medium bg-amber-500/10 text-amber-400';
-    }
-  }
-
-  function removeRow(btn) {
-    const row = btn.closest('tr');
-    if (row) {
-      row.remove();
-    }
-  }
-
-  function addRssRow() {
-    const tbody = document.getElementById('rss-tbody');
-    const tr = document.createElement('tr');
-    tr.className = 'group animate-fade-in';
-    tr.innerHTML = `
-      <td class="py-1 pr-2">
-        <input type="text" name="rss_name[]" required placeholder="Feed Name" class="field field-sm">
-      </td>
-      <td class="py-1 pr-2">
-        <input type="url" name="rss_url[]" required placeholder="https://example.com/rss" class="field field-sm">
-      </td>
-      <td class="py-1 pr-2">
-        <select name="rss_tier[]" class="field field-sm">
-          <option value="tier_1">Tier 1</option>
-          <option value="tier_2" selected>Tier 2</option>
-          <option value="tier_3">Tier 3</option>
-        </select>
-      </td>
-      <td class="py-1 text-right">
-        <button type="button" onclick="removeRow(this)" class="grid place-items-center w-8 h-8 ml-auto text-fg-4 hover:text-rose-400 hover:bg-rose-500/10 rounded-full transition-colors" title="Remove">
-          <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
-        </button>
-      </td>
-    `;
-    tbody.appendChild(tr);
-    lucide.createIcons();
-  }
-
-  function addSearchRow() {
-    const tbody = document.getElementById('search-tbody');
-    const tr = document.createElement('tr');
-    tr.className = 'group animate-fade-in';
-    tr.innerHTML = `
-      <td class="py-1 pr-2">
-        <input type="text" name="query_name[]" required placeholder="DDG: Topic" class="field field-sm">
-      </td>
-      <td class="py-1 pr-2">
-        <input type="text" name="query_string[]" required placeholder="Search keywords..." class="field field-sm">
-      </td>
-      <td class="py-1 pr-2">
-        <select name="query_tier[]" class="field field-sm">
-          <option value="tier_1">Tier 1</option>
-          <option value="tier_2" selected>Tier 2</option>
-          <option value="tier_3">Tier 3</option>
-        </select>
-      </td>
-      <td class="py-1 pr-2">
-        <input type="number" name="query_max[]" value="5" min="1" max="25" class="field field-sm">
-      </td>
-      <td class="py-1 text-right">
-        <button type="button" onclick="removeRow(this)" class="grid place-items-center w-8 h-8 ml-auto text-fg-4 hover:text-rose-400 hover:bg-rose-500/10 rounded-full transition-colors" title="Remove">
-          <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
-        </button>
-      </td>
-    `;
-    tbody.appendChild(tr);
-    lucide.createIcons();
-  }
-</script>
 {% endblock %}
 
+{% block scripts %}
+<script src="{{ static("js/pages/settings.js") }}" defer></script>
+{% endblock %}

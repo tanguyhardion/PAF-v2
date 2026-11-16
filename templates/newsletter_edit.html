@@ -25,13 +25,6 @@
 
 {% block content %}
 {% set editable = issue.status == 'draft' %}
-<style>
-  /* Buttons depend on which list a block is in; position numbers come from the list order */
-  #nl-included .nl-out, #nl-available .nl-in { display: none; }
-  #nl-included { counter-reset: nl; }
-  #nl-included .nl-position::before { counter-increment: nl; content: counter(nl) "."; }
-  #nl-available .nl-item input.field, #nl-available .nl-item textarea { display: none; }
-</style>
 <div class="space-y-6 pb-16">
   <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
     <div class="min-w-0">
@@ -53,7 +46,7 @@
     <p class="chip chip-success"><i data-lucide="check" class="w-3.5 h-3.5"></i>Saved</p>
   {% endif %}
   {% if flash %}
-    <p role="status" class="chip {{ 'chip-success' if flash.ok else 'chip-danger' }}" style="height:auto;white-space:normal;padding-top:6px;padding-bottom:6px"><i data-lucide="{{ 'check' if flash.ok else 'circle-alert' }}" class="w-3.5 h-3.5 shrink-0"></i>{{ flash.text }}</p>
+    <p role="status" class="chip chip-wrap {{ 'chip-success' if flash.ok else 'chip-danger' }}"><i data-lucide="{{ 'check' if flash.ok else 'circle-alert' }}" class="w-3.5 h-3.5 shrink-0"></i>{{ flash.text }}</p>
   {% endif %}
   {% if issue.status == 'final' %}
     <p class="text-[13px] text-fg-3">This issue is final and read-only. Reopen it as a draft to change it.</p>
@@ -124,7 +117,7 @@
     </fieldset>
 
     {% if editable %}
-    <div class="sticky bottom-4 z-10 flex flex-wrap items-center gap-2 p-2 pl-4 rounded-full card shadow-xl shadow-black/10 dark:shadow-black/60">
+    <div class="action-bar flex-wrap">
       <span id="nl-dirty" class="text-xs text-fg-3 mr-auto">Preview and exports show the last saved version.</span>
       <button type="submit" class="inline-flex items-center gap-2 h-9 px-4 text-[13px] font-semibold rounded-full bg-brand hover:bg-brand-hover text-black transition-colors">
         <i data-lucide="save" class="w-4 h-4"></i>Save draft
@@ -161,40 +154,8 @@
   {% endif %}
 </div>
 
-<script>
-  (function () {
-    const included = document.getElementById('nl-included');
-    const available = document.getElementById('nl-available');
-    const form = document.getElementById('nl-form');
-    let dirty = false;
+{% endblock %}
 
-    function refresh() {
-      document.getElementById('nl-count').textContent = included.children.length;
-      document.getElementById('nl-empty').classList.toggle('hidden', included.children.length > 0);
-      if (available) document.getElementById('nl-available-count').textContent = available.children.length;
-    }
-    function markDirty() {
-      dirty = true;
-      const note = document.getElementById('nl-dirty');
-      if (note) note.textContent = 'Unsaved changes.';
-    }
-
-    document.addEventListener('click', (e) => {
-      const btn = e.target.closest('[data-act]');
-      const item = btn && btn.closest('.nl-item');
-      if (!item) return;
-      const act = btn.dataset.act;
-      if (act === 'up' && item.previousElementSibling) included.insertBefore(item, item.previousElementSibling);
-      else if (act === 'down' && item.nextElementSibling) included.insertBefore(item.nextElementSibling, item);
-      else if (act === 'remove' && available) available.prepend(item);
-      else if (act === 'add') included.append(item);
-      else return;
-      markDirty();
-      refresh();
-    });
-    form.addEventListener('input', markDirty);
-    form.addEventListener('submit', () => { dirty = false; });
-    window.addEventListener('beforeunload', (e) => { if (dirty) e.preventDefault(); });
-  })();
-</script>
+{% block scripts %}
+<script src="{{ static("js/pages/newsletter-edit.js") }}" defer></script>
 {% endblock %}

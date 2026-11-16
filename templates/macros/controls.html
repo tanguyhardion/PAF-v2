@@ -1,0 +1,27 @@
+{#
+  Form control macros. Import with:  {% from "macros/controls.html" import dropdown %}
+
+  dropdown: the one dropdown of the app. It renders a native <select> (the form value, and a working fallback
+  without JavaScript) that static/js/controls.js upgrades into the styled trigger and menu (static/css/controls.css).
+
+    name      form field name
+    options   list of values, list of (value, label) pairs, or a dict {value: label}
+    selected  value to preselect
+    label     muted prefix shown inside the trigger, e.g. "Date"; also used as the accessible name
+    size      "sm" for dense rows (tables, card footers)
+    block     true to fill the container's width (table cells)
+    aria      accessible name when there is no visible label
+    attrs     extra attributes, written as-is (e.g. 'onchange="this.form.submit()"')
+#}
+{% macro dropdown(name, options, selected=none, label=none, size=none, block=false, aria=none, attrs='') -%}
+{%- set pairs = options.items() if options is mapping else options -%}
+<select name="{{ name }}"
+        class="dropdown{{ ' dropdown-sm' if size == 'sm' }}{{ ' dropdown-block' if block }}"
+        aria-label="{{ aria or label or name }}"
+        {%- if label %} data-label="{{ label }}"{% endif %} {{ attrs | safe }}>
+  {%- for option in pairs %}
+    {%- if option is string %}{% set value, text = option, option %}{% else %}{% set value, text = option %}{% endif %}
+    <option value="{{ value }}"{{ ' selected' if value == selected }}>{{ text }}</option>
+  {%- endfor %}
+</select>
+{%- endmacro %}

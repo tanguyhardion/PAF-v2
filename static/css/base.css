@@ -1,0 +1,130 @@
+/*
+ * Base layer: fonts, theme tokens, page chrome and shared animations.
+ * Load order (see templates/base.html): tailwind.css → base.css → components.css → controls.css → digest.css → pages.css
+ * Colors are RGB channel triplets so Tailwind opacity modifiers (bg-ink/5) and rgb(var(--x) / a) both work.
+ */
+
+/* ── Fonts: Geist + Geist Mono (variable, latin and latin-ext), served locally ── */
+@font-face { font-family: 'Geist'; font-style: normal; font-weight: 100 900; font-display: swap; src: url(/static/fonts/geist-latin-ext.woff2) format('woff2'); unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF; }
+@font-face { font-family: 'Geist'; font-style: normal; font-weight: 100 900; font-display: swap; src: url(/static/fonts/geist-latin.woff2) format('woff2'); unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD; }
+@font-face { font-family: 'Geist Mono'; font-style: normal; font-weight: 100 900; font-display: swap; src: url(/static/fonts/geist-mono-latin-ext.woff2) format('woff2'); unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF; }
+@font-face { font-family: 'Geist Mono'; font-style: normal; font-weight: 100 900; font-display: swap; src: url(/static/fonts/geist-mono-latin.woff2) format('woff2'); unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD; }
+
+/* ── Theme tokens ── */
+:root {
+  color-scheme: light;
+  --canvas: 243 243 244;
+  --surface: 255 255 255;
+  --surface-hover: 250 250 250;
+  --elevated: 243 243 244;
+  --elevated-hover: 235 235 237;
+  --ink: 9 9 11;
+  --fg: 9 9 11;
+  --fg-2: 63 63 70;
+  --fg-3: 113 113 122;
+  --fg-4: 161 161 170;
+  --brand: 134 188 37;       /* #86BC25: fills (buttons, selected states) */
+  --brand-fg: 77 124 15;     /* brand as text / thin strokes, darker for contrast on light */
+  --scroll-thumb: #d4d4d8;
+  --scroll-thumb-hover: #a1a1aa;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+}
+:root.dark {
+  color-scheme: dark;
+  --canvas: 9 9 11;
+  --surface: 22 22 25;
+  --surface-hover: 27 27 31;
+  --elevated: 32 32 36;
+  --elevated-hover: 40 40 45;
+  --ink: 255 255 255;
+  --fg: 250 250 250;
+  --fg-2: 212 212 216;
+  --fg-3: 161 161 170;
+  --fg-4: 113 113 122;
+  --brand-fg: 134 188 37;
+  --scroll-thumb: #27272a;
+  --scroll-thumb-hover: #3f3f46;
+}
+
+/* Status colors need more contrast on light backgrounds */
+:root:not(.dark) .text-emerald-400 { color: #047857; }
+:root:not(.dark) .text-emerald-300 { color: #065f46; }
+:root:not(.dark) .text-amber-400 { color: #b45309; }
+:root:not(.dark) .text-rose-400 { color: #be123c; }
+:root:not(.dark) .text-rose-300 { color: #9f1239; }
+:root:not(.dark) .hover\:text-rose-400:hover { color: #be123c; }
+
+/* ── Scrollbars ── */
+* { scrollbar-width: thin; scrollbar-color: var(--scroll-thumb) transparent; }
+*::-webkit-scrollbar { width: 8px; height: 8px; }
+*::-webkit-scrollbar-track { background: transparent; }
+*::-webkit-scrollbar-thumb {
+  background-color: var(--scroll-thumb);
+  border-radius: 9999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+  transition: background-color 0.2s ease;
+}
+*::-webkit-scrollbar-thumb:hover { background-color: var(--scroll-thumb-hover); }
+*::-webkit-scrollbar-corner { background: transparent; }
+
+/* ── Page ── */
+body {
+  background-color: rgb(var(--canvas));
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+/* Lock page scroll while a modal is open; the reserved gutter prevents a layout shift */
+html { scrollbar-gutter: stable; }
+html:has(#modal-container > *) { overflow: hidden; }
+
+::selection { background: rgb(var(--brand) / 0.3); }
+.font-mono, code { font-variant-numeric: tabular-nums; }
+
+/* Atmosphere: a faint brand glow at the top of the page */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0 0 auto 0;
+  height: 28rem;
+  pointer-events: none;
+  z-index: 0;
+  background:
+    radial-gradient(60rem 22rem at 18% -6rem, rgb(var(--brand) / 0.13), transparent 70%),
+    radial-gradient(40rem 18rem at 85% -8rem, rgb(var(--brand) / 0.07), transparent 70%);
+}
+:root.dark body::before {
+  background:
+    radial-gradient(60rem 22rem at 18% -6rem, rgb(var(--brand) / 0.10), transparent 70%),
+    radial-gradient(40rem 18rem at 85% -8rem, rgb(var(--brand) / 0.05), transparent 70%);
+}
+main { position: relative; z-index: 1; }
+
+/* ── Tactile press feedback on header controls, pills and the Run now button ── */
+header a, header button, .segmented button, #run-button-container button {
+  transition-property: color, background-color, transform, opacity;
+  transition-duration: 0.15s;
+}
+header a:active, header button:active, .segmented button:active, #run-button-container button:active {
+  transform: scale(0.96);
+}
+
+/* Theme toggle: icon turns as it swaps */
+#theme-toggle svg { transition: transform 0.4s var(--ease-out); }
+#theme-toggle:hover svg { transform: rotate(25deg); }
+
+/* ── Shared animations (opacity and scale only, no X/Y motion) ── */
+@keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes modalPop { from { opacity: 0; transform: scale(0.98); } to { opacity: 1; transform: scale(1); } }
+.animate-fade-in { animation: fadeIn 0.2s var(--ease-out) forwards; }
+.animate-modal-pop { animation: modalPop 0.2s var(--ease-out) forwards; }
+
+/* htmx: content being reloaded dims slightly */
+.htmx-request.animate-pulse-on-load,
+.htmx-request .animate-pulse-on-load {
+  opacity: 0.5;
+  transition: opacity 0.2s ease-in-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  a:active, button:active, #theme-toggle:hover svg { transform: none !important; }
+}

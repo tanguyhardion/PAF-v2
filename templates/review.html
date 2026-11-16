@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "macros/controls.html" import dropdown %}
 {% from "partials/score.html" import ring %}
 
 {% block content %}
@@ -23,13 +24,11 @@
   <form method="post" action="/review/bulk" class="flex flex-wrap items-center gap-2 text-[13px] text-fg-3"
         onsubmit="return confirm('Apply this to every matching pending signal?')">
     <span>Bulk:</span>
-    <select name="action" aria-label="Bulk action" class="field field-sm !w-auto text-fg">
-      <option value="reject_below">Reject pending scoring below</option>
-      <option value="approve_from">Approve pending scoring at least</option>
-    </select>
-    <input type="number" name="threshold" value="40" min="0" max="100" required aria-label="Score" class="field field-sm !w-20 font-mono text-fg">
-    <button type="submit" class="h-8 px-3 inline-flex items-center gap-1.5 rounded-full text-xs font-medium text-fg-2 bg-ink/5 hover:bg-ink/10 transition-colors">
-      <i data-lucide="list-checks" class="w-3.5 h-3.5"></i>Apply
+    {{ dropdown("action", bulk_actions, aria="Bulk action") }}
+    <input type="number" name="threshold" value="40" min="0" max="100" required aria-label="Score"
+           class="field h-10 !w-24 !rounded-full !bg-surface font-mono text-fg">
+    <button type="submit" class="h-10 px-4 inline-flex items-center gap-1.5 rounded-full text-[13px] font-medium text-fg-2 bg-surface hover:bg-surface-hover transition-colors">
+      <i data-lucide="list-checks" class="w-4 h-4"></i>Apply
     </button>
   </form>
   {% endif %}
@@ -46,6 +45,7 @@
                   <span class="font-semibold text-fg-2 truncate">{{ item.source_name }}</span>
                   <span class="text-fg-4">·</span>
                   <span class="text-fg-4 font-mono whitespace-nowrap">{{ item.ingested_date }}</span>
+                  {% include "partials/review_status_chip.html" %}
                 </div>
                 <h3 class="text-base font-semibold text-fg leading-snug tracking-[-0.015em]">
                   <a href="{{ item.canonical_url }}" target="_blank" rel="noopener noreferrer" class="hover:underline underline-offset-4">{{ item.title }}</a>
@@ -54,7 +54,7 @@
               </div>
               <div class="flex flex-wrap items-center justify-between gap-3">
                 {% include "partials/review_tags.html" %}
-                {% include "partials/review_actions.html" %}
+                {% with chip_apart = true %}{% include "partials/review_actions.html" %}{% endwith %}
               </div>
             </div>
           </div>

@@ -37,7 +37,7 @@ flowchart LR
 
 | Part | Where | What it does |
 |---|---|---|
-| Web UI | `aidwatch/main.py`, `templates/` | Feed with filters and full-text search, digest, Runs page (live progress, next run, history), Settings |
+| Web UI | `aidwatch/web/` (app, one router per area in `routes/`), `templates/`, `static/` | Feed with filters and full-text search, digest, Runs page (live progress, next run, history), Settings |
 | Auth | `aidwatch/auth.py` | Signed session cookie. Visitors read; the admin can also run and configure |
 | Scheduler | `aidwatch/scheduler.py` | Daily cron and manual runs, one at a time, with live progress |
 | Pipeline | `aidwatch/ingest.py`, `parser.py` | Collect, clean URLs, drop items older than 48h, dedupe, extract text, analyze with the LLM, score, store |
@@ -45,7 +45,7 @@ flowchart LR
 | Scoring | `aidwatch/scorer.py` | Weighted 0–100: source tier + LLM relevance + recency |
 | Digest | `aidwatch/digest.py` | Top 10 of the day grouped by theme, as Markdown |
 | Prospect Watch | `aidwatch/prospects.py`, `templates/prospects.html` | Company news search and feeds, robots.txt/TDM-aware fetching, LLM need signals, proposal drafts for review (admin only) |
-| Storage | `aidwatch/db.py` | SQLite by default, Postgres when `DATABASE_URL` is set. Prospect Watch adds `prospect_signals` and `proposals` |
+| Storage | `aidwatch/db/` (facade in `__init__.py`, `sqlite.py`, `postgres.py`, shared SQL in `base.py`) | SQLite by default, Postgres when `DATABASE_URL` is set. Prospect Watch adds `prospect_signals` and `proposals` |
 
 ## Target: backend in n8n
 
@@ -89,7 +89,7 @@ flowchart LR
 | `trafilatura` text extraction | HTML node or Code node (simpler extraction; quality to check) |
 | `aidwatch/llm/` provider fallback | LLM chain with a Gemini chat model; on error, a second branch with an Ollama chat model |
 | `digest.py` | Workflow that runs after ingestion: top 10 query, Markdown build, insert |
-| `db.py` (SQLite or Postgres) | Postgres only (the Postgres schema and full-text search already exist in `db.py`) |
+| `db.py` (SQLite or Postgres) | Postgres only (the Postgres schema and full-text search already exist in `aidwatch/db/postgres.py`) |
 | `config.yaml` | `settings` table, edited through a Settings webhook |
 | Live run progress (in memory) | `ingestion_runs` row updated by the workflow, plus n8n's own execution log |
 | FastAPI routes | Webhook + Respond to Webhook workflows returning JSON |

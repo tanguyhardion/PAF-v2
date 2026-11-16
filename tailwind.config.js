@@ -1,9 +1,9 @@
-// Tailwind build config. After adding or changing classes in templates/ or aidwatch/, rebuild the stylesheet:
+// Tailwind build config. After adding or changing classes in templates/, aidwatch/ or static/js/, rebuild the stylesheet:
 //   npx tailwindcss@3 -c tailwind.config.js -o static/css/tailwind.css --minify
 const token = (name) => `rgb(var(--${name}) / <alpha-value>)`;
 
 module.exports = {
-  content: ['./templates/**/*.html', './aidwatch/**/*.py'],
+  content: ['./templates/**/*.html', './aidwatch/**/*.py', './static/js/app.js', './static/js/pages/*.js'],
   darkMode: 'class',
   theme: {
     extend: {

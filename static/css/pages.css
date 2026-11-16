@@ -1,0 +1,18 @@
+/* Page-specific rules that are not reusable components. */
+
+/* ── Feed (index.html) ── */
+#feed-tab-content:not(.hidden), #digest-tab-content:not(.hidden) { animation: fadeIn 0.25s ease; }
+/* Skeleton shown only while the feed re-queries */
+#items-skeleton { display: none; }
+#items-skeleton.htmx-request { display: block; opacity: 1; }
+
+/* ── Newsletter editor (newsletter_edit.html) ──
+   Buttons depend on which list a block is in; position numbers come from the list order. */
+#nl-included .nl-out, #nl-available .nl-in { display: none; }
+#nl-included { counter-reset: nl; }
+#nl-included .nl-position::before { counter-increment: nl; content: counter(nl) "."; }
+#nl-available .nl-item input.field, #nl-available .nl-item textarea { display: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  #feed-tab-content, #digest-tab-content { animation: none !important; }
+}

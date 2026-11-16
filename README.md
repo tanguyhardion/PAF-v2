@@ -134,7 +134,21 @@ uv pip compile requirements.txt -o requirements.lock --python-version 3.13
 
 ## Changing the UI styles
 
-The stylesheet `static/css/tailwind.css` is built from the classes used in `templates/` and `aidwatch/`. After adding or changing Tailwind classes, rebuild it (needs Node.js) and commit the result:
+Styles and scripts are plain files, loaded by `templates/base.html`:
+
+| File | What it holds |
+|---|---|
+| `static/css/base.css` | Fonts, theme tokens (light/dark colors), page chrome, shared animations |
+| `static/css/components.css` | Cards, chips, score visuals, tabs and sliding pills, text fields, the sticky action bar |
+| `static/css/controls.css` | Form controls: the dropdown, date and time pickers, number steppers, sliders, checkboxes |
+| `static/css/digest.css`, `static/css/pages.css` | Digest typography; page-specific rules |
+| `static/js/app.js` | App-wide behavior: pills, theme toggle, icons, Run now refresh, `data-autosubmit` |
+| `static/js/controls.js` | Upgrades native form controls into the styled ones (see `templates/macros/controls.html`) |
+| `static/js/pages/*.js` | One script per page that needs one |
+
+Use the `dropdown` macro from `templates/macros/controls.html` for any new select, so every dropdown looks and behaves the same.
+
+The stylesheet `static/css/tailwind.css` is built from the Tailwind classes used in `templates/`, `aidwatch/` and `static/js/`. After adding or changing Tailwind classes, rebuild it (needs Node.js) and commit the result:
 
 ```bash
 npx tailwindcss@3 -c tailwind.config.js -o static/css/tailwind.css --minify

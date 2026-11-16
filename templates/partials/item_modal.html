@@ -108,7 +108,7 @@
       <!-- Raw text preview if present -->
       {% if item.raw_text %}
         <details class="text-[13px] text-fg-3 pt-1">
-          <summary class="cursor-pointer font-medium hover:text-fg-2">Extracted article content</summary>
+          <summary class="cursor-pointer font-medium hover:text-fg-2 inline-flex items-center gap-1.5"><i data-lucide="chevron-right" class="summary-chevron w-3.5 h-3.5"></i>Extracted article content</summary>
           <div class="mt-2.5 p-3 rounded-2xl bg-elevated text-fg-3 text-xs font-mono max-h-40 overflow-y-auto whitespace-pre-wrap">
             {{ item.raw_text }}
           </div>

@@ -1,0 +1,280 @@
+"""
+Database layer for AI & Data Watch.
+
+Backend selection (resolved once at init_db()):
+  - DATABASE_URL env var is set  ->  PostgreSQL (e.g. Supabase), see postgres.py
+  - Otherwise                    ->  SQLite (local file, default), see sqlite.py
+  - If PostgreSQL is unreachable ->  falls back to SQLite with a warning on a laptop;
+                                     with APP_ENV=production it is an error (no silent switch of database)
+
+The rest of the app only uses the functions below. The optional `db_path` parameter is honoured by the
+SQLite backend and ignored by Postgres. Shared SQL lives in base.py.
+"""
+
+import logging
+import os
+from datetime import datetime
+from typing import Any, Dict, List, Optional
+
+from aidwatch.db.base import REVIEW_STATUSES, _Backend
+from aidwatch.db.postgres import PostgresBackend
+from aidwatch.db.sqlite import SQLiteBackend
+from aidwatch.security import is_production
+
+logger = logging.getLogger("aidwatch.db")
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Backend singleton & factory
+# ─────────────────────────────────────────────────────────────────────────────
+
+_backend: Optional[_Backend] = None
+
+
+def _make_sqlite(db_path: Optional[str] = None) -> _Backend:
+    path = db_path or os.getenv("DATABASE_PATH", "aidwatch.db")
+    logger.info(f"Using SQLite backend at: {path}")
+    return SQLiteBackend(path)
+
+
+def _make_backend(db_path: Optional[str] = None) -> _Backend:
+    database_url = os.getenv("DATABASE_URL", "").strip()
+    if database_url:
+        try:
+            backend = PostgresBackend(database_url)
+            logger.info("Using PostgreSQL backend (DATABASE_URL is set).")
+            return backend
+        except Exception as e:
+            if is_production():
+                raise
+            logger.warning(f"PostgreSQL unavailable ({e}); falling back to SQLite.")
+    return _make_sqlite(db_path)
+
+
+def get_backend(db_path: Optional[str] = None) -> _Backend:
+    global _backend
+    if _backend is None:
+        _backend = _make_backend(db_path)
+    return _backend
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Public API  (signatures match existing callers)
+# ─────────────────────────────────────────────────────────────────────────────
+
+def init_db(db_path: Optional[str] = None) -> None:
+    """Initialize database and tables. Safe to call multiple times."""
+    global _backend
+    # Built first and only then swapped in: if this fails, the app keeps the database it was using
+    backend = _make_backend(db_path)
+    _backend = backend
+    try:
+        _backend.init_db()
+        _backend.init_prospect_tables()
+        _backend.init_newsletter_tables()
+    except Exception as e:
+        if isinstance(_backend, SQLiteBackend) or is_production():
+            raise
+        logger.warning(f"PostgreSQL init failed ({e}); falling back to SQLite.")
+        _backend = _make_sqlite(db_path)
+        _backend.init_db()
+        _backend.init_prospect_tables()
+        _backend.init_newsletter_tables()
+
+
+def is_url_ingested(canonical_url: str, db_path: Optional[str] = None) -> bool:
+    return get_backend(db_path).is_url_ingested(canonical_url)
+
+
+def insert_item(item_data: Dict[str, Any], db_path: Optional[str] = None) -> Optional[int]:
+    return get_backend(db_path).insert_item(item_data)
+
+
+def get_items(
+    query: Optional[str] = None,
+    theme: Optional[str] = None,
+    industry: Optional[str] = None,
+    date: Optional[str] = None,
+    min_score: Optional[float] = None,
+    limit: int = 50,
+    offset: int = 0,
+    db_path: Optional[str] = None,
+    date_from: Optional[str] = None,
+    review_status: Optional[str] = None,
+    hide_rejected: bool = False,
+) -> List[Dict[str, Any]]:
+    """review_status keeps one status; hide_rejected drops rejected signals (the public feed)."""
+    return get_backend(db_path).get_items(
+        query, theme, industry, date, min_score, limit, offset, date_from, review_status, hide_rejected
+    )
+
+
+def set_item_review(item_id: int, status: str) -> None:
+    """Approve, reject or send a signal back to pending."""
+    if status not in REVIEW_STATUSES:
+        raise ValueError(f"Unknown review status: {status}")
+    reviewed_at = None if status == "pending" else datetime.now().isoformat()
+    get_backend().set_item_review(item_id, status, reviewed_at)
+
+
+def set_item_tags(item_id: int, theme: str, industry: str) -> None:
+    """Overwrite the AI-assigned theme and industry with a reviewer's choice."""
+    get_backend().set_item_tags(item_id, theme, industry)
+
+
+def get_review_counts() -> Dict[str, int]:
+    """Number of signals per review status."""
+    return get_backend().get_review_counts()
+
+
+def bulk_review_pending(status: str, below: Optional[float] = None, at_least: Optional[float] = None) -> List[str]:
+    """Approve or reject every pending signal in a score range. Returns the ingestion dates touched."""
+    if status not in ("approved", "rejected"):
+        raise ValueError(f"Unknown bulk review status: {status}")
+    return get_backend().bulk_review_pending(status, datetime.now().isoformat(), below, at_least)
+
+
+def get_approved_items(date_from: str, date_to: str) -> List[Dict[str, Any]]:
+    """Approved signals ingested in a date range (inclusive), best score first."""
+    return get_backend().get_approved_items(date_from, date_to)
+
+
+def delete_digest(date: str) -> None:
+    get_backend().delete_digest(date)
+
+
+# ── Newsletter issues ───────────────────────────────────────────────────────
+
+def create_newsletter(title: str, date_from: str, date_to: str, items_json: str) -> int:
+    return get_backend().create_newsletter(title, date_from, date_to, items_json, datetime.now().isoformat())
+
+
+def get_newsletters(limit: int = 50) -> List[Dict[str, Any]]:
+    return get_backend().get_newsletters(limit)
+
+
+def get_newsletter(newsletter_id: int) -> Optional[Dict[str, Any]]:
+    return get_backend().get_newsletter(newsletter_id)
+
+
+def update_newsletter(newsletter_id: int, title: str, intro: str, items_json: str) -> None:
+    get_backend().update_newsletter(newsletter_id, title, intro, items_json, datetime.now().isoformat())
+
+
+def set_newsletter_status(newsletter_id: int, status: str) -> None:
+    get_backend().set_newsletter_status(newsletter_id, status, datetime.now().isoformat())
+
+
+def record_newsletter_send(newsletter_id: int, sent_by: str, recipients: List[str], failed: List[str]) -> None:
+    """Keep who an issue was sent to and mark the issue as sent."""
+    get_backend().record_newsletter_send(
+        newsletter_id, sent_by, ", ".join(recipients), ", ".join(failed), datetime.now().isoformat()
+    )
+
+
+def get_newsletter_sends(newsletter_id: int) -> List[Dict[str, Any]]:
+    return get_backend().get_newsletter_sends(newsletter_id)
+
+
+def delete_newsletter(newsletter_id: int) -> None:
+    get_backend().delete_newsletter(newsletter_id)
+
+
+def get_latest_item_date(db_path: Optional[str] = None) -> Optional[str]:
+    return get_backend(db_path).get_latest_item_date()
+
+
+def get_item_by_id(item_id: int, db_path: Optional[str] = None) -> Optional[Dict[str, Any]]:
+    return get_backend(db_path).get_item_by_id(item_id)
+
+
+def get_top_items_by_date(
+    target_date: str, limit: int = 10, db_path: Optional[str] = None
+) -> List[Dict[str, Any]]:
+    return get_backend(db_path).get_top_items_by_date(target_date, limit)
+
+
+def save_digest(
+    date: str, markdown_content: str, item_count: int, db_path: Optional[str] = None
+) -> None:
+    get_backend(db_path).save_digest(date, markdown_content, item_count)
+
+
+def get_digest(date: str, db_path: Optional[str] = None) -> Optional[Dict[str, Any]]:
+    return get_backend(db_path).get_digest(date)
+
+
+def get_all_digests(limit: int = 30, db_path: Optional[str] = None) -> List[Dict[str, Any]]:
+    return get_backend(db_path).get_all_digests(limit)
+
+
+def start_ingestion_run(started_at: str, trigger: str = "manual") -> int:
+    """Insert a new ingestion_runs row and return its id."""
+    return get_backend().start_ingestion_run(started_at, trigger)
+
+
+def finish_ingestion_run(
+    run_id: int,
+    finished_at: str,
+    status: str,
+    items_ingested: int,
+    errors_logged: str,
+    llm_usage: str = "",
+) -> None:
+    """Update an ingestion_runs row with the final status."""
+    get_backend().finish_ingestion_run(run_id, finished_at, status, items_ingested, errors_logged, llm_usage)
+
+
+def get_ingestion_runs(limit: int = 50) -> List[Dict[str, Any]]:
+    """Most recent ingestion runs, newest first."""
+    return get_backend().get_ingestion_runs(limit)
+
+
+def mark_interrupted_runs() -> int:
+    """Flag runs left as RUNNING by a previous process (crash or restart) as INTERRUPTED."""
+    return get_backend().mark_interrupted_runs(datetime.now().isoformat())
+
+
+# ── Prospect Watch ──────────────────────────────────────────────────────────
+
+def is_signal_url_seen(source_url: str) -> bool:
+    return get_backend().is_signal_url_seen(source_url)
+
+
+def insert_signal(data: Dict[str, Any]) -> Optional[int]:
+    return get_backend().insert_signal(data)
+
+
+def get_prospects(country: Optional[str] = None, industry: Optional[str] = None,
+                  since: Optional[str] = None) -> List[Dict[str, Any]]:
+    """One row per company seen in signals, most recent first."""
+    return get_backend().get_prospects(country, industry, since)
+
+
+def get_signals(company_key: Optional[str] = None, since: Optional[str] = None, limit: int = 100) -> List[Dict[str, Any]]:
+    return get_backend().get_signals(company_key, since, limit)
+
+
+def insert_proposal(data: Dict[str, Any]) -> Optional[int]:
+    return get_backend().insert_proposal(data)
+
+
+def get_proposals(status: Optional[str] = None, company_key: Optional[str] = None, limit: int = 100) -> List[Dict[str, Any]]:
+    return get_backend().get_proposals(status, company_key, limit)
+
+
+def get_proposal(proposal_id: int) -> Optional[Dict[str, Any]]:
+    return get_backend().get_proposal(proposal_id)
+
+
+def set_proposal_status(proposal_id: int, status: str) -> None:
+    get_backend().set_proposal_status(proposal_id, status)
+
+
+def delete_company(company_key: str) -> None:
+    """Erase every signal and proposal about one company (e.g. on an objection request)."""
+    get_backend().delete_company(company_key)
+
+
+def purge_prospect_data(before: str) -> int:
+    """Delete signals and proposals created before `before` (ISO timestamp). Returns rows removed."""
+    return get_backend().purge_prospect_data(before)

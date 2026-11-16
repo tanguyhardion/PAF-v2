@@ -169,7 +169,6 @@ def init_scheduler(config: Optional[AppConfig] = None):
 
 def reschedule_job(config: AppConfig) -> None:
     """Update the cron trigger of the scheduled ingestion job when config changes."""
-    global _scheduler
     if _scheduler is None or not _scheduler.running:
         return
         

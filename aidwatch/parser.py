@@ -1,4 +1,3 @@
-import re
 import urllib.parse
 from datetime import datetime, timezone, timedelta
 from typing import Optional, Any

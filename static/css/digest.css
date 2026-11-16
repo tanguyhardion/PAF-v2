@@ -1,0 +1,66 @@
+/* Daily digest: typography for the Markdown rendered on the Digest tab (.digest-prose). */
+
+.digest-prose h1 {
+  font-size: 1.875rem;
+  font-weight: 600;
+  color: rgb(var(--fg));
+  margin-bottom: 0.375rem;
+  letter-spacing: -0.035em;
+  line-height: 1.15;
+}
+.digest-prose p:has(+ hr),
+.digest-prose > p:first-of-type {
+  color: rgb(var(--fg-3));
+  font-size: 0.875rem;
+  margin-bottom: 1rem;
+}
+.digest-prose hr { border: 0; height: 0; margin: 1.5rem 0 1.75rem 0; }
+/* Theme headings render as brand chips */
+.digest-prose h2 {
+  display: inline-flex;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: rgb(var(--brand-fg));
+  background-color: rgb(var(--brand) / 0.14);
+  padding: 0.25rem 0.75rem;
+  border-radius: 9999px;
+  margin-top: 2.25rem;
+  margin-bottom: 0.25rem;
+}
+.digest-prose h3 {
+  font-size: 1.0625rem;
+  font-weight: 600;
+  color: rgb(var(--fg));
+  margin-top: 1.25rem;
+  margin-bottom: 0.25rem;
+  line-height: 1.4;
+  letter-spacing: -0.015em;
+}
+.digest-prose h3 a { color: rgb(var(--fg)); text-decoration: none; transition: color 0.15s ease; }
+.digest-prose h3 a:hover { color: rgb(var(--brand-fg)); text-decoration: underline; text-underline-offset: 4px; }
+.digest-prose p {
+  font-size: 0.9375rem;
+  color: rgb(var(--fg-3));
+  line-height: 1.7;
+  margin-top: 0.25rem;
+  margin-bottom: 0.5rem;
+}
+.digest-prose strong { color: rgb(var(--fg-2)); font-weight: 600; }
+.digest-prose code {
+  background-color: rgb(var(--ink) / 0.05);
+  color: rgb(var(--brand-fg));
+  padding: 0.125rem 0.4rem;
+  border-radius: 0.5rem;
+  font-size: 0.8125rem;
+  font-family: 'Geist Mono', monospace;
+}
+.digest-prose blockquote {
+  background-color: rgb(var(--brand) / 0.08);
+  padding: 1rem 1.25rem;
+  margin: 1rem 0 1.25rem 0;
+  border-radius: 1rem;
+  color: rgb(var(--fg-2));
+  font-size: 0.9375rem;
+  font-style: normal;
+}
+.digest-prose blockquote p { color: rgb(var(--fg-2)); margin: 0; }

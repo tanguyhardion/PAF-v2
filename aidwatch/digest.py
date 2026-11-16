@@ -1,6 +1,6 @@
 import logging
 from datetime import datetime
-from typing import List, Dict, Any, Optional
+from typing import Optional
 from collections import defaultdict
 
 from aidwatch.db import get_top_items_by_date, save_digest, get_digest, delete_digest

@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "macros/controls.html" import dropdown %}
 
 {% block content %}
 <div class="space-y-8 pb-16">
@@ -24,16 +25,8 @@
   <!-- Filters -->
   <form method="get" action="/prospects" class="flex flex-wrap items-center gap-2">
     <input type="hidden" name="status" value="{{ filters.status }}">
-    <select name="country" onchange="this.form.submit()" aria-label="Country"
-            class="h-10 pl-4 pr-8 rounded-full bg-surface text-[13px] text-fg">
-      <option value="">All countries</option>
-      {% for c in countries %}<option value="{{ c }}" {{ 'selected' if filters.country == c }}>{{ c | country_name }}</option>{% endfor %}
-    </select>
-    <select name="industry" onchange="this.form.submit()" aria-label="Industry"
-            class="h-10 pl-4 pr-8 rounded-full bg-surface text-[13px] text-fg">
-      <option value="">All industries</option>
-      {% for i in industries %}<option value="{{ i }}" {{ 'selected' if filters.industry == i }}>{{ i }}</option>{% endfor %}
-    </select>
+    {{ dropdown("country", country_options, filters.country, label="Country", attrs='data-autosubmit') }}
+    {{ dropdown("industry", industry_options, filters.industry, label="Industry", attrs='data-autosubmit') }}
   </form>
 
   <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">

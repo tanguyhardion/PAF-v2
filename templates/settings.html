@@ -32,7 +32,7 @@
 {% endmacro %}
 
 {% block content %}
-<div class="max-w-4xl mx-auto space-y-8 animate-fade-in pb-16">
+<div class="space-y-8 animate-fade-in pb-16">
   <!-- Page Header -->
   <div class="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
     <div>
@@ -200,8 +200,15 @@
               class="w-full"
               data-weight
             />
-            <span class="text-xs text-fg-4 block">Linear decay within 48h</span>
+            <span class="text-xs text-fg-4 block">Linear decay over the max article age</span>
           </div>
+        </div>
+
+        <!-- Max article age -->
+        <div class="pt-2">
+          <label class="block text-[13px] font-medium text-fg-2 mb-1.5" for="max_age_hours">Max article age (hours)</label>
+          <input type="number" min="1" max="720" name="max_age_hours" id="max_age_hours" placeholder="48" value="{{ config.max_age_hours }}" class="field field-sm font-mono !text-[13px]">
+          <span class="text-xs text-fg-4 block mt-1.5">Older articles are skipped at ingestion. Recency score falls from 100 to 0 over this window.</span>
         </div>
 
         <!-- Tier Scores -->

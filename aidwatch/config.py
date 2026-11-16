@@ -67,6 +67,7 @@ class AppConfig(BaseModel):
     schedule: ScheduleConfig = Field(default_factory=ScheduleConfig)
     weights: WeightsConfig = Field(default_factory=WeightsConfig)
     tiers: Dict[str, int] = Field(default_factory=lambda: {"tier_1": 100, "tier_2": 70, "tier_3": 40})
+    max_age_hours: int = Field(default=48, ge=1)   # articles older than this are skipped; recency decays to 0 at this age
     interest_profile: str = ""
     themes: List[str] = Field(default_factory=list)
     industries: List[str] = Field(default_factory=list)

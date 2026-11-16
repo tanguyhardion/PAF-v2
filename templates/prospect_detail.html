@@ -11,6 +11,7 @@
         {% if company.is_target %} · <span class="text-brand-fg">Watched company</span>{% endif %}
       </p>
     </div>
+    {% if is_admin(request) %}
     <form method="post" action="/prospects/company/{{ company.company_key }}/delete"
           onsubmit="return confirm('Delete all signals and proposals about {{ company.company }}? This cannot be undone.')">
       <button type="submit" class="text-xs font-medium text-fg-3 hover:text-rose-400 bg-surface px-3 py-1.5 rounded-full inline-flex items-center gap-1.5 transition-colors"
@@ -18,6 +19,7 @@
         <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>Erase company data
       </button>
     </form>
+    {% endif %}
   </div>
 
   {% if proposals %}

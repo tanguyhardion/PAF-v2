@@ -14,7 +14,7 @@ def run_tests():
     print("✔ Config loaded successfully.")
 
     # 2. Canonical URL & Date Parser Test
-    from aidwatch.parser import canonicalize_url, is_older_than_48h
+    from aidwatch.parser import canonicalize_url, is_older_than
     test_url = "https://example.com/article?utm_source=twitter&utm_medium=social&id=123#comments"
     clean_url = canonicalize_url(test_url)
     assert "utm_source" not in clean_url
@@ -25,9 +25,10 @@ def run_tests():
     now = datetime.now(timezone.utc)
     old_date = now - timedelta(hours=50)
     recent_date = now - timedelta(hours=5)
-    assert is_older_than_48h(old_date, now) is True
-    assert is_older_than_48h(recent_date, now) is False
-    print("✔ 48-hour recency filter verified.")
+    assert is_older_than(old_date, 48, now) is True
+    assert is_older_than(recent_date, 48, now) is False
+    assert is_older_than(recent_date, 2, now) is True
+    print("✔ Max-age recency filter verified.")
 
     # 3. Database & FTS5 Test
     test_db = "test_aidwatch.db"

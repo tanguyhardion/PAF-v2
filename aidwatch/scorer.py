@@ -2,13 +2,13 @@ import json
 from datetime import datetime, timezone
 from typing import Dict, Any, Optional
 
-def compute_recency_score(published_at_utc: Optional[datetime], now_utc: Optional[datetime] = None) -> float:
+def compute_recency_score(published_at_utc: Optional[datetime], now_utc: Optional[datetime] = None,
+                          max_age_hours: float = 48.0) -> float:
     """
-    Recency score from 0 to 100 within a 48-hour window.
+    Recency score from 0 to 100, decaying linearly over max_age_hours (default 48).
     - 0 hours old: 100
-    - 24 hours old: 50
-    - 48 hours old: 0
-    - > 48 hours old: 0
+    - half of max_age_hours old: 50
+    - max_age_hours or older: 0
     If published date is unknown, defaults to 70.
     """
     if not published_at_utc:
@@ -21,11 +21,11 @@ def compute_recency_score(published_at_utc: Optional[datetime], now_utc: Optiona
 
     if age_hours <= 0:
         return 100.0
-    if age_hours >= 48.0:
+    if age_hours >= max_age_hours:
         return 0.0
 
-    # Linear decay: 100 * (1 - age / 48)
-    return round(100.0 * (1.0 - (age_hours / 48.0)), 1)
+    # Linear decay: 100 * (1 - age / max_age_hours)
+    return round(100.0 * (1.0 - (age_hours / max_age_hours)), 1)
 
 def compute_item_score(
     tier_name: str,
@@ -33,7 +33,8 @@ def compute_item_score(
     relevance_score: float,
     published_at_utc: Optional[datetime],
     weights_config: Any,
-    now_utc: Optional[datetime] = None
+    now_utc: Optional[datetime] = None,
+    max_age_hours: float = 48.0
 ) -> Dict[str, Any]:
     """
     Computes total score (0 - 100) and stores the exact weight breakdown:
@@ -47,7 +48,7 @@ def compute_item_score(
     rel_score = float(relevance_score)
 
     # 3. Recency score (0 - 100)
-    rec_score = compute_recency_score(published_at_utc, now_utc)
+    rec_score = compute_recency_score(published_at_utc, now_utc, max_age_hours)
 
     # Weights
     w_tier = getattr(weights_config, "tier", 0.30)

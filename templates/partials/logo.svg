@@ -1,15 +1,11 @@
 <svg viewBox="0 0 32 32" class="{{ logo_class|default('w-8 h-8') }}" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="AI & Data Watch">
   <!-- Tile -->
   <rect width="32" height="32" rx="9" fill="#86BC25"/>
-  <!-- Eye: the "watch" -->
-  <path d="M4.5 16.5C8 11 11.8 8.75 16 8.75S24 11 27.5 16.5C24 22 20.2 24.25 16 24.25S8 22 4.5 16.5Z"
-        stroke="#0B0B0C" stroke-width="2.2" stroke-linejoin="round"/>
-  <!-- Iris with rising bars: the "data" -->
-  <circle cx="16" cy="16.5" r="5.25" fill="#0B0B0C"/>
-  <rect x="13.1" y="16.6" width="1.6" height="2.7" rx="0.6" fill="#86BC25"/>
-  <rect x="15.2" y="14.2" width="1.6" height="5.1" rx="0.6" fill="#86BC25"/>
-  <rect x="17.3" y="12.9" width="1.6" height="6.4" rx="0.6" fill="#86BC25"/>
-  <!-- Spark: the "AI" -->
-  <path d="M25.5 3.25C25.8 5.35 26.65 6.2 28.75 6.5C26.65 6.8 25.8 7.65 25.5 9.75C25.2 7.65 24.35 6.8 22.25 6.5C24.35 6.2 25.2 5.35 25.5 3.25Z"
-        fill="#0B0B0C"/>
+  <g class="logo-lens">
+  <!-- Lens (watch) -->
+  <circle class="logo-ring" pathLength="100" transform="rotate(-90 14 14)" cx="14" cy="14" r="8.5" stroke="#0B0B0C" stroke-width="2.6"/>
+  <path class="logo-handle" pathLength="100" d="M20.6 20.6L26 26" stroke="#0B0B0C" stroke-width="3" stroke-linecap="round"/>
+  <!-- Sparkle (AI) -->
+  <path class="logo-spark" d="M14 8.4Q14.9 13.1 19.6 14Q14.9 14.9 14 19.6Q13.1 14.9 8.4 14Q13.1 13.1 14 8.4Z" fill="#0B0B0C"/>
+  </g>
 </svg>

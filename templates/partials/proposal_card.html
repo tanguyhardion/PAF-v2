@@ -27,6 +27,7 @@
       Service line: <span class="text-fg-3">{{ p.matched_offer or 'None' }}</span> ·
       AI draft (<span class="font-mono">{{ p.llm_model }}</span>) · {{ p.created_at | datetime }}
     </p>
+    {% if is_admin(request) %}
     <div class="flex items-center gap-1.5">
       <a href="/proposals/{{ p.id }}.md" class="h-8 px-3 inline-flex items-center gap-1.5 rounded-full text-xs font-medium text-fg-3 hover:text-fg hover:bg-ink/5 transition-colors">
         <i data-lucide="download" class="w-3.5 h-3.5"></i>Markdown
@@ -39,5 +40,6 @@
         </button>
       {% endfor %}
     </div>
+    {% endif %}
   </div>
 </article>

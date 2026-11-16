@@ -70,17 +70,53 @@ def _start_progress(triggered_by: str, job: str) -> None:
         }
 
 
+def start_run(triggered_by: str = "manual", jobs: tuple = ("news", "prospects")) -> bool:
+    """
+    Start a run on a background thread. The run lock is taken before returning, so every page
+    rendered from now on sees the run as in progress (no gap while the thread spins up).
+    Returns False when a run is already in progress.
+    """
+    if not _run_lock.acquire(blocking=False):
+        logger.warning("Ingestion job is already running.")
+        return False
+    try:
+        _mark_started(triggered_by, jobs)
+        threading.Thread(
+            target=_run_locked, args=(triggered_by, jobs), name="aidwatch-run", daemon=True
+        ).start()
+    except Exception:
+        _finish()
+        raise
+    return True
+
+
 def run_ingestion_job(triggered_by: str = "scheduled", jobs: tuple = ("news", "prospects")):
     """
     Runs the news pipeline and/or Prospect Watch, one after the other, under a single lock.
-    Prospect Watch only runs when enabled in config.
+    Prospect Watch only runs when enabled in config. Blocks until done (used by the scheduler).
     """
-    global _current_run, _last_run_info
     if not _run_lock.acquire(blocking=False):
         logger.warning("Ingestion job is already running.")
         return
+    _mark_started(triggered_by, jobs)
+    _run_locked(triggered_by, jobs)
 
+
+def _mark_started(triggered_by: str, jobs: tuple) -> None:
     _last_run_info["status"] = "RUNNING"
+    _start_progress(triggered_by, jobs[0] if jobs else "news")
+
+
+def _finish() -> None:
+    global _current_run
+    with _state_lock:
+        _current_run = None
+    _run_lock.release()
+
+
+def _run_locked(triggered_by: str, jobs: tuple) -> None:
+    """The body of a run; the caller already holds the run lock, which is released here."""
+    global _last_run_info
     try:
         result: Dict[str, Any] = {}
         if "news" in jobs:
@@ -104,9 +140,7 @@ def run_ingestion_job(triggered_by: str = "scheduled", jobs: tuple = ("news", "p
             "error": str(e)
         }
     finally:
-        with _state_lock:
-            _current_run = None
-        _run_lock.release()
+        _finish()
 
 def _cron(hour: int, minute: int) -> CronTrigger:
     # SCHEDULE_TIMEZONE (e.g. Europe/Paris) fixes the run time whatever the server's clock zone is

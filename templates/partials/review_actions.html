@@ -2,7 +2,7 @@
 {% set status_styles = {'pending': 'chip-warning', 'approved': 'chip-success', 'rejected': 'chip-danger'} %}
 <div id="review-actions-{{ item.id }}" class="flex flex-wrap items-center gap-1.5">
   <span class="chip {{ status_styles.get(item.review_status, '') }}">{{ item.review_status | title }}</span>
-  {% for action, label, icon in [('approved', 'Approve', 'check'), ('rejected', 'Reject', 'x'), ('pending', 'Back to pending', 'undo-2')] if action != item.review_status %}
+  {% for action, label, icon in [('rejected', 'Reject', 'x'), ('approved', 'Approve', 'check'), ('pending', 'Back to pending', 'undo-2')] if action != item.review_status %}
     <button type="button" hx-post="/items/{{ item.id }}/review" hx-vals='{"status": "{{ action }}"}'
             hx-target="#review-actions-{{ item.id }}" hx-swap="outerHTML"
             class="h-8 px-3 inline-flex items-center gap-1.5 rounded-full text-xs font-medium transition-colors

@@ -11,7 +11,7 @@ from typing import Optional
 from dotenv import load_dotenv
 load_dotenv()
 
-from fastapi import FastAPI, Request, Query, BackgroundTasks, Depends, Form
+from fastapi import FastAPI, Request, Query, Depends, Form
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
 from starlette.middleware.sessions import SessionMiddleware
 from fastapi.staticfiles import StaticFiles
@@ -90,7 +90,7 @@ from aidwatch.newsletter import (
 from aidwatch.prospects import heat_score, country_name, COUNTRIES
 from aidwatch.scheduler import (
     init_scheduler,
-    run_ingestion_job,
+    start_run,
     get_scheduler_status,
     get_current_run,
     get_next_run_time,
@@ -179,6 +179,8 @@ templates.env.filters["parse_json"] = parse_json
 templates.env.globals["is_admin"] = is_admin
 # Pending count for the Review badge in the header (admins only)
 templates.env.globals["pending_review_count"] = lambda: get_review_counts()["pending"]
+# Live run state for the header's Run now button, so every page renders it correctly on load
+templates.env.globals["run_status"] = get_scheduler_status
 
 
 def _to_datetime(value) -> Optional[datetime]:
@@ -677,14 +679,12 @@ async def logout(request: Request):
     return RedirectResponse("/", status_code=303)
 
 @app.post("/run", response_class=HTMLResponse, dependencies=[Depends(require_admin)])
-async def trigger_run(request: Request, background_tasks: BackgroundTasks):
-    status = get_scheduler_status()
-    if not status.get("is_running"):
-        background_tasks.add_task(run_ingestion_job, triggered_by="manual")
+async def trigger_run(request: Request):
+    start_run(triggered_by="manual")
     return templates.TemplateResponse(
         request=request,
         name="partials/run_button.html",
-        context={"status": {"is_running": True}}
+        context={"status": get_scheduler_status()}
     )
 
 @app.get("/run/status", response_class=HTMLResponse)
@@ -909,9 +909,8 @@ async def prospect_delete(key: str):
 
 
 @app.post("/prospects/run", response_class=HTMLResponse, dependencies=[Depends(require_admin)])
-async def prospects_run(request: Request, background_tasks: BackgroundTasks):
-    if not get_scheduler_status().get("is_running"):
-        background_tasks.add_task(run_ingestion_job, triggered_by="manual", jobs=("prospects",))
+async def prospects_run(request: Request):
+    start_run(triggered_by="manual", jobs=("prospects",))
     return HTMLResponse(
         '<span class="chip chip-brand">Prospect Watch started · follow it on <a class="underline" href="/runs">Runs</a></span>'
     )

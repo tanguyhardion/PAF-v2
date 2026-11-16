@@ -372,7 +372,8 @@
       ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
     }
 
-    /* Form fields: filled, borderless, soft lift on focus */
+    /* Form fields: filled and borderless at rest; on focus a neutral border and faint ring outline the field,
+       since its focused fill is the same color as the cards it usually sits on */
     .field {
       width: 100%;
       background-color: rgb(var(--elevated));
@@ -388,7 +389,8 @@
     .field:focus {
       outline: none;
       background-color: rgb(var(--surface));
-      box-shadow: 0 4px 14px -6px rgb(0 0 0 / 0.18);
+      border-color: rgb(var(--ink) / 0.22);
+      box-shadow: 0 0 0 3px rgb(var(--ink) / 0.05), 0 4px 14px -6px rgb(0 0 0 / 0.18);
     }
     textarea.field { line-height: 1.6; }
     .field-sm { padding: 0.375rem 0.75rem; border-radius: 0.625rem; }
@@ -568,8 +570,11 @@
             <i data-lucide="log-out" class="w-4 h-4"></i>
           </button>
         </form>
-        <div id="run-button-container" hx-get="/run/status" hx-trigger="every 5s">
-          {% include "partials/run_button.html" %}
+        {# Rendered from the live run state on every page; refreshed by polling, and at once when the page
+           is shown again from the back/forward cache or the tab becomes visible #}
+        <div id="run-button-container" hx-get="/run/status"
+             hx-trigger="every 2s, pageshow[persisted] from:window, visibilitychange[document.visibilityState === 'visible'] from:document">
+          {% with status = run_status() %}{% include "partials/run_button.html" %}{% endwith %}
         </div>
         {% elif active_page != 'login' %}
         <a href="/login?next={{ request.url.path | urlencode }}"

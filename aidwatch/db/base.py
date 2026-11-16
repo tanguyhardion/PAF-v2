@@ -9,6 +9,13 @@ from typing import Any, Dict, List, Optional
 
 REVIEW_STATUSES = ("pending", "approved", "rejected")
 
+# Feed orderings: key -> ORDER BY clause (same SQL on SQLite and PostgreSQL)
+ITEM_SORTS = {
+    "score": "total_score DESC, id DESC",
+    "newest": "published_at DESC, id DESC",
+    "oldest": "published_at ASC, id ASC",
+}
+
 
 class _Backend(ABC):
     @abstractmethod
@@ -33,6 +40,7 @@ class _Backend(ABC):
         date_from: Optional[str] = None,
         review_status: Optional[str] = None,
         hide_rejected: bool = False,
+        sort: str = "score",
     ) -> List[Dict[str, Any]]: ...
 
     @abstractmethod

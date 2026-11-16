@@ -87,7 +87,52 @@ def time_since(value) -> str:
     return format_duration(max((now - dt).total_seconds(), 0))
 
 
+def _published(value) -> Optional[datetime]:
+    """A stored publication timestamp (ISO, usually UTC) as a local, naive datetime."""
+    dt = _to_datetime(value)
+    if dt and dt.tzinfo:
+        dt = dt.astimezone().replace(tzinfo=None)
+    return dt
+
+
+def pub_date(value) -> str:
+    dt = _published(value)
+    return dt.strftime("%Y-%m-%d") if dt else "—"
+
+
+def age(value) -> str:
+    """How long ago something was published: "just now", "5h ago", "3d ago", "2mo ago"."""
+    dt = _published(value)
+    if not dt:
+        return ""
+    seconds = max((datetime.now() - dt).total_seconds(), 0)
+    if seconds < 3600:
+        return "just now"
+    if seconds < 86400:
+        return f"{int(seconds // 3600)}h ago"
+    days = int(seconds // 86400)
+    if days < 60:
+        return f"{days}d ago"
+    return f"{days // 30}mo ago"
+
+
+def day_label(value) -> str:
+    """Heading for a day group in the feed: "Today", "Yesterday", or e.g. "Mon 9 Nov 2026"."""
+    dt = _published(value)
+    if not dt:
+        return "Unknown date"
+    delta = (datetime.now().date() - dt.date()).days
+    if delta == 0:
+        return "Today"
+    if delta == 1:
+        return "Yesterday"
+    return f"{dt:%a} {dt.day} {dt:%b %Y}"
+
+
 templates.env.filters.update({
+    "pub_date": pub_date,
+    "age": age,
+    "day_label": day_label,
     "parse_json": parse_json,
     "datetime": format_datetime,
     "duration": format_duration,

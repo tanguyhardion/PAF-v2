@@ -16,7 +16,7 @@ import os
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
-from aidwatch.db.base import REVIEW_STATUSES, _Backend
+from aidwatch.db.base import ITEM_SORTS, REVIEW_STATUSES, _Backend
 from aidwatch.db.postgres import PostgresBackend
 from aidwatch.db.sqlite import SQLiteBackend
 from aidwatch.security import is_production
@@ -101,10 +101,13 @@ def get_items(
     date_from: Optional[str] = None,
     review_status: Optional[str] = None,
     hide_rejected: bool = False,
+    sort: str = "score",
 ) -> List[Dict[str, Any]]:
-    """review_status keeps one status; hide_rejected drops rejected signals (the public feed)."""
+    """review_status keeps one status; hide_rejected drops rejected signals (the public feed).
+    sort is one of ITEM_SORTS: best score first (default), newest or oldest publication first."""
     return get_backend(db_path).get_items(
-        query, theme, industry, date, min_score, limit, offset, date_from, review_status, hide_rejected
+        query, theme, industry, date, min_score, limit, offset, date_from, review_status, hide_rejected,
+        sort if sort in ITEM_SORTS else "score",
     )
 
 

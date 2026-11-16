@@ -3,7 +3,7 @@
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
-from aidwatch.db.base import _Backend
+from aidwatch.db.base import ITEM_SORTS, _Backend
 
 
 class PostgresBackend(_Backend):
@@ -183,6 +183,7 @@ class PostgresBackend(_Backend):
         date_from: Optional[str] = None,
         review_status: Optional[str] = None,
         hide_rejected: bool = False,
+        sort: str = "score",
     ) -> List[Dict[str, Any]]:
         conn = self._get_conn()
         try:
@@ -223,7 +224,7 @@ class PostgresBackend(_Backend):
             sql = f"""
                 SELECT * FROM items
                 {where}
-                ORDER BY total_score DESC, id DESC
+                ORDER BY {ITEM_SORTS.get(sort, ITEM_SORTS["score"])}
                 LIMIT %s OFFSET %s
             """
             params.extend([limit, offset])

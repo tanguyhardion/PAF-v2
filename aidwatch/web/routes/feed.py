@@ -17,6 +17,7 @@ router = APIRouter()
 
 PERIODS = {"latest": "Latest day", "7d": "Last 7 days", "all": "All time"}
 SCORE_THRESHOLDS = {"0": "Any", "50": "50+", "70": "70+", "85": "85+"}
+SORTS = {"score": "Best score", "newest": "Newest first", "oldest": "Oldest first"}
 DIGEST_EXTENSIONS = ["tables", "fenced_code"]
 
 
@@ -47,6 +48,8 @@ async def index(request: Request):
             "industries": tags["industries"],
             "periods": PERIODS,
             "score_thresholds": SCORE_THRESHOLDS,
+            "sorts": SORTS,
+            "sort": "score",
             "digests": digests,
             "current_digest": current,
             "current_digest_html": safe_markdown(current["markdown_content"], DIGEST_EXTENSIONS) if current else "",
@@ -64,14 +67,18 @@ async def list_items(
     date: Optional[str] = Query(None),
     min_score: Optional[float] = Query(None),
     period: Optional[str] = Query(None),
+    sort: Optional[str] = Query(None),
 ):
     # An explicit date wins; otherwise the period decides the window
     window = {"date": date} if date else resolve_period(period)
+    sort = sort if sort in SORTS else "score"
     items = get_items(
         query=query, theme=theme, industry=industry, min_score=min_score,
-        limit=50, hide_rejected=True, **window,
+        limit=50, hide_rejected=True, sort=sort, **window,
     )
-    return templates.TemplateResponse(request=request, name="partials/item_list.html", context={"items": items})
+    return templates.TemplateResponse(
+        request=request, name="partials/item_list.html", context={"items": items, "sort": sort}
+    )
 
 
 @router.get("/items/{item_id}", response_class=HTMLResponse)

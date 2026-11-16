@@ -4,7 +4,7 @@ import sqlite3
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
-from aidwatch.db.base import _Backend
+from aidwatch.db.base import ITEM_SORTS, _Backend
 
 
 class SQLiteBackend(_Backend):
@@ -158,6 +158,7 @@ class SQLiteBackend(_Backend):
         date_from: Optional[str] = None,
         review_status: Optional[str] = None,
         hide_rejected: bool = False,
+        sort: str = "score",
     ) -> List[Dict[str, Any]]:
         conn = self._connect()
         c = conn.cursor()
@@ -193,7 +194,7 @@ class SQLiteBackend(_Backend):
         sql = f"""
             SELECT items.* FROM items
             {where}
-            ORDER BY items.total_score DESC, items.id DESC
+            ORDER BY {ITEM_SORTS.get(sort, ITEM_SORTS["score"])}
             LIMIT ? OFFSET ?
         """
         params.extend([limit, offset])

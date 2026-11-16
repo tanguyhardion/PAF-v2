@@ -35,6 +35,7 @@
         {{ dropdown("theme", [("all", "All")] + themes | list, "all", label="Theme") }}
         {{ dropdown("industry", [("all", "All")] + industries | list, "all", label="Industry") }}
         {{ dropdown("min_score", score_thresholds, "0", label="Score") }}
+        {{ dropdown("sort", sorts, sort, label="Sort") }}
       </div>
     </form>
 

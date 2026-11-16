@@ -19,7 +19,7 @@ from aidwatch.parser import (
     canonicalize_url,
     parse_date_to_utc,
     is_older_than_48h,
-    extract_article_text,
+    extract_article,
 )
 from aidwatch.scorer import compute_item_score
 from aidwatch.llm import LLMClient
@@ -307,8 +307,14 @@ class IngestionPipeline:
 
             report({"current_item": raw_title})
 
-            # Extract clean body text
-            clean_text = extract_article_text(canonical_url, fallback_snippet=item.get("snippet", ""))
+            # Extract clean body text, and the publication date from the page when the source gave none
+            # (scraped listing pages have no dates, so old articles would otherwise pass as new)
+            clean_text, page_date = extract_article(canonical_url, fallback_snippet=item.get("snippet", ""))
+            if published_dt is None and page_date is not None:
+                published_dt = page_date
+                if is_older_than_48h(published_dt, now_utc):
+                    logger.info(f"Skipping {canonical_url}: published {published_dt.date()}, older than 48h")
+                    continue
 
             # 4. LLM Analysis
             llm_result = None

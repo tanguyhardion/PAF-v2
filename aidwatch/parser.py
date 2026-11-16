@@ -1,6 +1,6 @@
 import urllib.parse
 from datetime import datetime, timezone, timedelta
-from typing import Optional, Any
+from typing import Optional, Any, Tuple
 import trafilatura
 
 from aidwatch.net import fetch_text
@@ -82,18 +82,30 @@ def is_older_than_48h(dt: Optional[datetime], now_utc: Optional[datetime] = None
     cutoff = now_utc - timedelta(hours=48)
     return dt < cutoff
 
-def extract_article_text(url: str, fallback_snippet: str = "") -> str:
+def extract_article(url: str, fallback_snippet: str = "") -> Tuple[str, Optional[datetime]]:
     """
-    Fetches the article and extracts boilerplate-free clean text with trafilatura.
-    Falls back to provided snippet if extraction fails or empty, or if the link (which comes from a
-    feed or a search result) does not point to the public internet.
+    Fetches the article once and returns (clean text, publication date).
+    The text is boilerplate-free (trafilatura) and falls back to the snippet if extraction fails, is empty,
+    or the link (which comes from a feed or a search result) does not point to the public internet.
+    The date comes from the page's metadata (meta tags, JSON-LD, URL...) and is None when the page gives none.
     """
+    text, published = "", None
     try:
         downloaded = fetch_text(url, ARTICLE_USER_AGENT, public_only=True, accept="text/html,*/*")
         if downloaded:
             extracted = trafilatura.extract(downloaded, include_comments=False, include_tables=False)
             if extracted and len(extracted.strip()) > 100:
-                return extracted.strip()
+                text = extracted.strip()
+            try:
+                meta = trafilatura.extract_metadata(downloaded)
+                published = parse_date_to_utc(meta.date) if meta and meta.date else None
+            except Exception:
+                published = None
     except Exception:
         pass
-    return fallback_snippet.strip()
+    return text or fallback_snippet.strip(), published
+
+
+def extract_article_text(url: str, fallback_snippet: str = "") -> str:
+    """Clean article text only; see extract_article."""
+    return extract_article(url, fallback_snippet)[0]

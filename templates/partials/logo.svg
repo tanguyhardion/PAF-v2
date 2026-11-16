@@ -1,9 +1,11 @@
 <svg viewBox="0 0 32 32" class="{{ logo_class|default('w-8 h-8') }}" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="AI & Data Watch">
   <!-- Tile -->
   <rect width="32" height="32" rx="9" fill="#86BC25"/>
+  <g class="logo-lens">
   <!-- Lens (watch) -->
-  <circle cx="14" cy="14" r="8.5" stroke="#0B0B0C" stroke-width="2.6"/>
-  <path d="M20.6 20.6L26 26" stroke="#0B0B0C" stroke-width="3" stroke-linecap="round"/>
+  <circle class="logo-ring" pathLength="100" transform="rotate(-90 14 14)" cx="14" cy="14" r="8.5" stroke="#0B0B0C" stroke-width="2.6"/>
+  <path class="logo-handle" pathLength="100" d="M20.6 20.6L26 26" stroke="#0B0B0C" stroke-width="3" stroke-linecap="round"/>
   <!-- Sparkle (AI) -->
-  <path d="M14 8.4Q14.9 13.1 19.6 14Q14.9 14.9 14 19.6Q13.1 14.9 8.4 14Q13.1 13.1 14 8.4Z" fill="#0B0B0C"/>
+  <path class="logo-spark" d="M14 8.4Q14.9 13.1 19.6 14Q14.9 14.9 14 19.6Q13.1 14.9 8.4 14Q13.1 13.1 14 8.4Z" fill="#0B0B0C"/>
+  </g>
 </svg>

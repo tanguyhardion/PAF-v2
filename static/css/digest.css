@@ -12,9 +12,9 @@
 .digest-prose > p:first-of-type {
   color: rgb(var(--fg-3));
   font-size: 0.875rem;
-  margin-bottom: 1rem;
+  margin-bottom: 0.5rem;
 }
-.digest-prose hr { border: 0; height: 0; margin: 1.5rem 0 1.75rem 0; }
+.digest-prose hr { border: 0; height: 0; margin: 0; }
 /* Theme headings render as brand chips */
 .digest-prose h2 {
   display: inline-flex;
@@ -24,9 +24,12 @@
   background-color: rgb(var(--brand) / 0.14);
   padding: 0.25rem 0.75rem;
   border-radius: 9999px;
-  margin-top: 2.25rem;
+  margin-top: 1.75rem;
   margin-bottom: 0.25rem;
 }
+
+/* Archive + table of contents column: keep its content clear of the scrollbar */
+.digest-sidebar { padding-right: 0.75rem; }
 .digest-prose h3 {
   font-size: 1.0625rem;
   font-weight: 600;

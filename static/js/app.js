@@ -25,16 +25,22 @@
     });
   }
 
-  // Same-page switch: move the thumb into `pill`, animated where View Transitions are supported
+  // Same-page switch: move the thumb into `pill` and slide it there. This is a plain Web Animation
+  // (not a View Transition, which blocks clicks while it runs), so tabs can be switched back and forth instantly.
   window.movePillThumb = function (pill, update) {
     const thumb = pill.closest('[data-pills]').querySelector('.pill-thumb');
-    const apply = () => { if (thumb) pill.prepend(thumb); if (update) update(); };
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (document.startViewTransition && !reduced && thumb && thumb.parentElement !== pill) {
-      document.startViewTransition(apply);
-    } else {
-      apply();
-    }
+    const animate = thumb && !reduced && thumb.parentElement !== pill;
+    const from = animate ? thumb.getBoundingClientRect() : null;
+    if (thumb) pill.prepend(thumb);
+    if (update) update();
+    if (!animate) return;
+    thumb.getAnimations().forEach((a) => a.cancel());
+    const to = thumb.getBoundingClientRect();
+    thumb.animate([
+      { transformOrigin: 'top left', transform: `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${from.width / to.width}, ${from.height / to.height})` },
+      { transformOrigin: 'top left', transform: 'none' },
+    ], { duration: 350, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
   };
 
   /* ── Theme: an explicit choice is remembered; otherwise follow the device, live ── */

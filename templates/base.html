@@ -31,7 +31,7 @@
   <!-- Header / Navigation: floating bar -->
   <header class="sticky top-0 z-30 px-3 sm:px-4 pt-3">
     <div class="max-w-6xl mx-auto h-14 pl-3 pr-2 flex items-center justify-between rounded-2xl bg-surface/75 backdrop-blur-xl shadow-[0_1px_2px_rgb(0_0_0/0.04),0_8px_24px_-12px_rgb(0_0_0/0.12)] dark:shadow-[0_8px_24px_-12px_rgb(0_0_0/0.8)]">
-      <div class="flex items-center gap-6">
+      <div class="flex items-center gap-3 sm:gap-6">
         <a href="/" class="logo-link flex items-center gap-2.5 text-fg" aria-label="AI & Data Watch home">
           {% with logo_class='w-8 h-8 shrink-0' %}{% include "partials/logo.svg" %}{% endwith %}
           <span class="text-[15px] font-semibold tracking-tight text-fg whitespace-nowrap">
@@ -69,6 +69,33 @@
           </a>
           {% endif %}
         </nav>
+        <nav class="lg:hidden flex items-center gap-0.5 sm:gap-1" aria-label="Main">
+          <a href="/" class="grid place-items-center w-8 sm:w-9 h-9 rounded-full hover:bg-ink/5 transition-colors {% if active_page == 'overview' or not active_page %}text-fg{% else %}text-fg-3 hover:text-fg{% endif %}" title="Overview" aria-label="Overview">
+            <i data-lucide="sparkles" class="w-4 h-4"></i>
+          </a>
+          <a href="/feed" class="grid place-items-center w-8 sm:w-9 h-9 rounded-full hover:bg-ink/5 transition-colors {% if active_page == 'feed' %}text-fg{% else %}text-fg-3 hover:text-fg{% endif %}" title="Feed &amp; Digest" aria-label="Feed &amp; Digest">
+            <i data-lucide="newspaper" class="w-4 h-4"></i>
+          </a>
+          <a href="/prospects" class="grid place-items-center w-8 sm:w-9 h-9 rounded-full hover:bg-ink/5 transition-colors {% if active_page == 'prospects' %}text-fg{% else %}text-fg-3 hover:text-fg{% endif %}" title="Prospects" aria-label="Prospects">
+            <i data-lucide="telescope" class="w-4 h-4"></i>
+          </a>
+          {% if is_admin(request) %}
+          <a href="/review" class="grid place-items-center w-8 sm:w-9 h-9 rounded-full hover:bg-ink/5 transition-colors {% if active_page == 'review' %}text-fg{% else %}text-fg-3 hover:text-fg{% endif %}" title="Review" aria-label="Review">
+            <i data-lucide="list-checks" class="w-4 h-4"></i>
+          </a>
+          <a href="/newsletters" class="grid place-items-center w-8 sm:w-9 h-9 rounded-full hover:bg-ink/5 transition-colors {% if active_page == 'newsletters' %}text-fg{% else %}text-fg-3 hover:text-fg{% endif %}" title="Newsletter" aria-label="Newsletter">
+            <i data-lucide="mail" class="w-4 h-4"></i>
+          </a>
+          {% endif %}
+          <a href="/runs" class="grid place-items-center w-8 sm:w-9 h-9 rounded-full hover:bg-ink/5 transition-colors {% if active_page == 'runs' %}text-fg{% else %}text-fg-3 hover:text-fg{% endif %}" title="Runs" aria-label="Runs">
+            <i data-lucide="history" class="w-4 h-4"></i>
+          </a>
+          {% if is_admin(request) %}
+          <a href="/settings" class="grid place-items-center w-8 sm:w-9 h-9 rounded-full hover:bg-ink/5 transition-colors {% if active_page == 'settings' %}text-fg{% else %}text-fg-3 hover:text-fg{% endif %}" title="Settings" aria-label="Settings">
+            <i data-lucide="settings" class="w-4 h-4"></i>
+          </a>
+          {% endif %}
+        </nav>
       </div>
 
       <!-- Actions & Trigger -->
@@ -79,27 +106,7 @@
           <i data-lucide="sun" class="w-4 h-4 hidden dark:block"></i>
           <i data-lucide="moon" class="w-4 h-4 block dark:hidden"></i>
         </button>
-        <a href="/feed" class="lg:hidden grid place-items-center w-8 sm:w-9 h-9 text-fg-3 hover:text-fg rounded-full hover:bg-ink/5 transition-colors" title="Feed &amp; Digest">
-          <i data-lucide="rss" class="w-4 h-4"></i>
-        </a>
-        <a href="/prospects" class="lg:hidden grid place-items-center w-8 sm:w-9 h-9 text-fg-3 hover:text-fg rounded-full hover:bg-ink/5 transition-colors" title="Prospects">
-          <i data-lucide="radar" class="w-4 h-4"></i>
-        </a>
         {% if is_admin(request) %}
-        <a href="/review" class="lg:hidden grid place-items-center w-8 sm:w-9 h-9 text-fg-3 hover:text-fg rounded-full hover:bg-ink/5 transition-colors" title="Review">
-          <i data-lucide="list-checks" class="w-4 h-4"></i>
-        </a>
-        <a href="/newsletters" class="lg:hidden grid place-items-center w-8 sm:w-9 h-9 text-fg-3 hover:text-fg rounded-full hover:bg-ink/5 transition-colors" title="Newsletter">
-          <i data-lucide="mail" class="w-4 h-4"></i>
-        </a>
-        {% endif %}
-        <a href="/runs" class="lg:hidden grid place-items-center w-8 sm:w-9 h-9 text-fg-3 hover:text-fg rounded-full hover:bg-ink/5 transition-colors" title="Runs">
-          <i data-lucide="activity" class="w-4 h-4"></i>
-        </a>
-        {% if is_admin(request) %}
-        <a href="/settings" class="lg:hidden grid place-items-center w-8 sm:w-9 h-9 text-fg-3 hover:text-fg rounded-full hover:bg-ink/5 transition-colors" title="Settings">
-          <i data-lucide="settings" class="w-4 h-4"></i>
-        </a>
         {# On mobile, logging out lives on the Settings page to keep the header on one line #}
         <form method="post" action="/logout" class="hidden lg:block">
           <button type="submit" class="grid place-items-center w-9 h-9 text-fg-3 hover:text-fg rounded-full hover:bg-ink/5 transition-colors" title="Log out" aria-label="Log out">

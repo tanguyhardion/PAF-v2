@@ -10,10 +10,21 @@ from typing import Any, Dict, List, Optional
 REVIEW_STATUSES = ("pending", "approved", "rejected")
 
 # Feed orderings: key -> ORDER BY clause (same SQL on SQLite and PostgreSQL)
+# Items whose publication date is unknown store the time they were found, so date orderings put them last
+_UNDATED_LAST = "(COALESCE(date_source, '') = 'unknown')"
 ITEM_SORTS = {
     "score": "total_score DESC, id DESC",
-    "newest": "published_at DESC, id DESC",
-    "oldest": "published_at ASC, id ASC",
+    "newest": f"{_UNDATED_LAST}, published_at DESC, id DESC",
+    "oldest": f"{_UNDATED_LAST}, published_at ASC, id ASC",
+}
+
+# Columns that may be missing from older databases, added by _Backend.init_provenance_columns
+PROVENANCE_COLUMNS = {
+    # Where the publication date came from (parser.DATE_SOURCES), when the item was found, the search that found it
+    "items": ("date_source", "found_at", "found_via"),
+    "prospect_signals": ("date_source",),
+    # Counts of what a run collected and why items were skipped (JSON)
+    "ingestion_runs": ("stats",),
 }
 
 
@@ -87,6 +98,18 @@ class _Backend(ABC):
     @abstractmethod
     def _query(self, sql: str, params: tuple = (), mode: str = "all") -> Any:
         """Run one statement. mode: "all" -> list of dicts, "one" -> dict|None, "id" -> new row id, "count" -> rowcount."""
+
+    @abstractmethod
+    def _add_column(self, table: str, column: str) -> None:
+        """Add a nullable TEXT column if the table does not have it yet."""
+
+    def init_provenance_columns(self) -> None:
+        for table, columns in PROVENANCE_COLUMNS.items():
+            for column in columns:
+                self._add_column(table, column)
+
+    def set_run_stats(self, run_id: int, stats_json: str) -> None:
+        self._query("UPDATE ingestion_runs SET stats = ? WHERE id = ?", (stats_json, run_id), "none")
 
     # ── Review workflow ─────────────────────────────────────────────────────
     def set_item_review(self, item_id: int, status: str, reviewed_at: Optional[str]) -> None:

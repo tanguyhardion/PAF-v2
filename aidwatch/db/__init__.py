@@ -11,6 +11,7 @@ The rest of the app only uses the functions below. The optional `db_path` parame
 SQLite backend and ignored by Postgres. Shared SQL lives in base.py.
 """
 
+import json
 import logging
 import os
 from datetime import datetime
@@ -72,6 +73,7 @@ def init_db(db_path: Optional[str] = None) -> None:
         _backend.init_prospect_tables()
         _backend.init_newsletter_tables()
         _backend.init_briefing_tables()
+        _backend.init_provenance_columns()
     except Exception as e:
         if isinstance(_backend, SQLiteBackend) or is_production():
             raise
@@ -81,6 +83,7 @@ def init_db(db_path: Optional[str] = None) -> None:
         _backend.init_prospect_tables()
         _backend.init_newsletter_tables()
         _backend.init_briefing_tables()
+        _backend.init_provenance_columns()
 
 
 # ── Overviews ────────────────────────────────────────────────────────────────
@@ -105,8 +108,12 @@ def is_url_ingested(canonical_url: str, db_path: Optional[str] = None) -> bool:
     return get_backend(db_path).is_url_ingested(canonical_url)
 
 
+# Item fields added later; callers that do not set them store NULL
+_ITEM_OPTIONAL_FIELDS = {"date_source": None, "found_at": None, "found_via": None}
+
+
 def insert_item(item_data: Dict[str, Any], db_path: Optional[str] = None) -> Optional[int]:
-    return get_backend(db_path).insert_item(item_data)
+    return get_backend(db_path).insert_item({**_ITEM_OPTIONAL_FIELDS, **item_data})
 
 
 def get_items(
@@ -245,6 +252,11 @@ def finish_ingestion_run(
 ) -> None:
     """Update an ingestion_runs row with the final status."""
     get_backend().finish_ingestion_run(run_id, finished_at, status, items_ingested, errors_logged, llm_usage)
+
+
+def set_run_stats(run_id: int, stats: Dict[str, Any]) -> None:
+    """Store what a run collected and why items were skipped (shown on the Runs page)."""
+    get_backend().set_run_stats(run_id, json.dumps(stats))
 
 
 def get_ingestion_runs(limit: int = 50) -> List[Dict[str, Any]]:

@@ -36,7 +36,12 @@
         <div class="flex flex-wrap items-center gap-2">
           <span class="chip chip-brand">{{ s.signal_type | replace('_', ' ') | replace('m and a', 'M&A') | title }}</span>
           <span class="chip font-mono" title="Confidence">{{ s.confidence }}/100</span>
-          <span class="text-xs text-fg-3 font-mono">{{ (s.published_at or s.created_at) | datetime }}</span>
+          {% if s.published_at %}
+            <span class="text-xs text-fg-3 font-mono">{{ s.published_at | datetime }}</span>
+            {% if s.date_source == 'search' %}<span class="text-xs text-fg-4" title="The article's own date could not be read (robots.txt, a text-and-data-mining reservation, or no date on the page), so this is when the search engine found it">search date, not verified</span>{% endif %}
+          {% else %}
+            <span class="text-xs text-fg-3" title="Found {{ s.created_at | datetime }}">Date unknown</span>
+          {% endif %}
         </div>
         <h3 class="font-medium text-fg">{{ s.title }}</h3>
         <p class="text-sm text-fg-2">{{ s.summary }}</p>

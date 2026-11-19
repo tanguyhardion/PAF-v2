@@ -9,7 +9,7 @@ from fastapi.templating import Jinja2Templates
 
 from aidwatch.auth import is_admin
 from aidwatch.config import format_offers, format_targets
-from aidwatch.db import get_review_counts
+from aidwatch.db import get_ingestion_runs, get_review_counts
 from aidwatch.prospects import country_name
 from aidwatch.scheduler import get_scheduler_status
 
@@ -95,6 +95,47 @@ def _published(value) -> Optional[datetime]:
     return dt
 
 
+# Where a signal's publication date came from (see parser.choose_published_date), for admins' tooltips
+DATE_ORIGINS = {
+    "article": "date from the article itself",
+    "feed": "date from the source's feed (the article gives none)",
+    "search": "date from the search engine (not confirmed by the article)",
+}
+# An article published this long before it was found is flagged as resurfaced
+RESURFACED_AFTER_DAYS = 7
+
+
+def date_origin(item: dict) -> str:
+    """ " · date from the article itself · found 2026-11-20", or "" for items stored before dates were tracked."""
+    parts = [DATE_ORIGINS[item["date_source"]]] if item.get("date_source") in DATE_ORIGINS else []
+    if item.get("found_at"):
+        parts.append(f"found {pub_date(item['found_at'])}")
+    if item.get("found_via"):
+        parts.append(f"via {item['found_via']}")
+    return "".join(f" · {p}" for p in parts)
+
+
+def resurfaced(item: dict) -> bool:
+    """True when the article was published well before it was found: old news that came back."""
+    if item.get("date_source") in (None, "unknown"):
+        return False
+    published, found = _published(item.get("published_at")), _published(item.get("found_at"))
+    return bool(published and found) and (found - published).days >= RESURFACED_AFTER_DAYS
+
+
+def item_day_label(item: dict) -> str:
+    """Timeline heading for an item: its publication day, or "Date unknown"."""
+    return "Date unknown" if item.get("date_source") == "unknown" else day_label(item.get("published_at"))
+
+
+def last_feed_update() -> Optional[str]:
+    """When the latest successful news run finished (Prospect Watch runs do not update the feed)."""
+    for run in get_ingestion_runs(limit=20):
+        if run.get("status") == "SUCCESS" and not (run.get("triggered_by") or "").startswith("prospects-"):
+            return run.get("finished_at")
+    return None
+
+
 def pub_date(value) -> str:
     dt = _published(value)
     return dt.strftime("%Y-%m-%d") if dt else "—"
@@ -133,6 +174,9 @@ templates.env.filters.update({
     "pub_date": pub_date,
     "age": age,
     "day_label": day_label,
+    "item_day_label": item_day_label,
+    "date_origin": date_origin,
+    "resurfaced": resurfaced,
     "parse_json": parse_json,
     "datetime": format_datetime,
     "duration": format_duration,
@@ -151,6 +195,8 @@ templates.env.globals.update({
     "pending_review_count": lambda: get_review_counts()["pending"],
     # Live run state for the header's Run now button, so every page renders it correctly on load
     "run_status": get_scheduler_status,
+    # Footer for visitors, who cannot open the Runs page
+    "last_feed_update": last_feed_update,
     # Versioned asset URLs: {{ static("css/base.css") }}
     "static": static_url,
 })

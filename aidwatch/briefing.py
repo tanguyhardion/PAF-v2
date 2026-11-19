@@ -23,6 +23,7 @@ from pydantic import BaseModel, Field
 
 from aidwatch.config import AppConfig, load_config
 from aidwatch.db import get_items, get_latest_item_date, save_briefing
+from aidwatch.diversity import cap_per_source
 from aidwatch.llm import LLMClient
 from aidwatch.security import is_web_url, safe_markdown
 
@@ -83,15 +84,9 @@ def resolve_window(period: str) -> Dict[str, Any]:
 
 
 def _pick_signals(filters: Dict[str, Any]) -> List[Dict[str, Any]]:
-    """Best signals of the window, at most PER_SOURCE per source."""
-    picked, per_source = [], defaultdict(int)
-    for it in get_items(limit=MAX_SOURCES * 4, hide_rejected=True, sort="score", **filters):
-        if per_source[it["source_name"]] < PER_SOURCE:
-            per_source[it["source_name"]] += 1
-            picked.append(it)
-        if len(picked) >= MAX_SOURCES:
-            break
-    return picked
+    """Best signals of the window, at most PER_SOURCE per source (all web-search finds count as one source)."""
+    return cap_per_source(get_items(limit=MAX_SOURCES * 4, hide_rejected=True, sort="score", **filters),
+                          MAX_SOURCES, PER_SOURCE)
 
 
 def _group_by_theme(items: List[Dict[str, Any]]) -> List[Tuple[str, List[Dict[str, Any]]]]:
@@ -193,7 +188,8 @@ def generate_briefing(
         "body": "\n\n".join(f"## {s['heading']}\n\n{s['text']}" for s in sections),
         "sources_json": json.dumps([
             {"id": it["id"], "title": it["title"], "url": it["canonical_url"], "source": it["source_name"],
-             "published_at": it.get("published_at"), "theme": it.get("theme"), "section": it["section"]}
+             "published_at": it.get("published_at"), "theme": it.get("theme"), "section": it["section"],
+             "date_source": it.get("date_source"), "found_at": it.get("found_at")}
             for it in sources
         ]),
         "llm_model": ", ".join(dict.fromkeys(m for m in models if m)),

@@ -24,7 +24,6 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Dict, List, Literal, Optional, Set
 
 import trafilatura
-from duckduckgo_search import DDGS
 from langchain_core.prompts import ChatPromptTemplate
 from pydantic import BaseModel, Field
 
@@ -41,7 +40,10 @@ from aidwatch.db import (
 )
 from aidwatch.llm import LLMClient
 from aidwatch.net import fetch_feed, fetch_text
-from aidwatch.parser import canonicalize_url, parse_date_to_utc
+from aidwatch.parser import (
+    canonicalize_url, choose_published_date, credible_date, is_too_old, page_published_date, parse_date_to_utc,
+)
+from aidwatch.search import news_search
 
 logger = logging.getLogger("aidwatch.prospects")
 
@@ -137,8 +139,9 @@ class PoliteFetcher:
     def reserves_tdm(html: str) -> bool:
         return bool(TDM_META.search(html) or TDM_META_REVERSED.search(html))
 
-    def fetch_text(self, url: str, snippet: str) -> Dict[str, str]:
-        """Returns {"text", "mode"} where mode is "full", "snippet:robots", "snippet:tdm" or "snippet:error"."""
+    def fetch_text(self, url: str, snippet: str) -> Dict[str, Any]:
+        """Returns {"text", "mode", "date"} where mode is "full", "snippet:robots", "snippet:tdm" or "snippet:error".
+        `date` is the publication date the page declares, read only when the page may be read in full."""
         try:
             if not self.allowed_by_robots(url):
                 return {"text": snippet, "mode": "snippet:robots"}
@@ -153,7 +156,7 @@ class PoliteFetcher:
                 return {"text": snippet, "mode": "snippet:tdm"}
             text = trafilatura.extract(html, include_comments=False, include_tables=False) or ""
             if len(text.strip()) > 100:
-                return {"text": text.strip(), "mode": "full"}
+                return {"text": text.strip(), "mode": "full", "date": page_published_date(html, url)}
         except Exception as e:
             logger.debug(f"Fetch failed for {url}: {e}")
         return {"text": snippet, "mode": "snippet:error"}
@@ -250,15 +253,15 @@ class ProspectPipeline:
         return "d" if days <= 1 else "w" if days <= 7 else "m"
 
     def search_news(self, query: str, region: str) -> List[Dict[str, Any]]:
-        with DDGS() as ddgs:
-            results = ddgs.news(query, region=region, timelimit=self._timelimit(),
-                                max_results=self.cfg.max_results_per_query) or []
+        results = news_search(query, region=region, timelimit=self._timelimit(),
+                              max_results=self.cfg.max_results_per_query)
         return [{
-            "url": r.get("url", ""),
-            "title": r.get("title", ""),
-            "snippet": r.get("body", ""),
-            "source_name": r.get("source", "") or "News search",
-            "published_at": parse_date_to_utc(r.get("date", "")),
+            "url": r["url"],
+            "title": r["title"],
+            "snippet": r["snippet"],
+            "source_name": r["publisher"] or "News search",
+            # When the search engine found the article: a hint, checked against the page's own date
+            "published_at": r["search_date"],
         } for r in results]
 
     def read_feed(self, url: str) -> List[Dict[str, Any]]:
@@ -356,18 +359,28 @@ class ProspectPipeline:
         return "\n".join(f"- {o.name}: {o.description}" for o in self.cfg.offers) or "- (none configured)"
 
     def _analyze(self, candidates, report, log_error, llm_usage: Counter):
-        cutoff = datetime.now(timezone.utc) - timedelta(days=self.cfg.lookback_days)
+        now = datetime.now(timezone.utc)
+        cutoff = now - timedelta(days=self.cfg.lookback_days)
         touched: Dict[str, Dict[str, Any]] = {}
         stored = 0
         report({"stage": "Analyzing items", "processed": 0, "current_item": None})
         for processed, item in enumerate(candidates, start=1):
             report({"processed": processed - 1})
-            published = item.get("published_at")
-            if (published and published < cutoff) or not item.get("title") or is_signal_url_seen(item["url"]):
+            # The feed's or the search engine's date. The date kept is never later, so this skips early
+            listed = credible_date(item.get("published_at"), now)
+            if (listed and listed < cutoff) or not item.get("title") or is_signal_url_seen(item["url"]):
                 continue
             q = item["query"]
             report({"current_item": item["title"]})
             page = self.fetcher.fetch_text(item["url"], item.get("snippet", ""))
+            # Search engines and feeds often date an article when they found or updated it: the earliest
+            # credible date wins, so months-old news does not make a company look active
+            from_feed = q["kind"] == "rss"
+            published, date_source = choose_published_date(
+                article=page.get("date"), feed=listed if from_feed else None,
+                search=None if from_feed else listed, now_utc=now)
+            if is_too_old(published, date_source, self.cfg.lookback_days * 24, now):
+                continue
             try:
                 result = self.llm.structured(SIGNAL_PROMPT, SignalOutput, {
                     "brief": q["brief"], "offers": self._offers_text(), "source_name": item["source_name"],
@@ -396,6 +409,7 @@ class ProspectPipeline:
                 "inferred_need": result["inferred_need"].strip(), "confidence": result["confidence"],
                 "source_url": item["url"], "source_name": item["source_name"], "fetch_mode": page["mode"],
                 "published_at": published.isoformat() if published else None,
+                "date_source": date_source,
                 "llm_model": result["llm_model"], "created_at": datetime.now().isoformat(),
             })
             if signal_id:

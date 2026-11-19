@@ -9,6 +9,7 @@
     {% for run in runs %}
       {% set errors = (run.errors_logged or '').split('\n') | select | list %}
       {% set usage = run.llm_usage | parse_json if run.llm_usage else {} %}
+      {% set stats = run.stats | parse_json if run.stats else {} %}
       {# A clean news run that never called the AI: every article found was already in the database or over 48h old #}
       {% set nothing_new = run.status == 'SUCCESS' and not run.items_ingested and not errors and run.llm_usage is not none
                            and not usage and not (run.triggered_by or '').startswith('prospects-') %}
@@ -20,7 +21,7 @@
           {% if trig.startswith('prospects-') %}<span class="chip">Prospect Watch</span>{% set trig = trig[10:] %}{% endif %}
           <span class="text-xs text-fg-3">{{ trig | title }}</span>
           {% if nothing_new %}
-          <span class="inline-flex items-center gap-1 text-xs text-fg-4" title="Every article found was already added by an earlier run or was over 48 hours old">
+          <span class="inline-flex items-center gap-1 text-xs text-fg-4" title="Every article found was already added by an earlier run or was older than the maximum article age">
             <i data-lucide="info" class="w-3 h-3"></i>Nothing new
           </span>
           {% endif %}
@@ -41,10 +42,30 @@
             {% else %}
               <p class="text-fg-3">{{ 'Not recorded for this run.' if run.llm_usage is none else 'No items were analyzed.' }}</p>
               {% if nothing_new %}
-              <p class="text-xs text-fg-4 mt-1">Nothing new since the last run: every article found was already added or was over 48 hours old.</p>
+              <p class="text-xs text-fg-4 mt-1">Nothing new since the last run: every article found was already added or was older than the maximum article age.</p>
               {% endif %}
             {% endif %}
           </div>
+          {% if stats %}
+          <div>
+            <p class="text-xs text-fg-4 mb-1.5">What the run found</p>
+            <p class="text-fg-3">
+              <span class="font-mono text-fg-2">{{ stats.collected or 0 }}</span> articles from {{ stats.sources or 0 }} sources{% if stats.sources_failed %} ({{ stats.sources_failed }} failed){% endif %}:
+              <span class="font-mono text-fg-2">{{ stats.stored or 0 }}</span> added,
+              <span class="font-mono text-fg-2">{{ stats.already_known or 0 }}</span> already in the feed,
+              <span class="font-mono text-fg-2">{{ stats.too_old or 0 }}</span> too old{% if stats.too_old_by_article_date %}
+              (<span class="font-mono text-fg-2">{{ stats.too_old_by_article_date }}</span> only by the article's own date){% endif %}{% if stats.invalid %},
+              <span class="font-mono text-fg-2">{{ stats.invalid }}</span> without a link or title{% endif %}{% if stats.analysis_failed %},
+              <span class="font-mono text-fg-2">{{ stats.analysis_failed }}</span> not analysed (AI failed){% endif %}.
+            </p>
+            {% if stats.stored %}
+            <p class="text-xs text-fg-4 mt-1">
+              Publication dates of the added articles: {{ stats.dated_by_article or 0 }} from the article, {{ stats.dated_by_feed or 0 }} from the feed,
+              {{ stats.dated_by_search or 0 }} from the search engine, {{ stats.dated_by_unknown or 0 }} unknown.
+            </p>
+            {% endif %}
+          </div>
+          {% endif %}
           <div>
             <p class="text-xs text-fg-4 mb-1.5">Errors</p>
             {% if errors %}

@@ -111,6 +111,28 @@ class LLMProvider(ABC):
         return None
 
 
+# Catch-all entries a taxonomy may use for "none of the above", e.g. "Other" or "Cross-Industry"
+_CATCH_ALL_WORDS = ("other", "cross", "general", "misc")
+
+
+def fit_to_taxonomy(value: str, allowed: List[str]) -> str:
+    """The allowed entry the model meant, so filters and the digest only see configured tags.
+
+    An exact match (ignoring case and spaces) is kept; anything else goes to the list's catch-all entry,
+    or to "Other" when the list has none. With no list configured, the model's answer is kept.
+    """
+    if not allowed:
+        return (value or "").strip() or "Other"
+    wanted = " ".join((value or "").split()).casefold()
+    for entry in allowed:
+        if " ".join(entry.split()).casefold() == wanted:
+            return entry
+    for entry in allowed:
+        if any(word in entry.casefold() for word in _CATCH_ALL_WORDS):
+            return entry
+    return "Other"
+
+
 def normalize(result: ItemAnalysisOutput) -> Dict[str, Any]:
     return {
         "title": result.title.strip(),

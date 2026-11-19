@@ -5,24 +5,29 @@ from collections import Counter
 from html.parser import HTMLParser
 from typing import Callable, List, Dict, Any, Optional, Tuple
 from urllib.parse import urljoin, urlparse
-from duckduckgo_search import DDGS
 
 from aidwatch.config import AppConfig, load_config
 from aidwatch.db import (
     is_url_ingested,
     insert_item,
     init_db,
+    set_run_stats,
     start_ingestion_run,
     finish_ingestion_run,
 )
 from aidwatch.parser import (
     canonicalize_url,
+    choose_published_date,
+    credible_date,
     parse_date_to_utc,
     is_older_than,
+    is_too_old,
     extract_article,
 )
+from aidwatch.search import host_of, news_search, same_site
 from aidwatch.scorer import compute_item_score
 from aidwatch.llm import LLMClient
+from aidwatch.llm.base import fit_to_taxonomy
 from aidwatch.digest import generate_daily_digest
 from aidwatch.briefing import generate_briefing
 from aidwatch.net import fetch_feed, fetch_text
@@ -31,6 +36,8 @@ logger = logging.getLogger("aidwatch.ingest")
 
 USER_AGENT = "Mozilla/5.0 (compatible; AIDWatch/1.0; +https://github.com/tanguyhardion/PAF-v2)"
 MAX_SCRAPED_LINKS = 15
+# Search results from a site that is not one of the configured sources get the lowest tier
+DISCOVERED_TIER = "tier_3"
 
 
 class _LinkCollector(HTMLParser):
@@ -74,19 +81,18 @@ def _feed_entries_to_items(entries, source_name: str, tier: str) -> List[Dict[st
             "url": entry.get("link", ""),
             "title": entry.get("title", ""),
             "snippet": entry.get("summary", "") or entry.get("description", ""),
-            "published_at": parse_date_to_utc(entry.get("published_parsed") or entry.get("updated_parsed")),
+            # The feed's date; the article's own date is checked later (an "updated" date is only a fallback)
+            "listed_at": parse_date_to_utc(entry.get("published_parsed") or entry.get("updated_parsed")),
+            "listed_by": "feed",
         })
     return items
 
 
 def fetch_page_items(source_name: str, page_url: str, tier: str) -> List[Dict[str, Any]]:
     """Fallback for listing pages without a feed: use an advertised feed if the page has one,
-    otherwise return article links found under the page's path (same site, titled links)."""
-    try:
-        html = _http_get(page_url)
-    except Exception as e:
-        logger.warning(f"Could not fetch {source_name} ({page_url}): {e}")
-        return []
+    otherwise return article links found under the page's path (same site, titled links).
+    Raises when the page cannot be read or lists no article, so the run reports the source as failing."""
+    html = _http_get(page_url)
 
     collector = _LinkCollector()
     collector.feed(html)
@@ -126,58 +132,64 @@ def fetch_page_items(source_name: str, page_url: str, tier: str) -> List[Dict[st
             "url": url,
             "title": text,
             "snippet": "",
-            "published_at": None,   # unknown; already-seen URLs are skipped by deduplication
+            "listed_at": None,   # a listing page gives no date; the article's own date is read later
+            "listed_by": None,
         })
         if len(items) >= MAX_SCRAPED_LINKS:
             break
 
     if not items:
-        logger.warning(f"No feed or article links found for {source_name} ({page_url})")
+        raise ValueError("no feed and no article links found on the page")
     return items
 
 
 class IngestionPipeline:
-    def __init__(self, config: Optional[AppConfig] = None, db_path: Optional[str] = None):
+    def __init__(self, config: Optional[AppConfig] = None, db_path: Optional[str] = None,
+                 llm: Optional[LLMClient] = None):
         self.config = config or load_config()
         self.db_path = db_path
-        self.llm = LLMClient()
+        self.llm = llm or LLMClient()
         init_db(self.db_path)
+
+    def known_source(self, url: str) -> Optional[Tuple[str, str]]:
+        """(name, tier) of the configured source whose site the link is on, or None."""
+        host = host_of(url)
+        for rss in self.config.sources.rss:
+            if same_site(host, host_of(rss.url)):
+                return rss.name, rss.tier
+        return None
 
     def fetch_rss_items(self, source_name: str, feed_url: str, tier: str) -> List[Dict[str, Any]]:
         """Reads a feed URL. If the URL is a regular web page, falls back to the page's
-        advertised RSS/Atom feed, or else to scraping article links from the page."""
-        raw_items = []
-        try:
-            feed = fetch_feed(feed_url, USER_AGENT)
-            if not feed.entries:
-                return fetch_page_items(source_name, feed_url, tier)
+        advertised RSS/Atom feed, or else to scraping article links from the page.
+        Raises when the source cannot be read, so the run reports it."""
+        feed = fetch_feed(feed_url, USER_AGENT)
+        if not feed.entries:
+            # A real feed with nothing in it today is fine; only a web page is scraped for article links
+            return [] if feed.get("version") else fetch_page_items(source_name, feed_url, tier)
+        return _feed_entries_to_items(feed.entries, source_name, tier)
 
-            raw_items = _feed_entries_to_items(feed.entries, source_name, tier)
-        except Exception as e:
-            logger.error(f"Error reading RSS source {source_name}: {e}")
-        return raw_items
-
-    def fetch_duckduckgo_items(self, name: str, query: str, tier: str, max_results: int = 5) -> List[Dict[str, Any]]:
-        raw_items = []
-        try:
-            with DDGS() as ddgs:
-                results = list(ddgs.text(query, max_results=max_results))
-                for r in results:
-                    url = r.get("href", "")
-                    title = r.get("title", "")
-                    body = r.get("body", "")
-
-                    raw_items.append({
-                        "source_name": name,
-                        "tier": tier,
-                        "url": url,
-                        "title": title,
-                        "snippet": body,
-                        "published_at": datetime.now(timezone.utc),
-                    })
-        except Exception as e:
-            logger.error(f"Error fetching DuckDuckGo query '{query}': {e}")
-        return raw_items
+    def fetch_duckduckgo_items(self, name: str, query: str, tier: str = DISCOVERED_TIER,
+                               max_results: int = 5) -> List[Dict[str, Any]]:
+        """News search results, each credited to its publisher. A result from a configured source's site
+        counts as that source (its name and tier); any other site is "discovered": lowest tier, with the
+        query kept as `found_via`. `tier` is no longer used: a query cannot raise its results' tier.
+        Raises when the search fails, so the run reports it."""
+        items = []
+        for r in news_search(query, timelimit="w", max_results=max_results):
+            known = self.known_source(r["url"])
+            items.append({
+                "source_name": known[0] if known else r["publisher"],
+                "tier": known[1] if known else DISCOVERED_TIER,
+                "found_via": None if known else name,
+                "url": r["url"],
+                "title": r["title"],
+                "snippet": r["snippet"],
+                # When the search engine found the article, not when it was published
+                "listed_at": r["search_date"],
+                "listed_by": "search",
+            })
+        return items
 
     def run_pipeline(
         self,
@@ -203,6 +215,7 @@ class IngestionPipeline:
 
         errors_logged: List[str] = []
         llm_usage: Counter = Counter()
+        stats: Counter = Counter()
         items_ingested = 0
 
         def log_error(msg: str) -> None:
@@ -210,8 +223,8 @@ class IngestionPipeline:
             report({"errors": len(errors_logged)})
 
         try:
-            candidates = self._collect_candidates(report, log_error)
-            items_ingested = self._process_candidates(candidates, report, log_error, llm_usage)
+            candidates = self._collect_candidates(report, log_error, stats)
+            items_ingested = self._process_candidates(candidates, report, log_error, llm_usage, stats)
 
             # 6. Generate Daily Digest
             report({"stage": "Generating digest", "current_item": None})
@@ -248,6 +261,7 @@ class IngestionPipeline:
             errors_logged="\n".join(errors_logged),
             llm_usage=json.dumps(dict(llm_usage)),
         )
+        set_run_stats(run_id, dict(stats))
 
         logger.info(f"Ingestion run finished ({status}). Ingested {items_ingested} items. Errors: {len(errors_logged)}")
         return {
@@ -258,7 +272,7 @@ class IngestionPipeline:
             "duration_seconds": (finish_time - start_time).total_seconds(),
         }
 
-    def _collect_candidates(self, report, log_error) -> List[Dict[str, Any]]:
+    def _collect_candidates(self, report, log_error, stats: Counter) -> List[Dict[str, Any]]:
         candidates: List[Dict[str, Any]] = []
         sources_total = len(self.config.sources.rss) + len(self.config.sources.search_queries)
         sources_done = 0
@@ -270,9 +284,10 @@ class IngestionPipeline:
             try:
                 candidates.extend(self.fetch_rss_items(rss.name, rss.url, rss.tier))
             except Exception as e:
-                msg = f"RSS Source {rss.name} failed: {e}"
+                msg = f"Source {rss.name} failed: {e}"
                 logger.error(msg)
                 log_error(msg)
+                stats["sources_failed"] += 1
             sources_done += 1
             report({"sources_done": sources_done, "candidates": len(candidates)})
 
@@ -282,15 +297,18 @@ class IngestionPipeline:
             try:
                 candidates.extend(self.fetch_duckduckgo_items(q.name, q.query, q.tier, q.max_results))
             except Exception as e:
-                msg = f"Search Source {q.name} failed: {e}"
+                msg = f"Search {q.name} failed: {e}"
                 logger.error(msg)
                 log_error(msg)
+                stats["sources_failed"] += 1
             sources_done += 1
             report({"sources_done": sources_done, "candidates": len(candidates)})
 
+        stats["sources"] = sources_total
+        stats["collected"] = len(candidates)
         return candidates
 
-    def _process_candidates(self, candidates, report, log_error, llm_usage: Counter) -> int:
+    def _process_candidates(self, candidates, report, log_error, llm_usage: Counter, stats: Counter) -> int:
         now_utc = datetime.now(timezone.utc)
         today_str = datetime.now().strftime("%Y-%m-%d")
         items_ingested = 0
@@ -301,35 +319,43 @@ class IngestionPipeline:
             report({"processed": processed - 1})
             raw_url = item.get("url", "")
             canonical_url = canonicalize_url(raw_url)
-            if not canonical_url:
+            raw_title = item.get("title", "").strip()
+            if not canonical_url or not raw_title:
+                stats["invalid"] += 1
                 continue
 
-            # Check if older than the configured maximum age
-            published_dt = item.get("published_at")
-            if is_older_than(published_dt, self.config.max_age_hours, now_utc):
+            # The date the feed or search gave. The date finally kept is never later than it, so an item already
+            # too old by this date is skipped before its page is downloaded
+            listed_at = credible_date(item.get("listed_at"), now_utc)
+            if is_older_than(listed_at, self.config.max_age_hours, now_utc):
+                stats["too_old"] += 1
                 continue
 
             # Deduplication: already ingested?
             if is_url_ingested(canonical_url, self.db_path):
-                continue
-
-            raw_title = item.get("title", "").strip()
-            if not raw_title:
+                stats["already_known"] += 1
                 continue
 
             report({"current_item": raw_title})
 
-            # Extract clean body text, and the publication date from the page when the source gave none
-            # (scraped listing pages have no dates, so old articles would otherwise pass as new)
+            # Clean body text, and the publication date the article itself declares. Feeds and search engines
+            # often date an article when they found or updated it, so the earliest credible date is kept
             clean_text, page_date = extract_article(canonical_url, fallback_snippet=item.get("snippet", ""))
-            if published_dt is None and page_date is not None:
-                published_dt = page_date
-                if is_older_than(published_dt, self.config.max_age_hours, now_utc):
-                    logger.info(
-                        f"Skipping {canonical_url}: published {published_dt.date()}, "
-                        f"older than {self.config.max_age_hours}h"
-                    )
-                    continue
+            listed_by = item.get("listed_by")
+            published_dt, date_source = choose_published_date(
+                article=page_date,
+                feed=listed_at if listed_by == "feed" else None,
+                search=listed_at if listed_by == "search" else None,
+                now_utc=now_utc,
+            )
+            if is_too_old(published_dt, date_source, self.config.max_age_hours, now_utc):
+                logger.info(
+                    f"Skipping {canonical_url}: published {published_dt.date()} ({date_source} date), "
+                    f"older than {self.config.max_age_hours}h"
+                )
+                stats["too_old"] += 1
+                stats["too_old_by_article_date"] += 1
+                continue
 
             # 4. LLM Analysis
             llm_result = None
@@ -349,8 +375,12 @@ class IngestionPipeline:
 
             if not llm_result:
                 # LLM failed or malformed twice, skip item as per requirements
+                stats["analysis_failed"] += 1
                 continue
 
+            # The model may answer with a tag outside the configured lists
+            llm_result["theme"] = fit_to_taxonomy(llm_result["theme"], self.config.themes)
+            llm_result["industry"] = fit_to_taxonomy(llm_result["industry"], self.config.industries)
             llm_usage[llm_result["llm_model"]] += 1
             report({"current_model": llm_result["llm_model"], "llm_usage": dict(llm_usage)})
 
@@ -365,7 +395,8 @@ class IngestionPipeline:
                 now_utc=now_utc,
             )
 
-            # Persist item
+            # Persist item. An undated item stores the time it was found (the column is required) and is marked
+            # "unknown", so it is shown as undated and sorted last
             pub_str = published_dt.isoformat() if published_dt else now_utc.isoformat()
             db_item = {
                 "canonical_url": canonical_url,
@@ -383,11 +414,16 @@ class IngestionPipeline:
                 "score_breakdown_json": scores["score_breakdown_json"],
                 "raw_text": clean_text[:2000] if clean_text else "",
                 "created_at": datetime.now().isoformat(),
+                "date_source": date_source,
+                "found_at": now_utc.isoformat(),
+                "found_via": item.get("found_via"),
             }
 
             inserted_id = insert_item(db_item, self.db_path)
             if inserted_id:
                 items_ingested += 1
+                stats["stored"] += 1
+                stats[f"dated_by_{date_source}"] += 1
                 report({"items_ingested": items_ingested})
 
         report({"processed": len(candidates)})

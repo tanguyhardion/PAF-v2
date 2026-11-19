@@ -48,10 +48,10 @@
           <a href="/feed" class="pill px-3.5 py-1.5 rounded-full text-[13px] font-medium transition-colors {% if active_page == 'feed' %}text-canvas{% else %}text-fg-3 hover:text-fg hover:bg-ink/5{% endif %}"{% if active_page == 'feed' %} aria-current="page"{% endif %}>
             {% if active_page == 'feed' %}<span class="pill-thumb bg-fg"></span>{% endif %}<span class="pill-label">Feed &amp; Digest</span>
           </a>
+          {% if is_admin(request) %}
           <a href="/prospects" class="pill px-3.5 py-1.5 rounded-full text-[13px] font-medium transition-colors {% if active_page == 'prospects' %}text-canvas{% else %}text-fg-3 hover:text-fg hover:bg-ink/5{% endif %}"{% if active_page == 'prospects' %} aria-current="page"{% endif %}>
             {% if active_page == 'prospects' %}<span class="pill-thumb bg-fg"></span>{% endif %}<span class="pill-label">Prospects</span>
           </a>
-          {% if is_admin(request) %}
           {% set pending_n = pending_review_count() %}
           <a href="/review" class="pill px-3.5 py-1.5 rounded-full text-[13px] font-medium transition-colors {% if active_page == 'review' %}text-canvas{% else %}text-fg-3 hover:text-fg hover:bg-ink/5{% endif %}"{% if active_page == 'review' %} aria-current="page"{% endif %}>
             {% if active_page == 'review' %}<span class="pill-thumb bg-fg"></span>{% endif %}<span class="pill-label">Review<span id="nav-review-count" class="ml-1.5 font-mono text-[11px] px-1.5 rounded-full bg-brand text-black {{ 'hidden' if not pending_n }}">{{ pending_n }}</span></span>
@@ -59,11 +59,9 @@
           <a href="/newsletters" class="pill px-3.5 py-1.5 rounded-full text-[13px] font-medium transition-colors {% if active_page == 'newsletters' %}text-canvas{% else %}text-fg-3 hover:text-fg hover:bg-ink/5{% endif %}"{% if active_page == 'newsletters' %} aria-current="page"{% endif %}>
             {% if active_page == 'newsletters' %}<span class="pill-thumb bg-fg"></span>{% endif %}<span class="pill-label">Newsletter</span>
           </a>
-          {% endif %}
           <a href="/runs" class="pill px-3.5 py-1.5 rounded-full text-[13px] font-medium transition-colors {% if active_page == 'runs' %}text-canvas{% else %}text-fg-3 hover:text-fg hover:bg-ink/5{% endif %}"{% if active_page == 'runs' %} aria-current="page"{% endif %}>
             {% if active_page == 'runs' %}<span class="pill-thumb bg-fg"></span>{% endif %}<span class="pill-label">Runs</span>
           </a>
-          {% if is_admin(request) %}
           <a href="/settings" class="pill px-3.5 py-1.5 rounded-full text-[13px] font-medium transition-colors {% if active_page == 'settings' %}text-canvas{% else %}text-fg-3 hover:text-fg hover:bg-ink/5{% endif %}"{% if active_page == 'settings' %} aria-current="page"{% endif %}>
             {% if active_page == 'settings' %}<span class="pill-thumb bg-fg"></span>{% endif %}<span class="pill-label">Settings</span>
           </a>
@@ -76,21 +74,19 @@
           <a href="/feed" class="grid place-items-center w-8 sm:w-9 h-9 rounded-full hover:bg-ink/5 transition-colors {% if active_page == 'feed' %}text-fg{% else %}text-fg-3 hover:text-fg{% endif %}" title="Feed &amp; Digest" aria-label="Feed &amp; Digest">
             <i data-lucide="newspaper" class="w-4 h-4"></i>
           </a>
+          {% if is_admin(request) %}
           <a href="/prospects" class="grid place-items-center w-8 sm:w-9 h-9 rounded-full hover:bg-ink/5 transition-colors {% if active_page == 'prospects' %}text-fg{% else %}text-fg-3 hover:text-fg{% endif %}" title="Prospects" aria-label="Prospects">
             <i data-lucide="telescope" class="w-4 h-4"></i>
           </a>
-          {% if is_admin(request) %}
           <a href="/review" class="grid place-items-center w-8 sm:w-9 h-9 rounded-full hover:bg-ink/5 transition-colors {% if active_page == 'review' %}text-fg{% else %}text-fg-3 hover:text-fg{% endif %}" title="Review" aria-label="Review">
             <i data-lucide="list-checks" class="w-4 h-4"></i>
           </a>
           <a href="/newsletters" class="grid place-items-center w-8 sm:w-9 h-9 rounded-full hover:bg-ink/5 transition-colors {% if active_page == 'newsletters' %}text-fg{% else %}text-fg-3 hover:text-fg{% endif %}" title="Newsletter" aria-label="Newsletter">
             <i data-lucide="mail" class="w-4 h-4"></i>
           </a>
-          {% endif %}
           <a href="/runs" class="grid place-items-center w-8 sm:w-9 h-9 rounded-full hover:bg-ink/5 transition-colors {% if active_page == 'runs' %}text-fg{% else %}text-fg-3 hover:text-fg{% endif %}" title="Runs" aria-label="Runs">
             <i data-lucide="history" class="w-4 h-4"></i>
           </a>
-          {% if is_admin(request) %}
           <a href="/settings" class="grid place-items-center w-8 sm:w-9 h-9 rounded-full hover:bg-ink/5 transition-colors {% if active_page == 'settings' %}text-fg{% else %}text-fg-3 hover:text-fg{% endif %}" title="Settings" aria-label="Settings">
             <i data-lucide="settings" class="w-4 h-4"></i>
           </a>
@@ -134,6 +130,7 @@
   <main class="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 pt-10 pb-16">
     {% block content %}{% endblock %}
   </main>
+  {% if not is_admin(request) %}{% include "partials/last_updated.html" %}{% endif %}
 
   <!-- Modal Target -->
   <div id="modal-container"></div>

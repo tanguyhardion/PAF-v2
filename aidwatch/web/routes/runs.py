@@ -1,9 +1,10 @@
-"""Runs: start an ingestion run, the header's Run now button, and the Runs page (live progress and history)."""
+"""Runs: start an ingestion run, the header's Run now button, and the Runs page (live progress and history).
+The Runs page is admin only; visitors see when the feed was last updated in the page footer."""
 
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import HTMLResponse
 
-from aidwatch.auth import require_admin
+from aidwatch.auth import is_admin, login_redirect, require_admin
 from aidwatch.db import get_ingestion_runs
 from aidwatch.scheduler import get_current_run, get_next_run_time, get_scheduler_status, start_run
 from aidwatch.web.templating import templates
@@ -36,6 +37,8 @@ async def run_status(request: Request):
 
 @router.get("/runs", response_class=HTMLResponse)
 async def runs_page(request: Request):
+    if not is_admin(request):
+        return login_redirect(request)
     return templates.TemplateResponse(
         request=request,
         name="runs.html",
@@ -43,7 +46,7 @@ async def runs_page(request: Request):
     )
 
 
-@router.get("/runs/live", response_class=HTMLResponse)
+@router.get("/runs/live", response_class=HTMLResponse, dependencies=[Depends(require_admin)])
 async def runs_live(request: Request, was_running: int = Query(0)):
     context = _live_run_context()
     response = templates.TemplateResponse(request=request, name="partials/run_live.html", context=context)
@@ -53,7 +56,7 @@ async def runs_live(request: Request, was_running: int = Query(0)):
     return response
 
 
-@router.get("/runs/history", response_class=HTMLResponse)
+@router.get("/runs/history", response_class=HTMLResponse, dependencies=[Depends(require_admin)])
 async def runs_history(request: Request):
     return templates.TemplateResponse(
         request=request, name="partials/run_history.html", context={"runs": get_ingestion_runs(limit=HISTORY_LIMIT)},

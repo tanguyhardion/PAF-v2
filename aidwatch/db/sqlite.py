@@ -130,11 +130,13 @@ class SQLiteBackend(_Backend):
                 INSERT INTO items (
                     canonical_url, title, source_name, published_at, ingested_date,
                     summary, theme, industry, tier_score, relevance_score, recency_score,
-                    total_score, score_breakdown_json, raw_text, created_at
+                    total_score, score_breakdown_json, raw_text, created_at,
+                    date_source, found_at, found_via
                 ) VALUES (
                     :canonical_url, :title, :source_name, :published_at, :ingested_date,
                     :summary, :theme, :industry, :tier_score, :relevance_score, :recency_score,
-                    :total_score, :score_breakdown_json, :raw_text, :created_at
+                    :total_score, :score_breakdown_json, :raw_text, :created_at,
+                    :date_source, :found_at, :found_via
                 )
             """, item_data)
             item_id = c.lastrowid
@@ -316,6 +318,10 @@ class SQLiteBackend(_Backend):
         conn.close()
         return count
 
+
+    def _add_column(self, table: str, column: str) -> None:
+        if column not in {row["name"] for row in self._query(f"PRAGMA table_info({table})")}:
+            self._query(f"ALTER TABLE {table} ADD COLUMN {column} TEXT", mode="none")
 
     def _query(self, sql: str, params: tuple = (), mode: str = "all") -> Any:
         conn = self._connect()

@@ -2,6 +2,9 @@ import json
 from datetime import datetime, timezone
 from typing import Dict, Any, Optional
 
+# Freshness given to an article whose publication date could not be found
+UNKNOWN_DATE_RECENCY = 20.0
+
 def compute_recency_score(published_at_utc: Optional[datetime], now_utc: Optional[datetime] = None,
                           max_age_hours: float = 48.0) -> float:
     """
@@ -9,10 +12,10 @@ def compute_recency_score(published_at_utc: Optional[datetime], now_utc: Optiona
     - 0 hours old: 100
     - half of max_age_hours old: 50
     - max_age_hours or older: 0
-    If published date is unknown, defaults to 70.
+    If the published date is unknown, returns UNKNOWN_DATE_RECENCY: an undated article must never look new.
     """
     if not published_at_utc:
-        return 70.0
+        return UNKNOWN_DATE_RECENCY
 
     if now_utc is None:
         now_utc = datetime.now(timezone.utc)

@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "macros/controls.html" import dropdown %}
+{% from "macros/dates.html" import published %}
 
 {% block content %}
 <div class="space-y-8 animate-fade-in pb-16">
@@ -66,7 +67,7 @@
               <div class="flex flex-wrap items-center gap-x-1.5 mt-1 text-xs text-fg-4">
                 <span class="truncate">{{ s.source }}</span>
                 <span>·</span>
-                <span class="font-mono">{{ s.published_at|pub_date }}</span>
+                {{ published(s, is_admin(request)) }}
                 <button type="button" class="ml-auto inline-flex items-center gap-1 hover:text-fg"
                         hx-get="/items/{{ s.id }}" hx-target="#modal-container" hx-swap="innerHTML" title="Open the signal">
                   <i data-lucide="panel-right-open" class="w-3.5 h-3.5"></i>Details

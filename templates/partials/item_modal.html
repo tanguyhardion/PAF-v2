@@ -1,4 +1,5 @@
 {% from "partials/score.html" import ring, band %}
+{% from "macros/dates.html" import published, provenance_chips %}
 <div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/30 dark:bg-black/60 backdrop-blur-md animate-fade-in"
      onclick="if(event.target === this) document.getElementById('modal-container').innerHTML=''">
   <!-- Rounded shell clips; the inner scroller is inset vertically so its scrollbar stays clear of the corners -->
@@ -65,7 +66,8 @@
         <div class="flex items-center gap-2 text-xs mb-1.5">
           <span class="font-semibold text-brand-fg">{{ item.source_name }}</span>
           <span class="text-fg-4">·</span>
-          <span class="text-fg-4 font-mono" title="Added to the feed {{ item.ingested_date }}">Published {{ item.published_at|pub_date }} · {{ item.published_at|age }}</span>
+          <span class="text-fg-4">{% if item.date_source != 'unknown' %}Published {% endif %}{{ published(item, is_admin(request)) }}</span>
+          {{ provenance_chips(item) }}
         </div>
         <h2 class="text-xl font-semibold text-fg leading-snug tracking-[-0.02em]">
           {{ item.title }}

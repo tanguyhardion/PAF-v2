@@ -89,7 +89,10 @@ def run_tests():
     # 7. Overview article (offline: fake LLM)
     test_briefing(cfg)
 
-    # 8. Deployment hardening
+    # 8. Publication dates and search sources (offline: fake feeds, search, pages and LLM)
+    test_dates_and_sources(cfg, test_db)
+
+    # 9. Deployment hardening
     test_security(dummy_item)
 
     # Clean up test db
@@ -586,6 +589,13 @@ def test_security(dummy_item):
         # The overview is the home page; the feed and its partial live under /feed and /items
         home = client.get("/")
         assert home.status_code == 200 and 'href="/feed"' in home.text and "Overview" in home.text
+        # Prospects and Runs are admin only; visitors see when the feed was last updated instead
+        assert 'href="/prospects"' not in home.text and 'href="/runs"' not in home.text
+        assert "Last updated" in home.text or "Not updated yet" in home.text
+        assert client.get("/prospects", follow_redirects=False).status_code == 303
+        assert client.get("/prospects/company/acme", follow_redirects=False).status_code == 303
+        assert client.get("/runs", follow_redirects=False).status_code == 303
+        assert client.get("/runs/history").status_code == 403 and client.get("/runs/live").status_code == 403
         assert client.get("/overview").status_code == 200
         assert client.get("/feed").status_code == 200 and 'id="filter-form"' in client.get("/feed").text
 
@@ -597,12 +607,200 @@ def test_security(dummy_item):
         assert client.post("/login", data=login, headers=same_site, follow_redirects=False).status_code == 303
         assert client.get("/", follow_redirects=False).status_code == 200
         assert client.get("/settings", follow_redirects=False).status_code == 200
+        assert client.get("/runs").status_code == 200 and client.get("/prospects").status_code == 200
+        admin_home = client.get("/").text
+        assert 'href="/prospects"' in admin_home and 'href="/runs"' in admin_home and "Last updated" not in admin_home
     finally:
         for key, value in saved.items():
             os.environ.pop(key, None)
             if value is not None:
                 os.environ[key] = value
     print("✔ Web hardening verified (digest escaping, cross-site posts refused, login lockout, login-only mode).")
+
+
+def test_dates_and_sources(cfg, test_db):
+    """Publication dates come from the article itself; search results are credited to their publisher."""
+    import json
+    import time
+    from aidwatch import ingest
+    from aidwatch.db import get_ingestion_runs, get_items
+    from aidwatch.diversity import DISCOVERED_SOURCE, cap_per_source
+    from aidwatch.llm.base import fit_to_taxonomy
+    from aidwatch.parser import choose_published_date, page_published_date, parse_date_to_utc
+    from aidwatch.prospects import ProspectPipeline
+    from aidwatch.scorer import UNKNOWN_DATE_RECENCY
+
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    may = datetime(2026, 5, 3, tzinfo=timezone.utc)
+
+    # Feed dates are UTC: read as such, not as the machine's local time
+    assert parse_date_to_utc(time.strptime("2026-05-03 10:00", "%Y-%m-%d %H:%M")) == may.replace(hour=10)
+
+    # The earliest credible date wins: a search or feed date is often when the article was found or updated
+    assert choose_published_date(article=may, search=now, now_utc=now) == (may, "article")
+    assert choose_published_date(article=now, feed=may, now_utc=now) == (may, "feed")
+    assert choose_published_date(search=now, now_utc=now) == (now, "search")
+    # A page that gives only the day agrees with a timed feed date on that day: the feed's time is kept
+    timed = now.replace(hour=9, minute=30)
+    assert choose_published_date(article=now.replace(hour=0, minute=0, second=0), feed=timed, now_utc=now) == (timed, "feed")
+    # Impossible dates are ignored
+    assert choose_published_date(feed=datetime(1970, 1, 1, tzinfo=timezone.utc), now_utc=now) == (None, "unknown")
+    assert choose_published_date(article=now + timedelta(days=30), now_utc=now) == (None, "unknown")
+
+    # The page's structured date is read; a date printed in the text is not
+    page = """<html><head><title>Old report</title>
+      <script type="application/ld+json">{"@type": "NewsArticle", "datePublished": "2026-05-03T08:00:00Z"}</script>
+      </head><body><article><p>Updated on 19 November 2026.</p></article></body></html>"""
+    assert page_published_date(page).date() == may.date()
+    assert page_published_date("<html><body><p>Posted 19 November 2026</p></body></html>") is None
+    # The page's time and time zone are kept: 23:30 in New York is 04:30 UTC the next day
+    ny = '<html><head><meta property="article:published_time" content="2026-11-19T23:30:00-05:00"></head><body></body></html>'
+    assert page_published_date(ny) == datetime(2026, 11, 20, 4, 30, tzinfo=timezone.utc)
+    # A day-only page date counts as the whole day in the age check, and agrees with a feed time in another zone
+    from aidwatch.parser import is_too_old
+    edge_now = datetime(2026, 11, 20, 10, tzinfo=timezone.utc)
+    assert not is_too_old(datetime(2026, 11, 18, tzinfo=timezone.utc), "article", 48, edge_now)
+    assert is_too_old(datetime(2026, 11, 17, tzinfo=timezone.utc), "article", 48, edge_now)
+    assert is_too_old(datetime(2026, 11, 18, tzinfo=timezone.utc), "feed", 48, edge_now)
+    late_feed = datetime(2026, 11, 19, 4, 30, tzinfo=timezone.utc)
+    assert choose_published_date(article=datetime(2026, 11, 18, tzinfo=timezone.utc), feed=late_feed,
+                                 now_utc=edge_now) == (late_feed, "feed")
+
+    # Selections keep one source, or web search as a whole, from filling them
+    picks = [{"source_name": "A"}] * 3 + [{"source_name": f"Blog {i}", "found_via": "DDG: X"} for i in range(3)] + [{"source_name": "B"}]
+    capped = cap_per_source(picks, limit=10, per_source=2)
+    assert [p["source_name"] for p in capped] == ["A", "A", "Blog 0", "Blog 1", "B"]
+    assert sum(1 for p in capped if p.get("found_via")) == 2 and DISCOVERED_SOURCE
+
+    # Tags outside the configured lists go to the catch-all entry
+    assert fit_to_taxonomy("market & venture capital", cfg.themes) == "Market & Venture Capital"
+    assert fit_to_taxonomy("Quantum Computing", cfg.themes) == "Other"
+    assert fit_to_taxonomy("Aerospace", cfg.industries) == "Cross-Industry"
+
+    # A full news run, offline: fake feeds, search, article pages and LLM
+    ncfg = cfg.model_copy(deep=True)
+    ncfg.max_age_hours = 48
+    ncfg.sources.rss = [r for r in ncfg.sources.rss if "technologyreview" in r.url][:1] + \
+        [ncfg.sources.rss[0].model_copy(update={"name": "Broken source", "url": "https://broken.example/feed"})]
+    ncfg.sources.search_queries = ncfg.sources.search_queries[:1]
+    query_name = ncfg.sources.search_queries[0].name
+    ncfg.sources.search_queries[0].tier = "tier_1"   # a query can no longer raise its results' tier
+
+    pages = {   # url -> (text, date the page declares)
+        "https://www.technologyreview.com/2026/agents": ("Agents text " * 20, now - timedelta(hours=3)),
+        "https://random.example/llm-news": ("LLM text " * 20, None),
+        "https://random.example/old-listicle": ("Listicle " * 20, may),
+        "https://www.technologyreview.com/feed-item": ("Feed text " * 20, None),
+        "https://undated.example/post": ("Undated " * 20, None),
+    }
+
+    class FakeLLM:
+        def analyze_item(self, raw_title, content_text, source_name, interest_profile, allowed_themes, allowed_industries):
+            return {"title": raw_title, "summary": "Summary.", "theme": "Not a configured theme",
+                    "industry": "Technology", "relevance_score": 80, "relevance_rationale": "Fits.", "llm_model": "fake/m"}
+
+        def structured(self, prompt, schema, inputs):
+            return None
+
+    saved = ingest.news_search, ingest.extract_article
+    try:
+        ingest.news_search = lambda query, timelimit=None, max_results=5: [
+            {"url": "https://www.technologyreview.com/2026/agents", "title": "Agents at work", "snippet": "",
+             "publisher": "MIT TR (via news)", "search_date": now},
+            {"url": "https://random.example/llm-news", "title": "New open model", "snippet": "",
+             "publisher": "Random Blog", "search_date": now - timedelta(hours=1)},
+            {"url": "https://random.example/old-listicle", "title": "Top models of 2026", "snippet": "",
+             "publisher": "Random Blog", "search_date": now},
+        ]
+        ingest.extract_article = lambda url, fallback_snippet="": pages[url]
+        pipeline = ingest.IngestionPipeline(ncfg, db_path=test_db, llm=FakeLLM())
+
+        def fake_rss(name, url, tier):
+            if "broken" in url:
+                raise OSError("HTTP Error 403: Forbidden")
+            return [
+                {"source_name": name, "tier": tier, "url": "https://www.technologyreview.com/feed-item",
+                 "title": "Feed item", "snippet": "", "listed_at": now - timedelta(hours=5), "listed_by": "feed"},
+                {"source_name": name, "tier": tier, "url": "https://undated.example/post",
+                 "title": "Undated post", "snippet": "", "listed_at": None, "listed_by": None},
+                {"source_name": name, "tier": tier, "url": "https://www.technologyreview.com/very-old",
+                 "title": "Very old", "snippet": "", "listed_at": now - timedelta(days=9), "listed_by": "feed"},
+            ]
+        pipeline.fetch_rss_items = fake_rss
+        result = pipeline.run_pipeline(triggered_by="test")
+
+        # A real feed with no entries today is healthy (no error); a page that is neither a feed nor lists articles fails
+        saved_fetch = ingest.fetch_feed, ingest._http_get
+        try:
+            import feedparser
+            empty_rss = '<?xml version="1.0"?><rss version="2.0"><channel><title>Quiet</title></channel></rss>'
+            ingest.fetch_feed = lambda url, ua: feedparser.parse(empty_rss)
+            assert ingest.IngestionPipeline.fetch_rss_items(pipeline, "Quiet", "https://quiet.example/feed", "tier_2") == []
+            ingest.fetch_feed = lambda url, ua: feedparser.parse("<html><body><p>Nothing here</p></body></html>")
+            ingest._http_get = lambda url: "<html><body><p>Nothing here</p></body></html>"
+            try:
+                ingest.IngestionPipeline.fetch_rss_items(pipeline, "Empty page", "https://empty.example/", "tier_2")
+                assert False, "a page without articles must be reported"
+            except ValueError:
+                pass
+        finally:
+            ingest.fetch_feed, ingest._http_get = saved_fetch
+    finally:
+        ingest.news_search, ingest.extract_article = saved
+
+    assert result["status"] == "SUCCESS" and result["items_ingested"] == 4, result
+    run = get_ingestion_runs(limit=1)[0]
+    assert "Broken source" in run["errors_logged"] and "403" in run["errors_logged"]
+    stats = json.loads(run["stats"])
+    assert stats["sources_failed"] == 1 and stats["too_old"] == 2 and stats["too_old_by_article_date"] == 1, stats
+    assert stats["dated_by_article"] == 1 and stats["dated_by_unknown"] == 1, stats
+
+    by_url = {i["canonical_url"]: i for i in get_items(limit=50, query=None) if i.get("found_at")}
+    known = by_url["https://www.technologyreview.com/2026/agents"]
+    mit_name = ncfg.sources.rss[0].name
+    assert known["source_name"] == mit_name and known["found_via"] is None and known["date_source"] == "article"
+    assert known["tier_score"] == ncfg.tiers["tier_2"]
+    assert known["theme"] == "Other"   # the fake model's theme is not in the configured list
+    found = by_url["https://random.example/llm-news"]
+    assert found["source_name"] == "Random Blog" and found["found_via"] == query_name
+    assert found["tier_score"] == ncfg.tiers["tier_3"] and found["date_source"] == "search"
+    assert "https://random.example/old-listicle" not in by_url
+    undated = by_url["https://undated.example/post"]
+    assert undated["date_source"] == "unknown" and undated["recency_score"] == UNKNOWN_DATE_RECENCY
+    assert by_url["https://www.technologyreview.com/feed-item"]["date_source"] == "feed"
+    # Undated items sort last by date
+    newest = [i["canonical_url"] for i in get_items(limit=50, query=None, sort="newest") if i.get("found_at")]
+    assert newest[-1] == "https://undated.example/post", newest
+
+    # Prospect Watch: a page older than its search date is judged by the page's date
+    class DatedFetcher:
+        def fetch_text(self, url, snippet):
+            return {"text": snippet, "mode": "full", "date": now - timedelta(days=60) if "old" in url else None}
+
+    class SignalLLM:
+        def structured(self, prompt, schema, inputs):
+            if "is_relevant" in schema.model_fields:
+                return {"is_relevant": True, "company": "Beta SA", "signal_type": "expansion", "title": inputs["raw_title"],
+                        "summary": "Beta expands.", "evidence": "Beta opens a site", "inferred_need": "ERP",
+                        "confidence": 30, "llm_model": "fake/m"}
+            return None
+
+    pcfg = cfg.model_copy(deep=True)
+    pcfg.prospects.enabled, pcfg.prospects.targets = True, []
+    pcfg.prospects.countries, pcfg.prospects.industries = ["BE"], ["Retail"]
+    prospects = ProspectPipeline(pcfg, db_path=test_db, llm=SignalLLM(), fetcher=DatedFetcher())
+    prospects.search_news = lambda query, region: [
+        {"url": "https://news.example/beta-old", "title": "Beta expands (re-indexed)", "snippet": "...",
+         "source_name": "News", "published_at": now},
+        {"url": "https://news.example/beta-new", "title": "Beta expands again", "snippet": "...",
+         "source_name": "News", "published_at": now - timedelta(days=2)},
+    ]
+    assert prospects.run_pipeline(triggered_by="test")["items_ingested"] == 1
+    from aidwatch.db import delete_company, get_signals
+    signal = get_signals(company_key="beta")[0]
+    assert signal["source_url"].endswith("beta-new") and signal["date_source"] == "search"
+    delete_company("beta")
+    print("✔ Dates and sources verified (article date wins, publishers credited, caps, taxonomy, failures logged).")
 
 
 if __name__ == "__main__":

@@ -9,6 +9,9 @@ from aidwatch.db.base import ITEM_SORTS, _Backend
 class PostgresBackend(_Backend):
     ID_COLUMN = "SERIAL PRIMARY KEY"
 
+    def _add_column(self, table: str, column: str) -> None:
+        self._query(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {column} TEXT", mode="none")
+
     def _query(self, sql: str, params: tuple = (), mode: str = "all") -> Any:
         sql = sql.replace("?", "%s")
         if mode == "id":
@@ -150,12 +153,13 @@ class PostgresBackend(_Backend):
                 INSERT INTO items (
                     canonical_url, title, source_name, published_at, ingested_date,
                     summary, theme, industry, tier_score, relevance_score, recency_score,
-                    total_score, score_breakdown_json, raw_text, created_at
+                    total_score, score_breakdown_json, raw_text, created_at,
+                    date_source, found_at, found_via
                 ) VALUES (
                     %(canonical_url)s, %(title)s, %(source_name)s, %(published_at)s, %(ingested_date)s,
                     %(summary)s, %(theme)s, %(industry)s, %(tier_score)s, %(relevance_score)s,
                     %(recency_score)s, %(total_score)s, %(score_breakdown_json)s, %(raw_text)s,
-                    %(created_at)s
+                    %(created_at)s, %(date_source)s, %(found_at)s, %(found_via)s
                 )
                 RETURNING id
             """, item_data)

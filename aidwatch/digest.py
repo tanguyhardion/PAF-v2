@@ -4,13 +4,17 @@ from typing import Optional
 from collections import defaultdict
 
 from aidwatch.db import get_top_items_by_date, save_digest, get_digest, delete_digest
+from aidwatch.diversity import cap_per_source
 
 logger = logging.getLogger("aidwatch.digest")
+
+DIGEST_SIZE = 10
+PER_SOURCE = 2   # so one source, or web search as a whole, cannot fill the digest
 
 def generate_daily_digest(target_date: Optional[str] = None, db_path: Optional[str] = None) -> Optional[str]:
     """
     Generates a daily digest in Markdown:
-    - Top 10 items by score for the date (default: today YYYY-MM-DD).
+    - Top 10 items by score for the date (default: today YYYY-MM-DD), at most PER_SOURCE from one source.
     - Grouped by Theme.
     - Includes title, direct source link, score, source name, and executive summary.
     - Stores into SQLite `digests` table.
@@ -18,7 +22,7 @@ def generate_daily_digest(target_date: Optional[str] = None, db_path: Optional[s
     if not target_date:
         target_date = datetime.now().strftime("%Y-%m-%d")
 
-    items = get_top_items_by_date(target_date, limit=10, db_path=db_path)
+    items = cap_per_source(get_top_items_by_date(target_date, limit=200, db_path=db_path), DIGEST_SIZE, PER_SOURCE)
     if not items:
         logger.info(f"No items found for date {target_date} to build digest.")
         return None

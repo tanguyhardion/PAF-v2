@@ -1,0 +1,9 @@
+{# Visitors' view of the pipeline (the Runs page is admin only): when the feed last got new signals #}
+{% set updated = last_feed_update() %}
+<footer class="py-4 text-center text-xs text-fg-4">
+  {% if updated %}
+    Last updated <span title="{{ updated | datetime }}">{{ updated | age }}</span>
+  {% else %}
+    Not updated yet
+  {% endif %}
+</footer>

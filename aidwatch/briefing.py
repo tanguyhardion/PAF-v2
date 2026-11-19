@@ -8,6 +8,9 @@ paragraph keeps its sources, even with a small local model:
   3. a last call writes the title and a short summary from the sections.
 Each [n] becomes a link to the original article when shown, and the numbered sources are listed beside the text.
 Overviews are stored so visitors read them without an LLM call.
+
+Human in the loop: an overview is written only from approved signals and saved as a draft. Visitors see it once an
+admin publishes it, and a published overview is withdrawn if one of the signals it cites is no longer approved.
 """
 
 import html
@@ -22,7 +25,9 @@ from langchain_core.prompts import ChatPromptTemplate
 from pydantic import BaseModel, Field
 
 from aidwatch.config import AppConfig, load_config
-from aidwatch.db import get_items, get_latest_item_date, save_briefing
+from aidwatch.db import (
+    get_briefing, get_briefings, get_item_by_id, get_items, get_latest_item_date, save_briefing, set_briefing_status,
+)
 from aidwatch.diversity import cap_per_source
 from aidwatch.llm import LLMClient
 from aidwatch.security import is_web_url, safe_markdown
@@ -84,8 +89,8 @@ def resolve_window(period: str) -> Dict[str, Any]:
 
 
 def _pick_signals(filters: Dict[str, Any]) -> List[Dict[str, Any]]:
-    """Best signals of the window, at most PER_SOURCE per source (all web-search finds count as one source)."""
-    return cap_per_source(get_items(limit=MAX_SOURCES * 4, hide_rejected=True, sort="score", **filters),
+    """Best approved signals of the window, at most PER_SOURCE per source (all web-search finds count as one)."""
+    return cap_per_source(get_items(limit=MAX_SOURCES * 4, review_status="approved", sort="score", **filters),
                           MAX_SOURCES, PER_SOURCE)
 
 
@@ -133,8 +138,8 @@ def generate_briefing(
     config: Optional[AppConfig] = None,
     llm: Optional[LLMClient] = None,
 ) -> Optional[Dict[str, Any]]:
-    """Write and store the overview of a period. Returns the saved row, or None when there is nothing to sum up
-    or the model failed on every section."""
+    """Write the overview of a period from its approved signals and store it as a draft. Returns the saved row,
+    or None when there is nothing approved to sum up or the model failed on every section."""
     period = period if period in BRIEFING_PERIODS else "latest"
     config = config or load_config()
     llm = llm or LLMClient()
@@ -194,10 +199,51 @@ def generate_briefing(
         ]),
         "llm_model": ", ".join(dict.fromkeys(m for m in models if m)),
         "created_at": datetime.now().isoformat(timespec="seconds"),
+        "status": "draft",
     }
     briefing["id"] = save_briefing(briefing)
     logger.info(f"Overview ({period}) written: {len(sections)} sections from {len(sources)} signals ({briefing['llm_model']}).")
     return briefing
+
+
+def _cited_ids(briefing: Dict[str, Any]) -> set:
+    try:
+        return {s.get("id") for s in json.loads(briefing.get("sources_json") or "[]")}
+    except ValueError:
+        return set()
+
+
+def unapproved_sources(briefing: Dict[str, Any]) -> List[int]:
+    """Ids of the signals an overview cites that are not approved (any more)."""
+    return [i for i in _cited_ids(briefing)
+            if not (item := get_item_by_id(i)) or item.get("review_status") != "approved"]
+
+
+def publish_briefing(briefing_id: int) -> bool:
+    """Publish a draft. Refused (False) for a withdrawn overview, or one citing a signal that is not approved."""
+    briefing = get_briefing(briefing_id)
+    if not briefing or briefing.get("status") == "withdrawn" or unapproved_sources(briefing):
+        return False
+    set_briefing_status(briefing_id, "published")
+    return True
+
+
+def unpublish_briefing(briefing_id: int) -> None:
+    set_briefing_status(briefing_id, "draft")
+
+
+def withdraw_briefings_citing(item_id: int) -> int:
+    """Withdraw published and draft overviews built on a signal that is no longer approved. Returns how many."""
+    withdrawn = 0
+    for b in get_briefings(limit=200, published_only=False):
+        if b.get("status") == "withdrawn":
+            continue
+        if item_id in _cited_ids(b):
+            set_briefing_status(b["id"], "withdrawn")
+            withdrawn += 1
+    if withdrawn:
+        logger.info(f"Withdrew {withdrawn} overview(s) citing signal {item_id}, which is no longer approved.")
+    return withdrawn
 
 
 def _link_citations(rendered: str, sources: List[Dict[str, Any]]) -> str:

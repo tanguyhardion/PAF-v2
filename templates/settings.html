@@ -2,13 +2,19 @@
 {% from "macros/controls.html" import dropdown %}
 
 {% set TIERS = [("tier_1", "Tier 1"), ("tier_2", "Tier 2"), ("tier_3", "Tier 3")] %}
+{% set ON_OFF = [("1", "On"), ("0", "Off")] %}
 
 {# One row of the RSS table; also rendered into a <template> that the "Add Feed" button clones #}
 {% macro rss_row(feed=none) %}
-  <tr class="group">
-    <td class="py-1 pr-2"><input type="text" name="rss_name[]" value="{{ feed.name if feed }}" required placeholder="Feed Name" class="field field-sm"></td>
-    <td class="py-1 pr-2"><input type="url" name="rss_url[]" value="{{ feed.url if feed }}" required placeholder="https://example.com/rss" class="field field-sm"></td>
+  <tr class="group align-top">
+    <td class="py-1 pr-2"><input type="text" name="rss_name[]" value="{{ feed.name if feed }}" required placeholder="Source name" class="field field-sm"></td>
+    <td class="py-1 pr-2">
+      <input type="url" name="rss_url[]" value="{{ feed.url if feed }}" required placeholder="https://example.com/rss" class="field field-sm">
+      {{ test_button("feed") }}
+    </td>
+    <td class="py-1 pr-2">{{ dropdown("rss_category[]", [("", "—")] + categories, feed.category if feed else "", aria="Category", size="sm", block=true) }}</td>
     <td class="py-1 pr-2">{{ dropdown("rss_tier[]", TIERS, feed.tier if feed else "tier_2", aria="Tier", size="sm", block=true) }}</td>
+    <td class="py-1 pr-2">{{ dropdown("rss_enabled[]", ON_OFF, "1" if not feed or feed.enabled else "0", aria="On or off", size="sm", block=true) }}</td>
     <td class="py-1 text-right">{{ remove_button() }}</td>
   </tr>
 {% endmacro %}
@@ -17,12 +23,29 @@
 {% macro query_row(q=none) %}
   <tr class="group">
     <td class="py-1 pr-2"><input type="text" name="query_name[]" value="{{ q.name if q }}" required placeholder="DDG: Topic" class="field field-sm"></td>
-    <td class="py-1 pr-2"><input type="text" name="query_string[]" value="{{ q.query if q }}" required placeholder="Search keywords..." class="field field-sm"></td>
+    <td class="py-1 pr-2">
+      <input type="text" name="query_string[]" value="{{ q.query if q }}" required placeholder="Search keywords..." class="field field-sm">
+      {{ test_button("search") }}
+    </td>
     {# A query no longer sets its results' tier (see the note above the table); the stored value is kept as is #}
     <td class="py-1 pr-2 text-xs text-fg-4"><input type="hidden" name="query_tier[]" value="{{ q.tier if q else 'tier_3' }}">By site</td>
     <td class="py-1 pr-2"><input type="number" name="query_max[]" value="{{ q.max_results if q else 5 }}" min="1" max="25" aria-label="Max results" class="field field-sm"></td>
+    <td class="py-1 pr-2">{{ dropdown("query_enabled[]", ON_OFF, "1" if not q or q.enabled else "0", aria="On or off", size="sm", block=true) }}</td>
     <td class="py-1 text-right">{{ remove_button() }}</td>
   </tr>
+{% endmacro %}
+
+{# Fetches the row's source now (no AI, nothing stored) and shows what it returned, right under the field #}
+{% macro test_button(kind) %}
+  <div class="flex items-start gap-2 mt-1">
+    {# settings.js sends only this row's fields (see its htmx:configRequest handler) #}
+    <button type="button" hx-post="/settings/sources/test" data-source-test="{{ kind }}"
+            hx-target="next .source-test-result" hx-swap="innerHTML" hx-disabled-elt="this"
+            class="shrink-0 h-7 px-2.5 inline-flex items-center gap-1 rounded-full text-xs font-medium text-fg-3 hover:text-fg bg-ink/5 hover:bg-ink/10 transition-colors disabled:opacity-60 disabled:cursor-wait">
+      <i data-lucide="plug-zap" class="w-3.5 h-3.5"></i>Test
+    </button>
+    <div class="source-test-result min-w-0 text-xs text-fg-3 pt-1" aria-live="polite"></div>
+  </div>
 {% endmacro %}
 
 {% macro remove_button() %}
@@ -254,29 +277,36 @@
       </div>
     </div>
 
-    <!-- Section 4: RSS Feeds -->
-    <div class="card rounded-3xl p-6 sm:p-7 space-y-4">
+    <!-- Section 4: Sources (feeds and web pages that list articles) -->
+    <div class="card rounded-3xl p-6 sm:p-7 space-y-4" id="sources">
       <div class="flex items-center justify-between gap-3 pb-1">
         <div class="flex items-center gap-3">
           <span class="grid place-items-center w-8 h-8 rounded-xl bg-brand/15 text-brand-fg"><i data-lucide="rss" class="w-4 h-4"></i></span>
-          <h2 class="text-base font-semibold text-fg tracking-[-0.01em]">RSS Feed Sources</h2>
+          <h2 class="text-base font-semibold text-fg tracking-[-0.01em]">Sources</h2>
         </div>
         <button 
           type="button" 
           data-add-row="rss"
           class="text-[13px] px-3.5 py-1.5 rounded-full bg-brand/15 text-brand-fg hover:bg-brand/25 font-medium transition-colors flex items-center gap-1.5"
         >
-          <i data-lucide="plus" class="w-3.5 h-3.5"></i> Add Feed
+          <i data-lucide="plus" class="w-3.5 h-3.5"></i> Add Source
         </button>
       </div>
+      <p class="text-[13px] text-fg-3">
+        A feed address, or a web page that lists articles (its advertised feed, or else its article links, is used).
+        <span class="font-medium text-fg-2">Test</span> fetches a source now, without AI and without storing anything.
+        Switch a source <span class="font-medium text-fg-2">Off</span> to pause it. The Runs page shows how each source did in the latest runs.
+      </p>
 
       <div class="overflow-x-auto">
         <table class="w-full text-left text-[13px]">
           <thead>
             <tr class="text-xs text-fg-4">
-              <th class="pb-2 pl-1 font-medium w-1/4">Name</th>
-              <th class="pb-2 pl-1 font-medium w-1/2">Feed URL</th>
-              <th class="pb-2 pl-1 font-medium w-1/6">Tier</th>
+              <th class="pb-2 pl-1 font-medium w-1/5">Name</th>
+              <th class="pb-2 pl-1 font-medium">Feed or page URL</th>
+              <th class="pb-2 pl-1 font-medium w-32">Category</th>
+              <th class="pb-2 pl-1 font-medium w-28">Tier</th>
+              <th class="pb-2 pl-1 font-medium w-24">On</th>
               <th class="pb-2 pl-1 font-medium text-right w-12">Action</th>
             </tr>
           </thead>
@@ -317,6 +347,7 @@
               <th class="pb-2 pl-1 font-medium w-5/12">Search Query</th>
               <th class="pb-2 pl-1 font-medium w-1/6">Tier</th>
               <th class="pb-2 pl-1 font-medium w-24">Max</th>
+              <th class="pb-2 pl-1 font-medium w-24">On</th>
               <th class="pb-2 pl-1 font-medium text-right w-10">Action</th>
             </tr>
           </thead>

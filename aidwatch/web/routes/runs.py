@@ -5,7 +5,9 @@ from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import HTMLResponse
 
 from aidwatch.auth import is_admin, login_redirect, require_admin
+from aidwatch.config import load_config
 from aidwatch.db import get_ingestion_runs
+from aidwatch.health import HISTORY_RUNS, health_summary, source_health
 from aidwatch.scheduler import get_current_run, get_next_run_time, get_scheduler_status, start_run
 from aidwatch.web.templating import templates
 
@@ -18,6 +20,11 @@ def _run_button(request: Request):
     return templates.TemplateResponse(
         request=request, name="partials/run_button.html", context={"status": get_scheduler_status()},
     )
+
+
+def _health_context() -> dict:
+    rows = source_health(load_config(), get_ingestion_runs(limit=HISTORY_RUNS))
+    return {"health": rows, "health_counts": health_summary(rows)}
 
 
 def _live_run_context() -> dict:
@@ -42,7 +49,8 @@ async def runs_page(request: Request):
     return templates.TemplateResponse(
         request=request,
         name="runs.html",
-        context={**_live_run_context(), "runs": get_ingestion_runs(limit=HISTORY_LIMIT), "active_page": "runs"},
+        context={**_live_run_context(), **_health_context(), "runs": get_ingestion_runs(limit=HISTORY_LIMIT),
+                 "active_page": "runs"},
     )
 
 
@@ -61,3 +69,8 @@ async def runs_history(request: Request):
     return templates.TemplateResponse(
         request=request, name="partials/run_history.html", context={"runs": get_ingestion_runs(limit=HISTORY_LIMIT)},
     )
+
+
+@router.get("/runs/health", response_class=HTMLResponse, dependencies=[Depends(require_admin)])
+async def runs_health(request: Request):
+    return templates.TemplateResponse(request=request, name="partials/source_health.html", context=_health_context())

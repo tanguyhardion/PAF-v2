@@ -482,16 +482,38 @@ def test_briefing(cfg):
     assert saved and saved["id"] and "[1]" in fake.seen[0]["signals"]
     assert saved["title"] == "Agents everywhere" and saved["llm_model"] == "fake/model"
     assert saved["body"].startswith("## Agents\n\nAn agent shipped [1].") and "###" not in saved["body"]
-    stored = get_latest_briefing()
+    # Written from approved signals only, and saved as a draft that visitors do not see
+    from aidwatch.briefing import publish_briefing, withdraw_briefings_citing
+    from aidwatch.db import get_item_by_id
+    stored = get_latest_briefing(published_only=False)
+    assert stored["id"] == saved["id"] and stored["status"] == "draft"
     assert stored["title"] == "Agents everywhere" and stored["period"] == "7d"
+    assert (get_latest_briefing() or {}).get("id") != saved["id"]
     shown = render_briefing(stored)
     assert shown["sources"] and shown["sources"][0]["cited"]
+    assert all(get_item_by_id(src["id"])["review_status"] == "approved" for src in shown["sources"])
     assert 'class="cite"' in shown["body_html"] and "<script>" not in shown["body_html"]
+    publish_briefing(saved["id"])
+    assert get_latest_briefing()["id"] == saved["id"]
 
     # Every model failing stores nothing
-    before = get_latest_briefing()["id"]
+    before = get_latest_briefing(published_only=False)["id"]
     assert generate_briefing("7d", config=cfg, llm=FakeLLM(None, None)) is None
-    assert get_latest_briefing()["id"] == before
+    assert get_latest_briefing(published_only=False)["id"] == before
+
+    # A cited signal that is no longer approved takes the overview down, and it cannot be published again
+    from aidwatch.db import set_briefing_status, set_item_review
+    cited = shown["sources"][0]["id"]
+    assert withdraw_briefings_citing(cited) == 1
+    assert (get_latest_briefing() or {}).get("id") != saved["id"]
+    assert get_latest_briefing(published_only=False)["status"] == "withdrawn"
+    assert publish_briefing(saved["id"]) is False
+    # A draft citing a signal that was un-approved cannot be published either
+    set_briefing_status(saved["id"], "draft")
+    set_item_review(cited, "pending")
+    assert publish_briefing(saved["id"]) is False
+    set_item_review(cited, "approved")
+    assert publish_briefing(saved["id"]) is True   # restored for the web tests below
     print("✔ Overview verified (citations linked and escaped, stored, model failure handled).")
 
 
@@ -596,6 +618,13 @@ def test_security(dummy_item):
         assert client.get("/prospects/company/acme", follow_redirects=False).status_code == 303
         assert client.get("/runs", follow_redirects=False).status_code == 303
         assert client.get("/runs/history").status_code == 403 and client.get("/runs/live").status_code == 403
+        assert client.get("/runs/health").status_code == 403
+        assert client.post("/settings/sources/test", data={"kind": "feed"}, headers=same_site).status_code == 403
+        # Visitors never see a draft overview, even by its address
+        from aidwatch.db import get_latest_briefing, save_briefing
+        draft_id = save_briefing({"period": "7d", "date_from": today, "date_to": today, "title": "Secret draft title",
+                                  "overview": "", "body": "", "sources_json": "[]", "llm_model": "fake", "created_at": today})
+        assert "Secret draft title" not in client.get(f"/?id={draft_id}").text
         assert client.get("/overview").status_code == 200
         assert client.get("/feed").status_code == 200 and 'id="filter-form"' in client.get("/feed").text
 
@@ -608,6 +637,12 @@ def test_security(dummy_item):
         assert client.get("/", follow_redirects=False).status_code == 200
         assert client.get("/settings", follow_redirects=False).status_code == 200
         assert client.get("/runs").status_code == 200 and client.get("/prospects").status_code == 200
+        assert "Sources" in client.get("/runs").text and client.get("/runs/health").status_code == 200
+        draft_page = client.get(f"/?id={draft_id}").text
+        assert "Secret draft title" in draft_page and "/publish" in draft_page
+        assert "Secret draft title" in client.get("/").text   # the waiting draft is pointed out to admins
+        tested = client.post("/settings/sources/test", data={"kind": "feed", "rss_url[]": ""}, headers=same_site)
+        assert tested.status_code == 200 and "Enter an address" in tested.text
         admin_home = client.get("/").text
         assert 'href="/prospects"' in admin_home and 'href="/runs"' in admin_home and "Last updated" not in admin_home
     finally:
@@ -737,12 +772,26 @@ def test_dates_and_sources(cfg, test_db):
             ingest.fetch_feed = lambda url, ua: feedparser.parse(empty_rss)
             assert ingest.IngestionPipeline.fetch_rss_items(pipeline, "Quiet", "https://quiet.example/feed", "tier_2") == []
             ingest.fetch_feed = lambda url, ua: feedparser.parse("<html><body><p>Nothing here</p></body></html>")
-            ingest._http_get = lambda url: "<html><body><p>Nothing here</p></body></html>"
+            ingest._http_get = lambda url: ("<html><body><p>Nothing here</p></body></html>", url)
             try:
                 ingest.IngestionPipeline.fetch_rss_items(pipeline, "Empty page", "https://empty.example/", "tier_2")
                 assert False, "a page without articles must be reported"
-            except ValueError:
-                pass
+            except ValueError as e:
+                assert "no article links" in str(e), e
+            # A listing page that redirects keeps its article links under the new address
+            listing = ('<html><body><a href="/en/insights/ai-in-banking-2026">How banks are deploying AI agents this year</a>'
+                       '<a href="/en/about">About us and our offices worldwide</a></body></html>')
+            ingest._http_get = lambda url: (listing, "https://firm.example/en/insights")
+            links = ingest.IngestionPipeline.fetch_rss_items(pipeline, "Firm", "https://firm.example/insights", "tier_2")
+            assert [i["url"] for i in links] == ["https://firm.example/en/insights/ai-in-banking-2026"], links
+            # A listing page that now redirects to the home page is a dead source, not a page of articles
+            home = '<html><body><a href="/about/team-and-offices">Meet our team and all our offices</a></body></html>'
+            ingest._http_get = lambda url: (home, "https://firm.example/")
+            try:
+                ingest.IngestionPipeline.fetch_rss_items(pipeline, "Firm", "https://firm.example/insights", "tier_2")
+                assert False, "a listing page redirected to the home page must be reported"
+            except ValueError as e:
+                assert "home page" in str(e), e
         finally:
             ingest.fetch_feed, ingest._http_get = saved_fetch
     finally:
@@ -754,6 +803,25 @@ def test_dates_and_sources(cfg, test_db):
     stats = json.loads(run["stats"])
     assert stats["sources_failed"] == 1 and stats["too_old"] == 2 and stats["too_old_by_article_date"] == 1, stats
     assert stats["dated_by_article"] == 1 and stats["dated_by_unknown"] == 1, stats
+
+    # Source health: one row per configured source, from the run's per-source counts
+    from aidwatch.health import source_health
+    health = {r["name"]: r for r in source_health(ncfg, get_ingestion_runs(limit=5))}
+    mit = health[ncfg.sources.rss[0].name]
+    assert mit["status"] == "ok" and mit["latest"]["found"] == 3 and mit["latest"]["added"] == 2, mit
+    assert mit["latest"]["too_old"] == 1 and mit["last_ok_at"]
+    assert health["Broken source"]["status"] == "failed" and "403" in health["Broken source"]["latest"]["error"]
+    assert health[query_name]["status"] == "ok" and health[query_name]["latest"]["added"] == 2, health[query_name]
+    # A source switched off is not fetched, and shows as off
+    off_cfg = ncfg.model_copy(deep=True)
+    off_cfg.sources.rss[1].enabled = False
+    assert {r["name"]: r["status"] for r in source_health(off_cfg, get_ingestion_runs(limit=5))}["Broken source"] == "off"
+    calls = []
+    off_pipeline = ingest.IngestionPipeline(off_cfg, db_path=test_db, llm=FakeLLM())
+    off_pipeline.fetch_rss_items = lambda name, url, tier: calls.append(url) or []
+    off_pipeline.fetch_duckduckgo_items = lambda *a, **k: []
+    off_pipeline._collect_candidates(lambda u: None, lambda m: None, __import__("collections").Counter())
+    assert calls == [off_cfg.sources.rss[0].url], calls
 
     by_url = {i["canonical_url"]: i for i in get_items(limit=50, query=None) if i.get("found_at")}
     known = by_url["https://www.technologyreview.com/2026/agents"]

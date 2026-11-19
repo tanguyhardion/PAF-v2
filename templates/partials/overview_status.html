@@ -1,0 +1,28 @@
+{# Overview review state, admins only: what visitors see, and the action to take (aidwatch/web/routes/briefing.py) #}
+{% if waiting_draft %}
+<div class="card rounded-2xl px-5 py-3 text-sm text-fg-2 flex flex-wrap items-center justify-between gap-3">
+  <span><span class="chip chip-warning !py-0.5 mr-1.5">Draft</span>A newer overview is waiting to be checked and published: <span class="font-medium text-fg">{{ waiting_draft.title }}</span></span>
+  <a href="/?id={{ waiting_draft.id }}" class="h-8 px-3 inline-flex items-center gap-1.5 rounded-full text-xs font-medium text-fg-2 bg-ink/5 hover:bg-ink/10">Open the draft</a>
+</div>
+{% endif %}
+{% if briefing %}
+  {% if briefing.status == 'draft' %}
+  <div class="card rounded-2xl px-5 py-3 text-sm text-fg-2 flex flex-wrap items-center justify-between gap-3">
+    <span><span class="chip chip-warning !py-0.5 mr-1.5">Draft</span>Only admins see this. Check it against its sources, then publish it as the home page for everyone.</span>
+    <form method="post" action="/overview/{{ briefing.id }}/publish">
+      <button type="submit" class="h-8 px-3.5 inline-flex items-center gap-1.5 rounded-full text-xs font-semibold bg-brand text-black hover:bg-brand-hover"><i data-lucide="send" class="w-3.5 h-3.5"></i>Publish</button>
+    </form>
+  </div>
+  {% elif briefing.status == 'withdrawn' %}
+  <div class="card rounded-2xl px-5 py-3 text-sm text-fg-2">
+    <span class="chip chip-danger !py-0.5 mr-1.5">Withdrawn</span>A signal this overview cites is no longer approved, so it cannot be shown to visitors. Write a new one.
+  </div>
+  {% else %}
+  <div class="flex flex-wrap items-center gap-2 text-xs text-fg-3">
+    <span class="chip chip-success !py-0.5">Published</span>Visitors see this overview.
+    <form method="post" action="/overview/{{ briefing.id }}/unpublish" onsubmit="return confirm('Unpublish this overview? Visitors will see the previous published one.')">
+      <button type="submit" class="underline underline-offset-2 hover:text-fg">Unpublish</button>
+    </form>
+  </div>
+  {% endif %}
+{% endif %}

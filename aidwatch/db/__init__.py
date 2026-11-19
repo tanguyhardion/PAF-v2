@@ -73,7 +73,7 @@ def init_db(db_path: Optional[str] = None) -> None:
         _backend.init_prospect_tables()
         _backend.init_newsletter_tables()
         _backend.init_briefing_tables()
-        _backend.init_provenance_columns()
+        _backend.init_added_columns()
     except Exception as e:
         if isinstance(_backend, SQLiteBackend) or is_production():
             raise
@@ -83,7 +83,7 @@ def init_db(db_path: Optional[str] = None) -> None:
         _backend.init_prospect_tables()
         _backend.init_newsletter_tables()
         _backend.init_briefing_tables()
-        _backend.init_provenance_columns()
+        _backend.init_added_columns()
 
 
 # ── Overviews ────────────────────────────────────────────────────────────────
@@ -96,12 +96,17 @@ def get_briefing(briefing_id: int) -> Optional[Dict[str, Any]]:
     return get_backend().get_briefing(briefing_id)
 
 
-def get_latest_briefing(period: Optional[str] = None) -> Optional[Dict[str, Any]]:
-    return get_backend().get_latest_briefing(period)
+def get_latest_briefing(period: Optional[str] = None, published_only: bool = True) -> Optional[Dict[str, Any]]:
+    """The newest overview; visitors only ever see published ones."""
+    return get_backend().get_latest_briefing(period, published_only)
 
 
-def get_briefings(limit: int = 20) -> List[Dict[str, Any]]:
-    return get_backend().get_briefings(limit)
+def get_briefings(limit: int = 20, published_only: bool = True) -> List[Dict[str, Any]]:
+    return get_backend().get_briefings(limit, published_only)
+
+
+def set_briefing_status(briefing_id: int, status: str) -> None:
+    get_backend().set_briefing_status(briefing_id, status)
 
 
 def is_url_ingested(canonical_url: str, db_path: Optional[str] = None) -> bool:

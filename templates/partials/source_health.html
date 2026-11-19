@@ -1,0 +1,52 @@
+{# Source health (Runs page, admin only): one row per configured source, from the latest runs (aidwatch/health.py) #}
+{% set status_chip = {
+  'ok': ('chip-success', 'OK', 'Read by the latest run, and it listed articles'),
+  'empty': ('chip-warning', 'Empty', 'Read by the latest run, but it listed no article'),
+  'failed': ('chip-danger', 'Failed', 'The latest run could not read it'),
+  'new': ('', 'Not run yet', 'No run has fetched it since source health was recorded'),
+  'off': ('', 'Off', 'Switched off in Settings'),
+} %}
+<div id="source-health" hx-get="/runs/health" hx-trigger="runs-changed from:body" hx-swap="outerHTML" class="space-y-3">
+  <div class="flex flex-wrap items-baseline justify-between gap-3">
+    <h2 class="text-base font-semibold text-fg tracking-[-0.01em]">Sources</h2>
+    <p class="text-xs text-fg-3">
+      {% for key in ['ok', 'empty', 'failed', 'new', 'off'] if health_counts[key] %}
+        <span class="font-mono text-fg-2">{{ health_counts[key] }}</span> {{ status_chip[key][1] | lower }}{{ ' · ' if not loop.last }}
+      {% endfor %}
+      · <a href="/settings#sources" class="underline underline-offset-2 hover:text-fg">Edit in Settings</a>
+    </p>
+  </div>
+  <div class="card rounded-2xl overflow-x-auto">
+    <table class="w-full text-left text-[13px]">
+      <thead>
+        <tr class="text-xs text-fg-4">
+          <th class="font-medium px-4 pt-4 pb-2">Status</th>
+          <th class="font-medium px-2 pt-4 pb-2">Source</th>
+          <th class="font-medium px-2 pt-4 pb-2 text-right" title="Articles the source listed in the latest run">Found</th>
+          <th class="font-medium px-2 pt-4 pb-2 text-right" title="New signals added in the latest run">Added</th>
+          <th class="font-medium px-2 pt-4 pb-2 text-right" title="Already in the feed, or older than the maximum article age">Known · old</th>
+          <th class="font-medium px-4 pt-4 pb-2">Last brought articles</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in health %}
+          {% set chip = status_chip[row.status] %}
+          <tr class="border-t border-ink/[0.06] align-top {{ 'opacity-60' if row.status == 'off' }}">
+            <td class="px-4 py-2.5"><span class="chip {{ chip[0] }} !py-0.5" title="{{ chip[2] }}">{{ chip[1] }}</span></td>
+            <td class="px-2 py-2.5 min-w-[14rem]">
+              <div class="font-medium text-fg">{{ row.name }}{% if row.category %} <span class="text-xs font-normal text-fg-4">· {{ row.category }}</span>{% endif %}</div>
+              <div class="text-xs text-fg-4 font-mono break-all">{{ 'search: ' if row.kind == 'search' }}{{ row.target }}</div>
+              {% if row.latest.error %}<div class="text-xs text-rose-700 dark:text-rose-400 mt-1 break-words">{{ row.latest.error }}</div>{% endif %}
+            </td>
+            <td class="px-2 py-2.5 text-right font-mono text-fg-2">{{ row.latest.found if row.latest else '—' }}</td>
+            <td class="px-2 py-2.5 text-right font-mono text-fg-2">{{ row.latest.added if row.latest else '—' }}</td>
+            <td class="px-2 py-2.5 text-right font-mono text-fg-3 whitespace-nowrap">{% if row.latest %}{{ row.latest.already_known }} · {{ row.latest.too_old }}{% else %}—{% endif %}</td>
+            <td class="px-4 py-2.5 text-xs text-fg-3 whitespace-nowrap">
+              {% if row.last_ok_at %}<span title="{{ row.last_ok_at | datetime }}">{{ row.last_ok_at | age }}</span>{% elif row.latest %}Not in the last runs{% else %}—{% endif %}
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>

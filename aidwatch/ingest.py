@@ -29,8 +29,8 @@ from aidwatch.scorer import compute_item_score
 from aidwatch.llm import LLMClient
 from aidwatch.llm.base import fit_to_taxonomy
 from aidwatch.digest import generate_daily_digest
-from aidwatch.briefing import generate_briefing
-from aidwatch.net import fetch_feed, fetch_text
+from aidwatch.net import fetch_feed, fetch_page
+from aidwatch.health import empty_source_stats, rss_source_id, search_source_id
 
 logger = logging.getLogger("aidwatch.ingest")
 
@@ -68,8 +68,9 @@ class _LinkCollector(HTMLParser):
             self._href = None
 
 
-def _http_get(url: str) -> str:
-    return fetch_text(url, USER_AGENT, accept="text/html,*/*")
+def _http_get(url: str) -> Tuple[str, str]:
+    """(page text, address after redirects)."""
+    return fetch_page(url, USER_AGENT, accept="text/html,*/*")
 
 
 def _feed_entries_to_items(entries, source_name: str, tier: str) -> List[Dict[str, Any]]:
@@ -92,7 +93,11 @@ def fetch_page_items(source_name: str, page_url: str, tier: str) -> List[Dict[st
     """Fallback for listing pages without a feed: use an advertised feed if the page has one,
     otherwise return article links found under the page's path (same site, titled links).
     Raises when the page cannot be read or lists no article, so the run reports the source as failing."""
-    html = _http_get(page_url)
+    requested = page_url
+    html, page_url = _http_get(page_url)   # links are judged against the address the page finally came from
+    if urlparse(page_url).path.rstrip("/") == "" and urlparse(requested).path.rstrip("/") != "":
+        # Every link of a home page would pass for an article: the listing page is gone
+        raise ValueError(f"the page now redirects to the site's home page ({page_url})")
 
     collector = _LinkCollector()
     collector.feed(html)
@@ -202,7 +207,7 @@ class IngestionPipeline:
         2. Pre-parses (canonical URL, 48h check, dedupe against DB).
         3. LLM analysis (with provider/model fallback).
         4. Scoring & DB storage.
-        5. Generates daily digest.
+        5. Generates daily digest (the overview is written after review, from approved signals).
 
         `progress`, if given, is called with partial state updates as the run advances.
         """
@@ -235,16 +240,8 @@ class IngestionPipeline:
                 logger.error(msg)
                 log_error(msg)
 
-            # 7. Overview article of the latest day, when the run brought something new
-            if items_ingested:
-                report({"stage": "Writing overview", "current_item": None})
-                try:
-                    if not generate_briefing("latest", config=self.config, llm=self.llm):
-                        log_error("Could not write the overview: every AI model failed.")
-                except Exception as e:
-                    msg = f"Failed to write the overview: {e}"
-                    logger.error(msg)
-                    log_error(msg)
+            # No overview here: a run's new signals are still pending review. An admin writes one from approved
+            # signals and publishes it (see aidwatch/briefing.py)
             status = "SUCCESS"
         except Exception as e:
             logger.exception("Ingestion run crashed")
@@ -274,33 +271,35 @@ class IngestionPipeline:
 
     def _collect_candidates(self, report, log_error, stats: Counter) -> List[Dict[str, Any]]:
         candidates: List[Dict[str, Any]] = []
-        sources_total = len(self.config.sources.rss) + len(self.config.sources.search_queries)
+        # Sources switched off in Settings are kept in the list but not fetched
+        rss_sources = [r for r in self.config.sources.rss if r.enabled]
+        queries = [q for q in self.config.sources.search_queries if q.enabled]
+        sources_total = len(rss_sources) + len(queries)
         sources_done = 0
+        # Per-source counts for the Runs page's source health (see aidwatch/health.py)
+        by_source: Dict[str, Dict[str, Any]] = {}
+        stats["by_source"] = by_source
         report({"stage": "Collecting sources", "sources_done": 0, "sources_total": sources_total})
 
-        # 1. RSS Feeds
-        for rss in self.config.sources.rss:
-            report({"current_item": rss.name})
+        jobs = [(rss_source_id(r.url), r.name, f"Source {r.name}",
+                 lambda r=r: self.fetch_rss_items(r.name, r.url, r.tier)) for r in rss_sources]
+        jobs += [(search_source_id(q.name), q.name, f"Search {q.name}",
+                  lambda q=q: self.fetch_duckduckgo_items(q.name, q.query, q.tier, q.max_results)) for q in queries]
+        for key, name, label, fetch in jobs:
+            report({"current_item": name})
+            entry = by_source.setdefault(key, empty_source_stats())
             try:
-                candidates.extend(self.fetch_rss_items(rss.name, rss.url, rss.tier))
+                found = fetch()
+                for item in found:
+                    item["origin"] = key
+                candidates.extend(found)
+                entry["found"] += len(found)
             except Exception as e:
-                msg = f"Source {rss.name} failed: {e}"
+                msg = f"{label} failed: {e}"
                 logger.error(msg)
                 log_error(msg)
                 stats["sources_failed"] += 1
-            sources_done += 1
-            report({"sources_done": sources_done, "candidates": len(candidates)})
-
-        # 2. DuckDuckGo Queries
-        for q in self.config.sources.search_queries:
-            report({"current_item": q.name})
-            try:
-                candidates.extend(self.fetch_duckduckgo_items(q.name, q.query, q.tier, q.max_results))
-            except Exception as e:
-                msg = f"Search {q.name} failed: {e}"
-                logger.error(msg)
-                log_error(msg)
-                stats["sources_failed"] += 1
+                entry["error"] = str(e)[:300]
             sources_done += 1
             report({"sources_done": sources_done, "candidates": len(candidates)})
 
@@ -313,6 +312,12 @@ class IngestionPipeline:
         today_str = datetime.now().strftime("%Y-%m-%d")
         items_ingested = 0
         report({"stage": "Analyzing items", "processed": 0, "current_item": None})
+        by_source = stats.get("by_source") or {}
+
+        def count(item, what):
+            entry = by_source.get(item.get("origin"))
+            if entry is not None:
+                entry[what] += 1
 
         # 3. Deterministic Pre-parsing & Processing
         for processed, item in enumerate(candidates, start=1):
@@ -329,11 +334,13 @@ class IngestionPipeline:
             listed_at = credible_date(item.get("listed_at"), now_utc)
             if is_older_than(listed_at, self.config.max_age_hours, now_utc):
                 stats["too_old"] += 1
+                count(item, "too_old")
                 continue
 
             # Deduplication: already ingested?
             if is_url_ingested(canonical_url, self.db_path):
                 stats["already_known"] += 1
+                count(item, "already_known")
                 continue
 
             report({"current_item": raw_title})
@@ -355,6 +362,7 @@ class IngestionPipeline:
                 )
                 stats["too_old"] += 1
                 stats["too_old_by_article_date"] += 1
+                count(item, "too_old")
                 continue
 
             # 4. LLM Analysis
@@ -423,6 +431,7 @@ class IngestionPipeline:
             if inserted_id:
                 items_ingested += 1
                 stats["stored"] += 1
+                count(item, "added")
                 stats[f"dated_by_{date_source}"] += 1
                 report({"items_ingested": items_ingested})
 

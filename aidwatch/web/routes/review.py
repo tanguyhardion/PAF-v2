@@ -13,6 +13,7 @@ from aidwatch.db import (
     set_item_review,
     set_item_tags,
 )
+from aidwatch.briefing import withdraw_briefings_citing
 from aidwatch.digest import refresh_digest
 from aidwatch.web.context import tag_options
 from aidwatch.web.templating import templates
@@ -55,6 +56,9 @@ async def item_review(request: Request, item_id: int, status: str = Form(...), c
     # A rejection (or its undo) changes which signals belong in that day's digest
     if "rejected" in (status, item["review_status"]):
         refresh_digest(item["ingested_date"])
+    # Published overviews only cite approved signals
+    if item["review_status"] == "approved" and status != "approved":
+        withdraw_briefings_citing(item_id)
     response = templates.TemplateResponse(
         request=request,
         name="partials/review_actions.html",

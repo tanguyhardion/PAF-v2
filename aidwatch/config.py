@@ -4,16 +4,24 @@ from typing import List, Dict, Optional
 import yaml
 from pydantic import BaseModel, Field
 
+# Kinds of source, so views can group them (e.g. what competitors publish)
+SOURCE_CATEGORIES = ["Vendor", "Competitor", "Regulator", "Media", "Research", "Other"]
+
+
 class RSSSource(BaseModel):
+    """A feed, or a web page listing articles (its advertised feed or its article links are used)."""
     name: str
     url: str
     tier: str = "tier_2"
+    category: str = ""
+    enabled: bool = True   # off: kept in the list but not fetched
 
 class SearchQuerySource(BaseModel):
     query: str
     name: str
-    tier: str = "tier_2"
+    tier: str = "tier_2"   # no longer used: results get their site's tier (see IngestionPipeline.fetch_duckduckgo_items)
     max_results: int = 5
+    enabled: bool = True
 
 class SourcesConfig(BaseModel):
     rss: List[RSSSource] = Field(default_factory=list)

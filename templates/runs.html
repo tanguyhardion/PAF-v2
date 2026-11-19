@@ -5,10 +5,12 @@
   <!-- Page Header -->
   <div>
     <h1 class="text-3xl sm:text-4xl font-semibold tracking-[-0.035em] text-fg">Runs</h1>
-    <p class="text-[15px] text-fg-3 mt-2">Live status of the ingestion pipeline, the next scheduled run, and past runs.</p>
+    <p class="text-[15px] text-fg-3 mt-2">Live status of the ingestion pipeline, the next scheduled run, the health of each source, and past runs.</p>
   </div>
 
   {% include "partials/run_live.html" %}
+
+  {% include "partials/source_health.html" %}
 
   <!-- History -->
   <div class="space-y-3">

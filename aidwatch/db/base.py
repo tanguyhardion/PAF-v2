@@ -18,14 +18,19 @@ ITEM_SORTS = {
     "oldest": f"{_UNDATED_LAST}, published_at ASC, id ASC",
 }
 
-# Columns that may be missing from older databases, added by _Backend.init_provenance_columns
-PROVENANCE_COLUMNS = {
+# Columns that may be missing from older databases, added by _Backend.init_added_columns
+ADDED_COLUMNS = {
     # Where the publication date came from (parser.DATE_SOURCES), when the item was found, the search that found it
     "items": ("date_source", "found_at", "found_via"),
     "prospect_signals": ("date_source",),
     # Counts of what a run collected and why items were skipped (JSON)
     "ingestion_runs": ("stats",),
+    # Overview review state: "draft", "published" or "withdrawn" (NULL: written before reviews, counts as published)
+    "briefings": ("status",),
 }
+
+BRIEFING_STATUSES = ("draft", "published", "withdrawn")
+_PUBLISHED = "(status IS NULL OR status = 'published')"
 
 
 class _Backend(ABC):
@@ -103,8 +108,8 @@ class _Backend(ABC):
     def _add_column(self, table: str, column: str) -> None:
         """Add a nullable TEXT column if the table does not have it yet."""
 
-    def init_provenance_columns(self) -> None:
-        for table, columns in PROVENANCE_COLUMNS.items():
+    def init_added_columns(self) -> None:
+        for table, columns in ADDED_COLUMNS.items():
             for column in columns:
                 self._add_column(table, column)
 
@@ -175,25 +180,32 @@ class _Backend(ABC):
 
     def save_briefing(self, b: Dict[str, Any]) -> int:
         return self._query(
-            "INSERT INTO briefings (period, date_from, date_to, title, overview, body, sources_json, llm_model, created_at) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO briefings (period, date_from, date_to, title, overview, body, sources_json, llm_model, created_at, status) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (b["period"], b["date_from"], b["date_to"], b["title"], b["overview"], b["body"],
-             b["sources_json"], b["llm_model"], b["created_at"]), "id",
+             b["sources_json"], b["llm_model"], b["created_at"], b.get("status", "draft")), "id",
         )
 
     def get_briefing(self, briefing_id: int) -> Optional[Dict[str, Any]]:
         return self._query("SELECT * FROM briefings WHERE id = ?", (briefing_id,), "one")
 
-    def get_latest_briefing(self, period: Optional[str] = None) -> Optional[Dict[str, Any]]:
+    def get_latest_briefing(self, period: Optional[str] = None, published_only: bool = True) -> Optional[Dict[str, Any]]:
+        conditions, params = [_PUBLISHED] if published_only else [], []
         if period:
-            return self._query("SELECT * FROM briefings WHERE period = ? ORDER BY id DESC LIMIT 1", (period,), "one")
-        return self._query("SELECT * FROM briefings ORDER BY id DESC LIMIT 1", (), "one")
+            conditions.append("period = ?"); params.append(period)
+        where = f"WHERE {' AND '.join(conditions)}" if conditions else ""
+        return self._query(f"SELECT * FROM briefings {where} ORDER BY id DESC LIMIT 1", tuple(params), "one")
 
-    def get_briefings(self, limit: int) -> List[Dict[str, Any]]:
+    def get_briefings(self, limit: int, published_only: bool = True) -> List[Dict[str, Any]]:
+        where = f"WHERE {_PUBLISHED}" if published_only else ""
         return self._query(
-            "SELECT id, period, date_from, date_to, title, llm_model, created_at FROM briefings ORDER BY id DESC LIMIT ?",
+            "SELECT id, period, date_from, date_to, title, llm_model, created_at, status, sources_json "
+            f"FROM briefings {where} ORDER BY id DESC LIMIT ?",
             (limit,),
         )
+
+    def set_briefing_status(self, briefing_id: int, status: str) -> None:
+        self._query("UPDATE briefings SET status = ? WHERE id = ?", (status, briefing_id), "none")
 
     # ── Newsletter issues ───────────────────────────────────────────────────
     def init_newsletter_tables(self) -> None:

@@ -62,9 +62,15 @@ class _PublicRedirectsOnly(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-def fetch_bytes(url: str, user_agent: str, *, public_only: bool = False, timeout: float = FETCH_TIMEOUT,
-                max_bytes: int = MAX_BYTES, accept: str = "*/*") -> Tuple[bytes, Optional[str]]:
+def fetch_bytes(url: str, user_agent: str, **options) -> Tuple[bytes, Optional[str]]:
     """Download a page. Returns (body, charset declared by the server). Raises on errors and time-outs."""
+    body, charset, _ = _download(url, user_agent, **options)
+    return body, charset
+
+
+def _download(url: str, user_agent: str, *, public_only: bool = False, timeout: float = FETCH_TIMEOUT,
+              max_bytes: int = MAX_BYTES, accept: str = "*/*") -> Tuple[bytes, Optional[str], str]:
+    """(body, declared charset, final address after redirects)."""
     check = public_only and not internal_urls_allowed()
     if check and not is_public_url(url):
         raise BlockedURL(f"non-public address refused: {url}")
@@ -81,15 +87,25 @@ def fetch_bytes(url: str, user_agent: str, *, public_only: bool = False, timeout
             size += len(chunk)
             if time.monotonic() > deadline:
                 raise TimeoutError(f"download of {url} took too long")
-        return b"".join(chunks), response.headers.get_content_charset()
+        return b"".join(chunks), response.headers.get_content_charset(), response.geturl() or url
 
 
-def fetch_text(url: str, user_agent: str, **options) -> str:
-    body, charset = fetch_bytes(url, user_agent, **options)
+def _decode(body: bytes, charset: Optional[str]) -> str:
     try:
         return body.decode(charset or "utf-8", errors="replace")
     except LookupError:  # the server declared an unknown charset
         return body.decode("utf-8", errors="replace")
+
+
+def fetch_text(url: str, user_agent: str, **options) -> str:
+    body, charset = fetch_bytes(url, user_agent, **options)
+    return _decode(body, charset)
+
+
+def fetch_page(url: str, user_agent: str, **options) -> Tuple[str, str]:
+    """(text, final address): a listing page that redirects keeps its articles under the new address."""
+    body, charset, final_url = _download(url, user_agent, **options)
+    return _decode(body, charset), final_url
 
 
 def fetch_feed(url: str, user_agent: str, **options):

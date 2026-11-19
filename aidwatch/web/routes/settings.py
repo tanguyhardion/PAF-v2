@@ -2,12 +2,13 @@
 
 import logging
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import HTMLResponse
 from starlette.datastructures import FormData
 
 from aidwatch.auth import is_admin, login_redirect, require_admin
 from aidwatch.config import (
+    SOURCE_CATEGORIES,
     AppConfig,
     NewsletterConfig,
     ProspectsConfig,
@@ -22,6 +23,7 @@ from aidwatch.config import (
     parse_targets,
     save_config,
 )
+from aidwatch.health import test_source
 from aidwatch.newsletter import parse_recipients
 from aidwatch.scheduler import reschedule_job
 from aidwatch.web.templating import templates
@@ -35,19 +37,31 @@ def _lines(value: str) -> list:
     return [line.strip() for line in (value or "").splitlines() if line.strip()]
 
 
+def _column(form: FormData, name: str, rows: int, default: str) -> list:
+    """One value per table row; missing values (a column the form did not send) take the default."""
+    values = form.getlist(name)
+    return values + [default] * (rows - len(values))
+
+
 def config_from_form(form: FormData) -> AppConfig:
     """Build and validate an AppConfig from the Settings form. Raises on invalid input."""
     hour, minute = (int(x) for x in form.get("schedule_time", "07:00").split(":"))
+    names, urls, tiers = form.getlist("rss_name[]"), form.getlist("rss_url[]"), form.getlist("rss_tier[]")
+    # Columns added later default per row, so a form without them (an older page) still saves
+    categories = _column(form, "rss_category[]", len(names), "")
+    rss_on = _column(form, "rss_enabled[]", len(names), "1")
     rss = [
-        RSSSource(name=n, url=u, tier=t)
-        for n, u, t in zip(form.getlist("rss_name[]"), form.getlist("rss_url[]"), form.getlist("rss_tier[]"))
+        RSSSource(name=n.strip(), url=u.strip(), tier=t, category=c if c in SOURCE_CATEGORIES else "", enabled=on != "0")
+        for n, u, t, c, on in zip(names, urls, tiers, categories, rss_on)
         if n.strip() and u.strip()
     ]
+    q_names = form.getlist("query_name[]")
+    q_on = _column(form, "query_enabled[]", len(q_names), "1")
     queries = [
-        SearchQuerySource(name=n, query=q, tier=t, max_results=int(m))
-        for n, q, t, m in zip(
-            form.getlist("query_name[]"), form.getlist("query_string[]"),
-            form.getlist("query_tier[]"), form.getlist("query_max[]"),
+        SearchQuerySource(name=n.strip(), query=q.strip(), tier=t, max_results=int(m), enabled=on != "0")
+        for n, q, t, m, on in zip(
+            q_names, form.getlist("query_string[]"),
+            form.getlist("query_tier[]"), form.getlist("query_max[]"), q_on,
         )
         if n.strip() and q.strip()
     ]
@@ -88,7 +102,7 @@ def _settings_page(request: Request, **messages):
     return templates.TemplateResponse(
         request=request,
         name="settings.html",
-        context={"config": load_config(), "active_page": "settings", **messages},
+        context={"config": load_config(), "categories": SOURCE_CATEGORIES, "active_page": "settings", **messages},
     )
 
 
@@ -114,3 +128,22 @@ async def save_settings(request: Request):
         success_message=f"Configuration saved. Daily ingestion rescheduled to {s.hour:02d}:{s.minute:02d}. "
                         "Backup written to config.yaml.bak.",
     )
+
+
+@router.post("/settings/sources/test", response_class=HTMLResponse, dependencies=[Depends(require_admin)])
+def settings_test_source(
+    request: Request,
+    kind: str = Form("feed"),
+    rss_name: str = Form("", alias="rss_name[]"),
+    rss_url: str = Form("", alias="rss_url[]"),
+    query_name: str = Form("", alias="query_name[]"),
+    query_string: str = Form("", alias="query_string[]"),
+    query_max: str = Form("5", alias="query_max[]"),
+):
+    """Fetch one source now, as a run would (no AI, nothing stored). A plain (sync) route: it waits on the network."""
+    if kind == "search":
+        result = test_source(load_config(), "search", query_name.strip() or "Test", query_string.strip(),
+                             max_results=int(query_max or 5) if (query_max or "5").isdigit() else 5)
+    else:
+        result = test_source(load_config(), "feed", rss_name.strip() or "Test", rss_url.strip())
+    return templates.TemplateResponse(request=request, name="partials/source_test.html", context={"result": result})

@@ -9,13 +9,21 @@ tiers:
   tier_1: 100
   tier_2: 70
   tier_3: 40
-interest_profile: "I am interested in market developments, engineering breakthroughs,\
-  \ and strategic shifts in:\r\n- Generative AI, frontier foundation models, agentic\
-  \ architectures, and open-source AI tooling.\r\n- Developer productivity, LLM-based\
-  \ coding tools, compilers, and cloud-native infrastructure.\r\n- Significant enterprise\
-  \ AI deployments, high-impact tech M&A, venture funding, and regulatory moves.\r\
-  \nLow interest in: generic consumer gadget rumors, crypto hype, basic clickbait,\
-  \ or PR fluff."
+interest_profile: |-
+  We are an AI & Data consulting practice serving financial services (banks, insurers, asset managers, fund
+  administrators) and the public sector. Our markets: Luxembourg, France, Belgium, Germany and the UK.
+  High interest in:
+  - AI and data regulation and supervision: EU AI Act, Data Act, DORA, GDPR enforcement, and guidance or
+    supervisory priorities from the CSSF, ECB, EBA, ESMA, EIOPA, national supervisors and the UK FCA/PRA.
+  - Enterprise adoption of AI and generative AI: real deployments, use cases, measured ROI, operating models,
+    skills, in financial institutions and public administrations.
+  - Data platforms and governance: data strategy, cloud data platforms, data quality, lineage, MLOps and
+    AI governance, model risk management.
+  - Vendor and competitor moves: major AI and cloud vendors, Big Four and strategy consultancies (new offers,
+    partnerships, acquisitions, studies).
+  - Deals: M&A, funding rounds and large contracts in AI, data and fintech, especially in our markets.
+  Low interest in: consumer gadgets, crypto hype, model benchmark races with no business impact,
+  clickbait and PR fluff.
 themes:
 - Artificial Intelligence & ML
 - Developer Tools & Infrastructure

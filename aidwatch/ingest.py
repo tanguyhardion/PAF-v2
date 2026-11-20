@@ -27,7 +27,7 @@ from aidwatch.parser import (
 from aidwatch.search import host_of, news_search, same_site
 from aidwatch.scorer import compute_item_score
 from aidwatch.llm import LLMClient
-from aidwatch.llm.base import fit_to_taxonomy
+from aidwatch.llm.base import CONTENT_TYPES, fit_to_taxonomy
 from aidwatch.digest import generate_daily_digest
 from aidwatch.net import fetch_feed, fetch_page
 from aidwatch.health import empty_source_stats, rss_source_id, search_source_id
@@ -389,6 +389,7 @@ class IngestionPipeline:
             # The model may answer with a tag outside the configured lists
             llm_result["theme"] = fit_to_taxonomy(llm_result["theme"], self.config.themes)
             llm_result["industry"] = fit_to_taxonomy(llm_result["industry"], self.config.industries)
+            llm_result["content_type"] = fit_to_taxonomy(llm_result.get("content_type", ""), CONTENT_TYPES)
             llm_usage[llm_result["llm_model"]] += 1
             report({"current_model": llm_result["llm_model"], "llm_usage": dict(llm_usage)})
 
@@ -425,6 +426,11 @@ class IngestionPipeline:
                 "date_source": date_source,
                 "found_at": now_utc.isoformat(),
                 "found_via": item.get("found_via"),
+                "relevance_rationale": llm_result.get("relevance_rationale") or None,
+                "client_implication": llm_result.get("client_implication") or None,
+                "eminence_angle": llm_result.get("eminence_angle") or None,
+                "content_type": llm_result["content_type"],
+                "entities": json.dumps(llm_result.get("entities") or [], ensure_ascii=False),
             }
 
             inserted_id = insert_item(db_item, self.db_path)

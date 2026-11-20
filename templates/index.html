@@ -1,6 +1,12 @@
 {% extends "base.html" %}
 {% from "macros/controls.html" import dropdown %}
 
+{% block head %}
+{# Filters are kept in the address (pushed by /items). Back and forward reload that address instead of restoring a
+   snapshot, so the list and the dropdowns always match it #}
+<meta name="htmx-config" content='{"historyCacheSize": 0, "refreshOnHistoryMiss": true}'>
+{% endblock %}
+
 {% block content %}
 <div class="space-y-8">
   <!-- Page header -->
@@ -22,22 +28,41 @@
   <!-- TAB 1: Intelligence Feed -->
   <div id="feed-tab-content" class="space-y-4">
     <!-- Filter Bar -->
-    <form id="filter-form" hx-get="/items" hx-target="#items-container" hx-indicator="#items-skeleton" hx-trigger="change, keyup delay:300ms from:#search-input, review-changed from:body"
+    <form id="filter-form" action="/feed" method="get" hx-get="/items" hx-target="#items-container" hx-indicator="#items-skeleton" hx-trigger="change, keyup delay:300ms from:#search-input, review-changed from:body"
           class="flex flex-col md:flex-row md:items-center gap-2">
       <!-- Full-Text Search -->
+      {# Enter in the search box submits with this first button (a plain reload of /feed with the filters),
+         not with the Brief button below #}
+      <button type="submit" class="sr-only" tabindex="-1" aria-hidden="true">Search</button>
       <div class="relative flex-1">
         <i data-lucide="search" class="w-4 h-4 text-fg-4 absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none"></i>
-        <input type="text" id="search-input" name="query" placeholder="Search signals: agent, multimodal, latency..." aria-label="Search keywords"
+        <input type="text" id="search-input" name="query" value="{{ filters.query }}" placeholder="Search signals: DORA, AI Act, ECB, Mistral..." aria-label="Search keywords"
                class="field h-10 !rounded-full !pl-10 !bg-surface">
       </div>
       <div class="flex flex-wrap items-center gap-2">
-        {{ dropdown("period", periods, "latest", label="Date") }}
-        {{ dropdown("theme", [("all", "All")] + themes | list, "all", label="Theme") }}
-        {{ dropdown("industry", [("all", "All")] + industries | list, "all", label="Industry") }}
-        {{ dropdown("min_score", score_thresholds, "0", label="Score") }}
-        {{ dropdown("sort", sorts, sort, label="Sort") }}
+        {% if filters.date %}<input type="hidden" name="date" value="{{ filters.date }}">{% endif %}
+        {{ dropdown("period", periods, filters.period, label="Date") }}
+        {{ dropdown("theme", [("all", "All")] + themes | list, filters.theme, label="Theme") }}
+        {{ dropdown("industry", [("all", "All")] + industries | list, filters.industry, label="Industry") }}
+        {{ dropdown("min_score", score_thresholds, filters.min_score, label="Score") }}
+        {{ dropdown("sort", sorts, filters.sort, label="Sort") }}
+        {# Writes a cited brief from the signals these filters show (topic_brief.py); a plain post, as it takes a while #}
+        <button type="submit" formaction="/briefs" formmethod="post" data-busy-label="Writing brief…"
+                class="inline-flex items-center gap-2 h-9 px-4 text-[13px] font-semibold rounded-full bg-brand hover:bg-brand-hover text-black transition-colors disabled:opacity-60 disabled:cursor-wait"
+                title="Write a brief from the signals shown: summary, key facts and talking points, each with its sources">
+          <i data-lucide="file-text" class="w-4 h-4"></i><span>Brief</span>
+        </button>
       </div>
     </form>
+
+    {% if brief_error %}
+    <div class="card rounded-2xl px-5 py-3 text-sm text-fg-2" role="status">
+      {% if brief_error == 'empty' %}No brief: no signal matches these filters. Widen the period or the search.
+      {% elif brief_error == 'busy' %}A brief is already being written. Try again in a minute.
+      {% elif brief_error == 'limit' %}The hourly limit of new briefs is reached. Try again later, or open a recent brief.
+      {% else %}Could not write the brief: every AI model failed. Try again in a few minutes.{% endif %}
+    </div>
+    {% endif %}
 
     <!-- Items List Container -->
     <div id="items-skeleton" class="htmx-indicator space-y-2.5 mb-2.5" aria-hidden="true">

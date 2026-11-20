@@ -1,0 +1,37 @@
+{#
+  The numbered sources beside a cited text (the overview, a topic brief). Needs `sources`: entries with n, cited,
+  id, title, url, source, published_at, date_source, found_at, and optionally section (a heading before each new
+  section) and removed (rejected in review since). Each item has id="source-n" so a hovered citation can point at it.
+#}
+{% from "macros/dates.html" import published %}
+{% from "macros/share.html" import copy_button %}
+<ol class="space-y-1.5">
+  {% for s in sources %}
+  {% if s.section and loop.changed(s.section) %}
+  <li class="px-1 {{ 'pt-2' if not loop.first }} text-[11px] font-semibold uppercase tracking-wide text-fg-4" aria-hidden="true">{{ s.section }}</li>
+  {% endif %}
+  <li id="source-{{ s.n }}" class="card rounded-2xl px-4 py-3 {{ '' if s.cited and not s.removed else 'opacity-60' }}">
+    <div class="flex items-start gap-3">
+      <span class="cite cite-static shrink-0 mt-0.5">{{ s.n }}</span>
+      <div class="min-w-0 flex-1">
+        <a href="{{ s.url }}" target="_blank" rel="noopener noreferrer"
+           class="text-[13px] font-medium text-fg leading-snug hover:text-brand-fg hover:underline underline-offset-2 {{ 'line-through' if s.removed }}">{{ s.title }}</a>
+        <div class="flex flex-wrap items-center gap-x-1.5 gap-y-1 mt-1 text-xs text-fg-4">
+          <span class="truncate">{{ s.source }}</span>
+          <span>·</span>
+          {{ published(s, is_admin(request)) }}
+          {% if s.removed %}<span class="chip chip-danger !py-0">Removed in review</span>{% endif %}
+          <span class="ml-auto inline-flex items-center gap-1">
+            {{ copy_button(s|citation, 'Cite', 'quote', title='Copy the citation: title, publisher, date and link') }}
+            {% if not s.removed %}
+            <button type="button" class="copy-btn" hx-get="/items/{{ s.id }}" hx-target="#modal-container" hx-swap="innerHTML" title="Open the signal">
+              <i data-lucide="panel-right-open" class="w-3.5 h-3.5"></i><span>Details</span>
+            </button>
+            {% endif %}
+          </span>
+        </div>
+      </div>
+    </div>
+  </li>
+  {% endfor %}
+</ol>

@@ -92,7 +92,10 @@ def run_tests():
     # 8. Publication dates and search sources (offline: fake feeds, search, pages and LLM)
     test_dates_and_sources(cfg, test_db)
 
-    # 9. Deployment hardening
+    # 9. Usefulness for proposals: richer analysis, permalinks, shareable filters, paging, topic briefs
+    test_proposal_usefulness(cfg, test_db)
+
+    # 10. Deployment hardening
     test_security(dummy_item)
 
     # Clean up test db
@@ -869,6 +872,186 @@ def test_dates_and_sources(cfg, test_db):
     assert signal["source_url"].endswith("beta-new") and signal["date_source"] == "search"
     delete_company("beta")
     print("✔ Dates and sources verified (article date wins, publishers credited, caps, taxonomy, failures logged).")
+
+
+def test_proposal_usefulness(cfg, test_db):
+    """Batch 3: the analysis says why a signal matters and to whom; signals, filtered views and briefs can be shared."""
+    import json
+    from fastapi.testclient import TestClient
+    from aidwatch import ingest, main, topic_brief
+    from aidwatch.db import get_item_by_id, get_item_stats, get_items, insert_item, set_item_review
+    from aidwatch.llm.base import CONTENT_TYPES, ItemAnalysisOutput, normalize
+    from aidwatch.share import citation
+
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+
+    # The new fields are optional for the model, and cleaned
+    bare = ItemAnalysisOutput(title="T", summary="S", theme="Other", industry="Technology",
+                              relevance_score=50, relevance_rationale="R")
+    assert normalize(bare)["entities"] == [] and normalize(bare)["client_implication"] == ""
+    full = normalize(ItemAnalysisOutput(
+        title="T", summary="S", theme="Other", industry="Technology", relevance_score=90, relevance_rationale="R",
+        client_implication="  Banks must   map AI uses. ", eminence_angle="A view.", content_type="Regulation & Guidance",
+        entities=["ECB", " ecb ", "", "AI Act.", "x" * 80] + [f"Org {i}" for i in range(10)],
+    ))
+    assert full["client_implication"] == "Banks must map AI uses."
+    assert full["entities"][:2] == ["ECB", "AI Act"] and len(full["entities"]) == 8
+
+    # A run stores them; a content type outside the list goes to "Other"
+    class FakeLLM:
+        def analyze_item(self, raw_title, **kwargs):
+            return {"title": raw_title, "summary": "The ECB set AI expectations for banks.", "theme": "Other",
+                    "industry": "Financial Services", "relevance_score": 90, "relevance_rationale": "Supervisory AI rules.",
+                    "client_implication": "Banks should inventory their AI models.", "eminence_angle": "Supervisors lead.",
+                    "content_type": "Speech", "entities": ["ECB", "AI Act"], "llm_model": "fake/m"}
+
+    rcfg = cfg.model_copy(deep=True)
+    rcfg.sources.rss, rcfg.sources.search_queries = rcfg.sources.rss[:1], []
+    saved_extract = ingest.extract_article
+    try:
+        ingest.extract_article = lambda url, fallback_snippet="": ("Body " * 30, now - timedelta(hours=2))
+        pipeline = ingest.IngestionPipeline(rcfg, db_path=test_db, llm=FakeLLM())
+        pipeline.llm.analyze_item = lambda raw_title, **kw: FakeLLM().analyze_item(raw_title, **kw)
+        pipeline.fetch_rss_items = lambda name, url, tier: [
+            {"source_name": "Supervisor", "tier": tier, "url": "https://supervisor.example/ai-expectations",
+             "title": "Supervisor sets AI expectations", "snippet": "", "listed_at": now, "listed_by": "feed"}]
+        assert pipeline.run_pipeline(triggered_by="test")["items_ingested"] == 1
+    finally:
+        ingest.extract_article = saved_extract
+    stored = get_items(query="expectations", limit=5)[0]
+    assert stored["relevance_rationale"] == "Supervisory AI rules." and stored["content_type"] == "Other" in CONTENT_TYPES
+    assert json.loads(stored["entities"]) == ["ECB", "AI Act"]
+    assert stored["client_implication"] == "Banks should inventory their AI models."
+
+    # A citation to paste into a proposal
+    when = f"{datetime.fromisoformat(stored['published_at']).astimezone().day}"
+    assert citation(stored).startswith("Supervisor sets AI expectations. Supervisor, " + when)
+    assert citation(stored).endswith("https://supervisor.example/ai-expectations")
+    assert "date unknown" in citation({**stored, "date_source": "unknown"})
+
+    client = TestClient(main.app, base_url="http://testserver")
+    same_site = {"origin": "http://testserver"}
+
+    # Each signal has its own page, with the analysis and the share buttons; a rejected one is gone for visitors
+    page = client.get(f"/signal/{stored['id']}")
+    assert page.status_code == 200
+    for text in ("Supervisory AI rules.", "Banks should inventory", "Supervisors lead.", "Copy citation", "Copy link",
+                 'data-copy="http://testserver/signal/', "/feed?query=AI+Act&amp;period=all"):
+        assert text in page.text, text
+    modal = client.get(f"/items/{stored['id']}").text
+    assert "Open page" in modal and f'href="/signal/{stored["id"]}"' in modal and "onclick" not in modal
+    assert client.get("/signal/999999").status_code == 404
+
+    # Filters live in the address: the list says where it is, and the page opens with the same filters
+    listed = client.get("/items", params={"query": "expectations", "period": "all", "theme": "all", "min_score": "0"})
+    assert listed.headers["hx-push-url"] == "/feed?query=expectations&period=all"
+    assert client.get("/items").headers["hx-push-url"] == "/feed"
+    shared = client.get("/feed", params={"query": "expectations", "period": "all", "sort": "newest"}).text
+    assert 'value="expectations"' in shared and '<option value="all" selected>' in shared
+    assert '<option value="newest" selected>' in shared and "Supervisor sets AI expectations" in shared
+
+    # More than a page: "Load more" fetches the next one, and the header counts the whole filter
+    day = now - timedelta(hours=1)
+    base = {**stored, "found_via": None}
+    for field in ("id", "review_status", "reviewed_at", "ai_theme", "ai_industry", "stats"):
+        base.pop(field, None)
+    for i in range(55):
+        insert_item({**base, "canonical_url": f"https://bulk.example/{i}", "title": f"Zephyrquant update {i}",
+                     "published_at": day.isoformat(), "total_score": 50 + (i % 40)}, test_db)
+    assert get_item_stats(query="Zephyrquant")["total"] == 55
+    first = client.get("/items", params={"query": "Zephyrquant", "period": "all", "sort": "newest"}).text
+    assert first.count("Zephyrquant update") == 50 and ">55</span> signals" in first
+    assert "Load more" in first and "offset=50" in first
+    more = client.get("/items", params={"query": "Zephyrquant", "period": "all", "sort": "newest", "offset": 50})
+    assert more.text.count("Zephyrquant update") == 5 and "Load more" not in more.text and "signals" not in more.text
+    assert "hx-push-url" not in more.headers
+    # Same day as the end of the first page: no repeated day heading
+    assert 'data-lucide="calendar"' not in more.text and 'data-lucide="calendar"' in first
+
+    # Topic briefs: every key fact keeps a source, foreign citations are dropped
+    class BriefLLM:
+        def __init__(self, answer):
+            self.answer, self.calls = answer, 0
+
+        def structured(self, prompt, schema, inputs):
+            self.calls += 1
+            self.inputs = inputs
+            return self.answer
+
+    answer = {"title": "Zephyrquant moves", "summary": "Zephyrquant shipped updates [1] and more [99].",
+              "key_facts": ["- Update 1 shipped [1]", "An uncited claim", "Bad number [42]", "• Two sources [2][3]"],
+              "talking_points": ["1. Clients should watch this [2]", "Plan a review"], "llm_model": "fake/brief"}
+    from aidwatch.web.routes.feed import describe_filters, feed_filters, item_filters
+    filters = feed_filters(query="Zephyrquant", period="all")
+    llm = BriefLLM(answer)
+    out = topic_brief.generate_brief(filters, item_filters(filters), describe_filters(filters), llm=llm, config=cfg)
+    brief = out["brief"]
+    assert "[1]" in llm.inputs["signals"] and "For clients: Banks should inventory" in llm.inputs["signals"]
+    assert json.loads(brief["facts_json"]) == ["Update 1 shipped [1]", "Two sources [2][3]"]
+    assert json.loads(brief["points_json"]) == ["Clients should watch this [2]", "Plan a review"]
+    assert "[99]" not in brief["summary"] and brief["label"] == "“Zephyrquant” · All time"
+    # At most PER_SOURCE signals from one source
+    assert len(json.loads(brief["sources_json"])) == topic_brief.PER_SOURCE
+    # The same filters over the same signals reuse the stored brief; an admin can rewrite it
+    again = topic_brief.generate_brief(filters, item_filters(filters), "x", llm=llm, config=cfg)
+    assert again["brief"]["id"] == brief["id"] and again.get("reused") and llm.calls == 1
+    rewritten = topic_brief.generate_brief(filters, item_filters(filters), "x", created_by="admin", rewrite=True,
+                                           llm=llm, config=cfg)
+    assert rewritten["brief"]["id"] != brief["id"] and llm.calls == 2
+    # Nothing shown, or nothing usable from the model: no brief
+    nothing = feed_filters(query="nonexistentwordxyz", period="all")
+    assert topic_brief.generate_brief(nothing, item_filters(nothing), "x", llm=llm, config=cfg) == {"error": "empty"}
+    other = feed_filters(query="Zephyrquant", period="7d")
+    failed = topic_brief.generate_brief(other, item_filters(other), "x", llm=BriefLLM(None), config=cfg)
+    assert failed == {"error": "failed"}
+    # Visitors share an hourly limit of new briefs; admins do not
+    saved_limit = topic_brief.VISITOR_BRIEFS_PER_HOUR
+    try:
+        topic_brief.VISITOR_BRIEFS_PER_HOUR = 1
+        assert topic_brief.generate_brief(other, item_filters(other), "x", llm=llm, config=cfg) == {"error": "limit"}
+        assert "brief" in topic_brief.generate_brief(other, item_filters(other), "x", created_by="admin", llm=llm, config=cfg)
+    finally:
+        topic_brief.VISITOR_BRIEFS_PER_HOUR = saved_limit
+
+    # Shown with linked citations, exported as Markdown with numbered citations
+    shown = topic_brief.render_brief(brief)
+    assert 'class="cite"' in str(shown["summary_html"]) and 'class="cite"' in str(shown["facts"][0])
+    md = shown["markdown"]
+    assert md.startswith("# Zephyrquant moves") and "## Key facts" in md and "## Talking points" in md
+    first_source = shown["sources"][0]
+    assert f"1. {citation(first_source)}" in md and shown["removed_count"] == 0
+    # A cited signal rejected since is flagged
+    set_item_review(first_source["id"], "rejected")
+    assert topic_brief.render_brief(brief)["removed_count"] == 1
+    set_item_review(first_source["id"], "pending")
+    # Untrusted model text is escaped
+    evil = topic_brief.render_brief({**brief, "summary": "<script>x</script> [1]"})
+    assert "<script>" not in str(evil["summary_html"])
+
+    # Through the web app: the Brief button posts the feed's filters and opens the brief
+    saved_client = topic_brief.LLMClient
+    try:
+        topic_brief.LLMClient = lambda: BriefLLM({**answer, "title": "Web brief"})
+        made = client.post("/briefs", data={"query": "Zephyrquant", "period": "7d", "theme": "all", "min_score": "50"},
+                           headers=same_site, follow_redirects=False)
+        assert made.status_code == 303 and made.headers["location"].startswith("/briefs/"), made.headers
+        page = client.get(made.headers["location"]).text
+        for text in ("Web brief", "Key facts", "Talking points", "Download .md", "Copy text", "Back to these signals",
+                     'href="/feed?query=Zephyrquant&amp;period=7d&amp;min_score=50"', 'id="source-1"'):
+            assert text in page, text
+        export = client.get(made.headers["location"] + "/export.md")
+        assert export.headers["content-disposition"].startswith('attachment; filename="brief-')
+        assert export.text.startswith("# Web brief")
+        # Nothing to brief: back to the same feed view, which says why
+        empty = client.post("/briefs", data={"query": "nonexistentwordxyz", "period": "all"}, headers=same_site,
+                            follow_redirects=False)
+        assert empty.headers["location"] == "/feed?query=nonexistentwordxyz&period=all&brief_error=empty"
+        assert "no signal matches these filters" in client.get(empty.headers["location"]).text
+        assert client.post("/briefs", data={"query": "x"}, headers={"origin": "https://evil.example"}).status_code == 403
+        assert client.get("/briefs/999999").status_code == 404
+    finally:
+        topic_brief.LLMClient = saved_client
+    print("✔ Proposal usefulness verified (analysis stored and shown, permalinks, citations, URL filters, paging, briefs).")
 
 
 if __name__ == "__main__":

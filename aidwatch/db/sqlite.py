@@ -4,7 +4,7 @@ import sqlite3
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
-from aidwatch.db.base import ITEM_SORTS, _Backend
+from aidwatch.db.base import ITEM_SORTS, ITEM_STATS_COLUMNS, _Backend
 
 
 class SQLiteBackend(_Backend):
@@ -131,12 +131,14 @@ class SQLiteBackend(_Backend):
                     canonical_url, title, source_name, published_at, ingested_date,
                     summary, theme, industry, tier_score, relevance_score, recency_score,
                     total_score, score_breakdown_json, raw_text, created_at,
-                    date_source, found_at, found_via
+                    date_source, found_at, found_via,
+                    relevance_rationale, client_implication, eminence_angle, content_type, entities
                 ) VALUES (
                     :canonical_url, :title, :source_name, :published_at, :ingested_date,
                     :summary, :theme, :industry, :tier_score, :relevance_score, :recency_score,
                     :total_score, :score_breakdown_json, :raw_text, :created_at,
-                    :date_source, :found_at, :found_via
+                    :date_source, :found_at, :found_via,
+                    :relevance_rationale, :client_implication, :eminence_angle, :content_type, :entities
                 )
             """, item_data)
             item_id = c.lastrowid
@@ -148,29 +150,16 @@ class SQLiteBackend(_Backend):
         finally:
             conn.close()
 
-    def get_items(
-        self,
-        query: Optional[str] = None,
-        theme: Optional[str] = None,
-        industry: Optional[str] = None,
-        date: Optional[str] = None,
-        min_score: Optional[float] = None,
-        limit: int = 50,
-        offset: int = 0,
-        date_from: Optional[str] = None,
-        review_status: Optional[str] = None,
-        hide_rejected: bool = False,
-        sort: str = "score",
-    ) -> List[Dict[str, Any]]:
-        conn = self._connect()
-        c = conn.cursor()
+    def _item_where(self, query, theme, industry, date, min_score, date_from, review_status, hide_rejected):
+        """The WHERE clause and its parameters for a feed filter, shared by get_items and get_item_stats."""
         conditions: List[str] = []
         params: List[Any] = []
 
         if query and query.strip():
-            clean_q = " ".join([f'"{w}"' for w in query.strip().split() if w])
-            conditions.append("items.id IN (SELECT rowid FROM items_fts WHERE items_fts MATCH ?)")
-            params.append(clean_q)
+            clean_q = " ".join([f'"{w}"' for w in query.replace('"', " ").strip().split() if w])
+            if clean_q:
+                conditions.append("items.id IN (SELECT rowid FROM items_fts WHERE items_fts MATCH ?)")
+                params.append(clean_q)
         if theme and theme.strip() and theme != "all":
             conditions.append("items.theme = ?")
             params.append(theme)
@@ -192,18 +181,34 @@ class SQLiteBackend(_Backend):
         elif hide_rejected:
             conditions.append("items.review_status != 'rejected'")
 
-        where = f"WHERE {' AND '.join(conditions)}" if conditions else ""
+        return (f"WHERE {' AND '.join(conditions)}" if conditions else ""), params
+
+    def get_items(
+        self,
+        query: Optional[str] = None,
+        theme: Optional[str] = None,
+        industry: Optional[str] = None,
+        date: Optional[str] = None,
+        min_score: Optional[float] = None,
+        limit: int = 50,
+        offset: int = 0,
+        date_from: Optional[str] = None,
+        review_status: Optional[str] = None,
+        hide_rejected: bool = False,
+        sort: str = "score",
+    ) -> List[Dict[str, Any]]:
+        where, params = self._item_where(query, theme, industry, date, min_score, date_from, review_status, hide_rejected)
         sql = f"""
             SELECT items.* FROM items
             {where}
             ORDER BY {ITEM_SORTS.get(sort, ITEM_SORTS["score"])}
             LIMIT ? OFFSET ?
         """
-        params.extend([limit, offset])
-        c.execute(sql, params)
-        rows = c.fetchall()
-        conn.close()
-        return [dict(r) for r in rows]
+        return self._query(sql, (*params, limit, offset))
+
+    def get_item_stats(self, query, theme, industry, date, min_score, date_from, review_status, hide_rejected) -> Dict[str, Any]:
+        where, params = self._item_where(query, theme, industry, date, min_score, date_from, review_status, hide_rejected)
+        return self._query(f"SELECT {ITEM_STATS_COLUMNS} FROM items {where}", tuple(params), "one")
 
     def get_latest_item_date(self) -> Optional[str]:
         conn = self._connect()

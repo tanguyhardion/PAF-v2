@@ -13,10 +13,8 @@ Human in the loop: an overview is written only from approved signals and saved a
 admin publishes it, and a published overview is withdrawn if one of the signals it cites is no longer approved.
 """
 
-import html
 import json
 import logging
-import re
 from collections import defaultdict
 from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional, Tuple
@@ -24,13 +22,16 @@ from typing import Any, Dict, List, Optional, Tuple
 from langchain_core.prompts import ChatPromptTemplate
 from pydantic import BaseModel, Field
 
+from aidwatch.citations import (
+    CITE_RE as _CITE_RE, keep_citations, link_citations as _link_citations, numbers_in as _numbers_in, source_entry,
+)
 from aidwatch.config import AppConfig, load_config
 from aidwatch.db import (
     get_briefing, get_briefings, get_item_by_id, get_items, get_latest_item_date, save_briefing, set_briefing_status,
 )
 from aidwatch.diversity import cap_per_source
 from aidwatch.llm import LLMClient
-from aidwatch.security import is_web_url, safe_markdown
+from aidwatch.security import safe_markdown
 
 logger = logging.getLogger("aidwatch.briefing")
 
@@ -41,8 +42,6 @@ PER_SOURCE = 8            # at most this many from one source, so the overview c
 MAX_SECTIONS = 5          # themes beyond this are merged into a last "Other developments" section
 SUMMARY_CHARS = 350
 OTHER_THEME = "Other developments"
-
-_CITE_RE = re.compile(r"\[(\d{1,3}(?:\s*[,;]\s*\d{1,3})*)\]")
 
 
 class SectionOutput(BaseModel):
@@ -116,18 +115,9 @@ def _signal_lines(numbered: List[Tuple[int, Dict[str, Any]]]) -> str:
     return "\n".join(lines)
 
 
-def _numbers_in(text: str) -> List[int]:
-    return [int(n) for m in _CITE_RE.finditer(text or "") for n in re.split(r"\s*[,;]\s*", m.group(1))]
-
-
 def _cited(text: str, numbers: List[int]) -> str:
     """Keep only citations of the given numbers, and append the ones the model did not put inline."""
-    allowed = set(numbers)
-
-    def keep(match: "re.Match") -> str:
-        return "".join(f"[{x}]" for x in re.split(r"\s*[,;]\s*", match.group(1)) if int(x) in allowed)
-
-    text = _CITE_RE.sub(keep, " ".join((text or "").split()))
+    text = keep_citations(text, numbers)
     inline = set(_numbers_in(text))
     missing = [n for n in numbers if n not in inline]
     return text + (" " + "".join(f"[{n}]" for n in missing) if missing else "")
@@ -191,12 +181,7 @@ def generate_briefing(
         "title": " ".join((head.get("title") or f"{BRIEFING_PERIODS[period]}: overview").split()).strip("# "),
         "overview": " ".join((head.get("overview") or "").split()),
         "body": "\n\n".join(f"## {s['heading']}\n\n{s['text']}" for s in sections),
-        "sources_json": json.dumps([
-            {"id": it["id"], "title": it["title"], "url": it["canonical_url"], "source": it["source_name"],
-             "published_at": it.get("published_at"), "theme": it.get("theme"), "section": it["section"],
-             "date_source": it.get("date_source"), "found_at": it.get("found_at")}
-            for it in sources
-        ]),
+        "sources_json": json.dumps([source_entry(it, section=it["section"]) for it in sources]),
         "llm_model": ", ".join(dict.fromkeys(m for m in models if m)),
         "created_at": datetime.now().isoformat(timespec="seconds"),
         "status": "draft",
@@ -244,25 +229,6 @@ def withdraw_briefings_citing(item_id: int) -> int:
     if withdrawn:
         logger.info(f"Withdrew {withdrawn} overview(s) citing signal {item_id}, which is no longer approved.")
     return withdrawn
-
-
-def _link_citations(rendered: str, sources: List[Dict[str, Any]]) -> str:
-    """Turn [n] / [n, m] in rendered HTML into links to the cited articles. Unknown numbers are dropped."""
-    def one(n: int) -> str:
-        if not 1 <= n <= len(sources):
-            return ""
-        s = sources[n - 1]
-        url = s.get("url", "")
-        if not is_web_url(url):
-            return ""
-        title = html.escape(f"{s.get('title', '')} — {s.get('source', '')}", quote=True)
-        return (f'<a class="cite" data-n="{n}" href="{html.escape(url, quote=True)}" target="_blank" '
-                f'rel="noopener noreferrer" title="{title}">{n}</a>')
-
-    def repl(match: "re.Match") -> str:
-        return "".join(one(int(x)) for x in re.split(r"\s*[,;]\s*", match.group(1)))
-
-    return _CITE_RE.sub(repl, rendered)
 
 
 def render_briefing(briefing: Dict[str, Any]) -> Dict[str, Any]:

@@ -17,7 +17,7 @@ import os
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
-from aidwatch.db.base import ITEM_SORTS, REVIEW_STATUSES, _Backend
+from aidwatch.db.base import ITEM_ANALYSIS_FIELDS, ITEM_SORTS, REVIEW_STATUSES, _Backend
 from aidwatch.db.postgres import PostgresBackend
 from aidwatch.db.sqlite import SQLiteBackend
 from aidwatch.security import is_production
@@ -73,6 +73,7 @@ def init_db(db_path: Optional[str] = None) -> None:
         _backend.init_prospect_tables()
         _backend.init_newsletter_tables()
         _backend.init_briefing_tables()
+        _backend.init_topic_brief_tables()
         _backend.init_added_columns()
     except Exception as e:
         if isinstance(_backend, SQLiteBackend) or is_production():
@@ -83,6 +84,7 @@ def init_db(db_path: Optional[str] = None) -> None:
         _backend.init_prospect_tables()
         _backend.init_newsletter_tables()
         _backend.init_briefing_tables()
+        _backend.init_topic_brief_tables()
         _backend.init_added_columns()
 
 
@@ -109,12 +111,36 @@ def set_briefing_status(briefing_id: int, status: str) -> None:
     get_backend().set_briefing_status(briefing_id, status)
 
 
+# ── Topic briefs ─────────────────────────────────────────────────────────────
+
+def save_topic_brief(brief: Dict[str, Any]) -> int:
+    return get_backend().save_topic_brief(brief)
+
+
+def get_topic_brief(brief_id: int) -> Optional[Dict[str, Any]]:
+    return get_backend().get_topic_brief(brief_id)
+
+
+def find_topic_brief(filters_json: str, source_ids: str) -> Optional[Dict[str, Any]]:
+    """The latest brief written for these filters from exactly these signals, if any."""
+    return get_backend().find_topic_brief(filters_json, source_ids)
+
+
+def get_topic_briefs(limit: int = 20) -> List[Dict[str, Any]]:
+    return get_backend().get_topic_briefs(limit)
+
+
+def count_topic_briefs_since(created_by: str, since: str) -> int:
+    return get_backend().count_topic_briefs_since(created_by, since)
+
+
 def is_url_ingested(canonical_url: str, db_path: Optional[str] = None) -> bool:
     return get_backend(db_path).is_url_ingested(canonical_url)
 
 
 # Item fields added later; callers that do not set them store NULL
-_ITEM_OPTIONAL_FIELDS = {"date_source": None, "found_at": None, "found_via": None}
+_ITEM_OPTIONAL_FIELDS = {"date_source": None, "found_at": None, "found_via": None,
+                         **{field: None for field in ITEM_ANALYSIS_FIELDS}}
 
 
 def insert_item(item_data: Dict[str, Any], db_path: Optional[str] = None) -> Optional[int]:
@@ -141,6 +167,24 @@ def get_items(
         query, theme, industry, date, min_score, limit, offset, date_from, review_status, hide_rejected,
         sort if sort in ITEM_SORTS else "score",
     )
+
+
+def get_item_stats(
+    query: Optional[str] = None,
+    theme: Optional[str] = None,
+    industry: Optional[str] = None,
+    date: Optional[str] = None,
+    min_score: Optional[float] = None,
+    date_from: Optional[str] = None,
+    review_status: Optional[str] = None,
+    hide_rejected: bool = False,
+    **_ignored: Any,
+) -> Dict[str, Any]:
+    """For the same filters as get_items: {"total", "top" (scoring 80+), "first_published", "last_published"}.
+    Paging and sort arguments are accepted and ignored, so callers can pass one set of filters to both."""
+    stats = get_backend().get_item_stats(query, theme, industry, date, min_score, date_from, review_status, hide_rejected)
+    stats = dict(stats or {})
+    return {**stats, "total": int(stats.get("total") or 0), "top": int(stats.get("top") or 0)}
 
 
 def set_item_review(item_id: int, status: str) -> None:

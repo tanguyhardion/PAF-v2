@@ -9,9 +9,11 @@ from fastapi.templating import Jinja2Templates
 
 from aidwatch.auth import is_admin
 from aidwatch.config import format_offers, format_targets
+from aidwatch.llm.base import parse_entities
 from aidwatch.db import get_ingestion_runs, get_review_counts
 from aidwatch.prospects import country_name
 from aidwatch.scheduler import get_scheduler_status
+from aidwatch.share import citation, signal_path
 
 templates = Jinja2Templates(directory="templates")
 
@@ -186,6 +188,10 @@ templates.env.filters.update({
     "format_targets": format_targets,
     "format_offers": format_offers,
     "country_name": country_name,
+    # Organisations a signal is about (stored as a JSON list)
+    "entities": parse_entities,
+    # "Title. Publisher, 18 Nov 2026. https://…", for the copy-citation button
+    "citation": citation,
 })
 
 templates.env.globals.update({
@@ -199,4 +205,6 @@ templates.env.globals.update({
     "last_feed_update": last_feed_update,
     # Versioned asset URLs: {{ static("css/base.css") }}
     "static": static_url,
+    # Permanent address of a signal: {{ signal_path(item.id) }}
+    "signal_path": signal_path,
 })

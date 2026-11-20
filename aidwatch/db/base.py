@@ -18,10 +18,24 @@ ITEM_SORTS = {
     "oldest": f"{_UNDATED_LAST}, published_at ASC, id ASC",
 }
 
+# The feed list's header for a filter: how many signals, how many score 80+, and the span of publication dates
+# (undated items are left out of the span)
+_DATED = "COALESCE(date_source, '') <> 'unknown'"
+ITEM_STATS_COLUMNS = (
+    "COUNT(*) AS total, SUM(CASE WHEN total_score >= 80 THEN 1 ELSE 0 END) AS top, "
+    f"MIN(CASE WHEN {_DATED} THEN published_at END) AS first_published, "
+    f"MAX(CASE WHEN {_DATED} THEN published_at END) AS last_published"
+)
+
+# Analysis fields added for proposals; older items have NULL
+ITEM_ANALYSIS_FIELDS = ("relevance_rationale", "client_implication", "eminence_angle", "content_type", "entities")
+
 # Columns that may be missing from older databases, added by _Backend.init_added_columns
 ADDED_COLUMNS = {
-    # Where the publication date came from (parser.DATE_SOURCES), when the item was found, the search that found it
-    "items": ("date_source", "found_at", "found_via"),
+    # Where the publication date came from (parser.DATE_SOURCES), when the item was found, the search that found it;
+    # then the analysis for proposals: why it scored as it did, what it means for clients, a point of view to
+    # publish, the kind of item (llm.base.CONTENT_TYPES) and the organisations it is about (JSON list)
+    "items": ("date_source", "found_at", "found_via", *ITEM_ANALYSIS_FIELDS),
     "prospect_signals": ("date_source",),
     # Counts of what a run collected and why items were skipped (JSON)
     "ingestion_runs": ("stats",),
@@ -58,6 +72,10 @@ class _Backend(ABC):
         hide_rejected: bool = False,
         sort: str = "score",
     ) -> List[Dict[str, Any]]: ...
+
+    @abstractmethod
+    def get_item_stats(self, query, theme, industry, date, min_score, date_from, review_status,
+                       hide_rejected) -> Dict[str, Any]: ...
 
     @abstractmethod
     def get_latest_item_date(self) -> Optional[str]: ...
@@ -206,6 +224,53 @@ class _Backend(ABC):
 
     def set_briefing_status(self, briefing_id: int, status: str) -> None:
         self._query("UPDATE briefings SET status = ? WHERE id = ?", (status, briefing_id), "none")
+
+    # ── Topic briefs (written on demand from a feed search or filter) ──────
+    def init_topic_brief_tables(self) -> None:
+        self._query(f"""
+            CREATE TABLE IF NOT EXISTS topic_briefs (
+                id            {self.ID_COLUMN},
+                label         TEXT NOT NULL,
+                filters_json  TEXT NOT NULL,
+                source_ids    TEXT NOT NULL,
+                title         TEXT NOT NULL,
+                summary       TEXT NOT NULL DEFAULT '',
+                facts_json    TEXT NOT NULL DEFAULT '[]',
+                points_json   TEXT NOT NULL DEFAULT '[]',
+                sources_json  TEXT NOT NULL DEFAULT '[]',
+                llm_model     TEXT NOT NULL DEFAULT '',
+                created_by    TEXT NOT NULL DEFAULT '',
+                created_at    TEXT NOT NULL
+            )
+        """, mode="none")
+
+    _TOPIC_BRIEF_COLUMNS = ("label", "filters_json", "source_ids", "title", "summary", "facts_json", "points_json",
+                            "sources_json", "llm_model", "created_by", "created_at")
+
+    def save_topic_brief(self, b: Dict[str, Any]) -> int:
+        cols = self._TOPIC_BRIEF_COLUMNS
+        return self._query(
+            f"INSERT INTO topic_briefs ({', '.join(cols)}) VALUES ({', '.join('?' for _ in cols)})",
+            tuple(b[c] for c in cols), "id",
+        )
+
+    def get_topic_brief(self, brief_id: int) -> Optional[Dict[str, Any]]:
+        return self._query("SELECT * FROM topic_briefs WHERE id = ?", (brief_id,), "one")
+
+    def find_topic_brief(self, filters_json: str, source_ids: str) -> Optional[Dict[str, Any]]:
+        return self._query(
+            "SELECT * FROM topic_briefs WHERE filters_json = ? AND source_ids = ? ORDER BY id DESC LIMIT 1",
+            (filters_json, source_ids), "one",
+        )
+
+    def get_topic_briefs(self, limit: int) -> List[Dict[str, Any]]:
+        return self._query("SELECT id, label, title, filters_json, created_at FROM topic_briefs ORDER BY id DESC LIMIT ?",
+                           (limit,))
+
+    def count_topic_briefs_since(self, created_by: str, since: str) -> int:
+        row = self._query("SELECT COUNT(*) AS n FROM topic_briefs WHERE created_by = ? AND created_at >= ?",
+                          (created_by, since), "one")
+        return int((row or {}).get("n") or 0)
 
     # ── Newsletter issues ───────────────────────────────────────────────────
     def init_newsletter_tables(self) -> None:

@@ -5,7 +5,7 @@ from typing import Dict, Any, Optional, List, Type
 from langchain_core.prompts import ChatPromptTemplate
 from pydantic import BaseModel
 
-from aidwatch.llm.base import LLMProvider, ItemAnalysisOutput, ANALYSIS_PROMPT
+from aidwatch.llm.base import CONTENT_TYPES, LLMProvider, ItemAnalysisOutput, ANALYSIS_PROMPT
 from aidwatch.llm.gemini import GeminiProvider
 from aidwatch.llm.ollama import OllamaProvider
 
@@ -67,6 +67,7 @@ class LLMClient:
             "interest_profile": interest_profile,
             "themes": "\n".join([f"- {t}" for t in allowed_themes]),
             "industries": "\n".join([f"- {i}" for i in allowed_industries]),
+            "content_types": "\n".join([f"- {c}" for c in CONTENT_TYPES]),
             "source_name": source_name,
             "raw_title": raw_title,
             # Truncate content_text if overly long

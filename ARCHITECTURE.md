@@ -41,11 +41,13 @@ flowchart LR
 | Auth | `aidwatch/auth.py` | Signed session cookie. Visitors read; the admin can also run and configure |
 | Scheduler | `aidwatch/scheduler.py` | Daily cron and manual runs, one at a time, with live progress |
 | Pipeline | `aidwatch/ingest.py`, `parser.py` | Collect, clean URLs, drop items older than 48h, dedupe, extract text, analyze with the LLM, score, store |
-| LLM | `aidwatch/llm/` | Gemini first, Ollama if Gemini fails. Structured output: title, summary, theme, industry, relevance |
+| LLM | `aidwatch/llm/` | Gemini first, Ollama if Gemini fails. Structured output: title, summary, theme, industry, relevance and its rationale, client implication, eminence angle, content type, entities |
 | Scoring | `aidwatch/scorer.py` | Weighted 0–100: source tier + LLM relevance + recency |
 | Digest | `aidwatch/digest.py` | Top 10 of the day grouped by theme, as Markdown |
-| Prospect Watch | `aidwatch/prospects.py`, `templates/prospects.html` | Company news search and feeds, robots.txt/TDM-aware fetching, LLM need signals, proposal drafts for review (admin only) |
-| Storage | `aidwatch/db/` (facade in `__init__.py`, `sqlite.py`, `postgres.py`, shared SQL in `base.py`) | SQLite by default, Postgres when `DATABASE_URL` is set. Prospect Watch adds `prospect_signals` and `proposals` |
+| Topic briefs | `aidwatch/topic_brief.py`, `templates/brief.html` | On-demand cited brief (summary, key facts, talking points) from the feed's current filters, stored in `topic_briefs`, Markdown export |
+| Sharing | `aidwatch/share.py`, `aidwatch/citations.py` | Citation lines and signal permalinks; numbered citations shared by the overview and briefs |
+| Prospect Watch | `aidwatch/prospects.py`, `aidwatch/tenders.py`, `templates/prospects.html` | Company news search (keywords per language) and feeds, public tenders (TED, BOAMP), robots.txt/TDM-aware fetching, LLM need signals, one open proposal draft per company, team follow-up and CSV export (admin only) |
+| Storage | `aidwatch/db/` (facade in `__init__.py`, `sqlite.py`, `postgres.py`, shared SQL in `base.py`) | SQLite by default, Postgres when `DATABASE_URL` is set. Prospect Watch adds `prospect_signals`, `proposals` and `prospect_companies` (follow-up) |
 
 ## Target: backend in n8n
 

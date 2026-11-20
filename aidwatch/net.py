@@ -69,13 +69,17 @@ def fetch_bytes(url: str, user_agent: str, **options) -> Tuple[bytes, Optional[s
 
 
 def _download(url: str, user_agent: str, *, public_only: bool = False, timeout: float = FETCH_TIMEOUT,
-              max_bytes: int = MAX_BYTES, accept: str = "*/*") -> Tuple[bytes, Optional[str], str]:
-    """(body, declared charset, final address after redirects)."""
+              max_bytes: int = MAX_BYTES, accept: str = "*/*", data: Optional[bytes] = None,
+              content_type: Optional[str] = None) -> Tuple[bytes, Optional[str], str]:
+    """(body, declared charset, final address after redirects). With `data`, the request is a POST."""
     check = public_only and not internal_urls_allowed()
     if check and not is_public_url(url):
         raise BlockedURL(f"non-public address refused: {url}")
     opener = urllib.request.build_opener(*([_PublicRedirectsOnly()] if check else []))
-    request = urllib.request.Request(url, headers={"User-Agent": user_agent, "Accept": accept})
+    headers = {"User-Agent": user_agent, "Accept": accept}
+    if content_type:
+        headers["Content-Type"] = content_type
+    request = urllib.request.Request(url, data=data, headers=headers)
     deadline = time.monotonic() + max(TOTAL_TIMEOUT, timeout)
     chunks, size = [], 0
     with opener.open(request, timeout=timeout) as response:
@@ -114,3 +118,22 @@ def fetch_feed(url: str, user_agent: str, **options):
 
     body, _ = fetch_bytes(url, user_agent, accept="application/rss+xml, application/atom+xml, application/xml, text/xml, */*", **options)
     return feedparser.parse(body, response_headers={"content-location": url})
+
+
+def fetch_json(url: str, user_agent: str, payload: Optional[dict] = None, **options):
+    """GET a JSON API, or POST `payload` as JSON to it. Raises on errors; an HTTP error keeps the API's own message
+    (its response body, shortened) so a run log says what the API objected to."""
+    import json
+
+    data = json.dumps(payload).encode("utf-8") if payload is not None else None
+    try:
+        body, charset, _ = _download(url, user_agent, accept="application/json", data=data,
+                                     content_type="application/json" if data else None, **options)
+    except urllib.error.HTTPError as e:
+        detail = ""
+        try:
+            detail = e.read(500).decode("utf-8", errors="replace").strip()
+        except Exception:
+            pass
+        raise RuntimeError(f"HTTP {e.code} from {urlsplit(url).hostname}" + (f": {detail}" if detail else "")) from e
+    return json.loads(_decode(body, charset))

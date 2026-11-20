@@ -14,18 +14,38 @@
     </div>
   </div>
 
+  {# Fields come with [n] linked to the cited signals (routes/prospects.py with_citations) #}
   <dl class="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
-    <div><dt class="text-xs text-fg-4 mb-1">Need</dt><dd class="text-fg-2">{{ p.need }}</dd></div>
-    <div><dt class="text-xs text-fg-4 mb-1">Why now</dt><dd class="text-fg-2">{{ p.why_now }}</dd></div>
-    <div class="sm:col-span-2"><dt class="text-xs text-fg-4 mb-1">Proposed project</dt><dd class="text-fg-2">{{ p.project }}</dd></div>
-    {% if p.scope %}<div><dt class="text-xs text-fg-4 mb-1">Indicative scope</dt><dd class="text-fg-2">{{ p.scope }}</dd></div>{% endif %}
-    {% if p.contact_angle %}<div><dt class="text-xs text-fg-4 mb-1">First-contact angle</dt><dd class="text-fg-2">{{ p.contact_angle }}</dd></div>{% endif %}
+    <div><dt class="text-xs text-fg-4 mb-1">Need</dt><dd class="text-fg-2">{{ p.cited.need }}</dd></div>
+    <div><dt class="text-xs text-fg-4 mb-1">Why now</dt><dd class="text-fg-2">{{ p.cited.why_now }}</dd></div>
+    <div class="sm:col-span-2"><dt class="text-xs text-fg-4 mb-1">Proposed project</dt><dd class="text-fg-2">{{ p.cited.project }}</dd></div>
+    {% if p.scope %}<div><dt class="text-xs text-fg-4 mb-1">Indicative scope</dt><dd class="text-fg-2">{{ p.cited.scope }}</dd></div>{% endif %}
+    {% if p.contact_angle %}<div><dt class="text-xs text-fg-4 mb-1">First-contact angle</dt><dd class="text-fg-2">{{ p.cited.contact_angle }}</dd></div>{% endif %}
   </dl>
+
+  {% if p.sources %}
+  <details class="text-sm">
+    <summary class="cursor-pointer text-xs font-medium text-fg-3 hover:text-fg-2 inline-flex items-center gap-1.5">
+      <i data-lucide="chevron-right" class="summary-chevron w-3.5 h-3.5"></i>Sources ({{ p.sources | length }})
+    </summary>
+    <ol class="mt-2 space-y-1.5">
+      {% for src in p.sources %}
+      <li class="flex items-start gap-2.5">
+        <span class="cite cite-static shrink-0 mt-0.5">{{ src.n }}</span>
+        <span class="min-w-0">
+          <a href="{{ src.url }}" target="_blank" rel="noopener noreferrer" class="text-fg-2 hover:text-fg hover:underline underline-offset-2">{{ src.title }}</a>
+          <span class="text-xs text-fg-4">· {{ src.source }}{% if src.signal_type == 'tender' %} · tender{% endif %}</span>
+        </span>
+      </li>
+      {% endfor %}
+    </ol>
+  </details>
+  {% endif %}
 
   <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
     <p class="text-xs text-fg-4">
       Service line: <span class="text-fg-3">{{ p.matched_offer or 'None' }}</span> ·
-      AI draft (<span class="font-mono">{{ p.llm_model }}</span>) · {{ p.created_at | datetime }}
+      AI draft (<span class="font-mono">{{ p.llm_model }}</span>) · {{ p.created_at | datetime }}{% if p.updated_at and p.updated_at[:16] != p.created_at[:16] %} · updated {{ p.updated_at | datetime }}{% endif %}
     </p>
     {% if is_admin(request) %}
     <div class="flex items-center gap-1.5">

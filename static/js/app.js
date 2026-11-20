@@ -1,6 +1,6 @@
 /*
  * App-wide behavior, loaded on every page (templates/base.html):
- * sliding pill thumbs, the light/dark toggle, icon rendering after htmx swaps, and the Run now button refresh.
+ * sliding pill thumbs, the light/dark toggle, the modal, copy buttons, icon rendering after htmx swaps, and the Run now button refresh.
  * Page-specific scripts live in static/js/pages/; form controls in static/js/controls.js.
  * (The theme is applied before first paint by a tiny inline script in base.html's <head>.)
  */
@@ -62,6 +62,73 @@
   document.addEventListener('change', (e) => {
     const el = e.target;
     if (el instanceof Element && el.matches('[data-autosubmit]') && el.form) el.form.requestSubmit();
+  });
+
+  /* ── Modal (partials/item_modal.html): closed by its X button, a click on the backdrop, or Escape ── */
+
+  function closeModal() {
+    const box = document.getElementById('modal-container');
+    if (box) box.innerHTML = '';
+  }
+  document.addEventListener('click', (e) => {
+    if (!(e.target instanceof Element)) return;
+    if (e.target.closest('[data-close-modal]') || e.target.matches('[data-modal-backdrop]')) closeModal();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && document.querySelector('#modal-container [data-modal-backdrop]')) closeModal();
+  });
+
+  /* ── Copy buttons (macros/share.html): copy data-copy, or the text of the element named by data-copy-from ── */
+
+  function copyText(text) {
+    if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text);
+    // Plain http (e.g. on the office network): the older way still works there
+    const area = document.createElement('textarea');
+    area.value = text;
+    area.setAttribute('readonly', '');
+    area.style.position = 'fixed';
+    area.style.opacity = '0';
+    document.body.appendChild(area);
+    area.select();
+    const ok = document.execCommand('copy');
+    area.remove();
+    return ok ? Promise.resolve() : Promise.reject(new Error('copy refused'));
+  }
+
+  document.addEventListener('click', (e) => {
+    const btn = e.target instanceof Element && e.target.closest('[data-copy], [data-copy-from]');
+    if (!btn) return;
+    e.preventDefault();
+    const from = btn.dataset.copyFrom && document.querySelector(btn.dataset.copyFrom);
+    const text = from ? (from.value !== undefined ? from.value : from.textContent) : btn.dataset.copy;
+    const label = btn.querySelector('span');
+    copyText((text || '').trim()).then(() => {
+      btn.setAttribute('data-copied', '');
+      if (label) label.textContent = 'Copied';
+    }, () => {
+      if (label) label.textContent = 'Copy failed';
+    }).finally(() => {
+      clearTimeout(btn._copyTimer);
+      btn._copyTimer = setTimeout(() => {
+        btn.removeAttribute('data-copied');
+        if (label) label.textContent = btn.dataset.copyLabel || 'Copy';
+      }, 1600);
+    });
+  });
+
+  /* ── Busy buttons: a submit button with data-busy-label shows it, disabled, while a slow post (AI writing) runs ── */
+
+  document.addEventListener('submit', (e) => {
+    const btn = e.submitter;
+    if (!btn || !btn.dataset.busyLabel || e.defaultPrevented) return;
+    const label = btn.querySelector('span');
+    if (label) label.textContent = btn.dataset.busyLabel;
+    // After the browser has read the button's formaction
+    setTimeout(() => { btn.disabled = true; }, 0);
+  });
+  // Coming back with the Back button shows the page as it was left: re-enable the button
+  window.addEventListener('pageshow', () => {
+    document.querySelectorAll('[data-busy-label][disabled]').forEach((btn) => { btn.disabled = false; });
   });
 
   /* ── Icons: render Lucide icons on load and in content swapped in by htmx ── */

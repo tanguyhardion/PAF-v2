@@ -29,9 +29,47 @@ The goal is to give the team current, sourced facts for eminence and proposals, 
 - **Scraper:** links are judged at the address the page redirected to. A page that redirects to the site's home page counts as failed.
 - **Overview:** written only from approved signals and saved as a draft. Visitors only see it once it is published. If a cited signal is no longer approved, the overview is withdrawn and cannot be published again. Runs no longer write an overview, and the default period is 7 days.
 
+**Batch 3: usefulness for proposals**
+- **Analysis:** each new signal also stores `relevance_rationale`, `client_implication`, `eminence_angle`, `content_type` (`llm.base.CONTENT_TYPES`, mapped to "Other" when outside) and `entities` (JSON list, max 8). They are optional in the schema, so a small model that omits them still works. Older signals have NULL and the UI hides those sections. Shown in the signal detail and, for the rationale, on Review cards.
+- **Signal detail:** one partial (`partials/signal_detail.html`) for the modal and the `/signal/<id>` page. A rejected signal returns 404 for visitors.
+- **Sharing:** `macros/share.html` `copy_button`, handled in `static/js/app.js`. The citation format is `share.citation`: "Title. Publisher, 18 Nov 2026. URL".
+- **Feed:** filters live in the URL. `/items` sends `HX-Push-Url`, and `/feed` reads the same parameters; defaults are left out of the URL. Pages hold 50 items, and "Load more" requests `/items?offset=N`. The header counts come from `get_item_stats`.
+- **Topic briefs** (`aidwatch/topic_brief.py`, table `topic_briefs`):
+  - **Input:** the Brief button posts the feed's filters, and the brief is written from the best non-rejected signals, at most 20 in total and 3 per source.
+  - **Citations:** citations to numbers the model was not given are dropped, and so are key facts without a citation.
+  - **Reuse:** the same filters over the same signals reuse the stored brief; admins can Rewrite.
+  - **Limit:** visitors share a limit of 10 new briefs an hour.
+  - **Export:** Markdown.
+  - **Rejected sources:** flagged on the brief.
+- **Citations:** `aidwatch/citations.py` holds the citation helpers, now shared by the overview and briefs. `partials/cited_sources.html` holds the source list, and `static/js/pages/cited.js` the hover highlight.
+
+**Batch 4: prospects** (20 Nov 2026)
+- **Drafts:** a company has at most one open draft. A run with new strong signals rewrites it (`update_proposal`); a run with the same signals skips the AI call.
+- **Follow-up:**
+  - **Fields:** owner, stage (`routes/prospects.STAGES`), notes and "Not a fit", stored in the new table `prospect_companies`.
+  - **Not a fit:** no more proposals for the company, and it is hidden unless the Stage filter is "Not a fit".
+  - **Erasure and retention:** both cover the follow-up.
+- **CSV:** `/prospects.csv` exports the shown companies. Cells that look like formulas are prefixed with `'`.
+- **Citations:** `[n]` in proposal fields link to the cited signals (`with_citations`), and the card lists its sources.
+- **Searches:**
+  - **Languages:** `keywords_by_language` is chosen by the language of the DuckDuckGo region, with fr/de/nl defaults.
+  - **Exclusions:** the `exclude` list is checked before the AI call (titles) and after it (company names).
+  - **Company keys:** these now drop accents ("Société" → "societe"), so companies stored before keep their old keys.
+- **Tenders** (`aidwatch/tenders.py`):
+  - **Sources:** TED Search API v3 (by country, CPV and date) and BOAMP via Opendatasoft (France only, by French words).
+  - **Signals:** each tender becomes a "tender" signal of its buyer, with `deadline` (an added column), industry "Public sector" and `fetch_mode` "notice".
+  - **Settings:** each source has a Test button.
+  - **⚠ Not verified against the live APIs.** This environment could not reach them, so the formats come from the documentation as remembered. On the first real run, check the Runs page and the Test buttons. An HTTP error shows the API's message (`net.fetch_json`).
+- **Config (applied with the user's approval on 20 Nov 2026):**
+  - industries Banking, Insurance, Asset management, Public sector;
+  - countries LU, FR, BE, DE, GB;
+  - placeholder target removed;
+  - 10 results per search;
+  - tenders on.
+
 ## Waiting for the user's decision
 
-These drafts were presented to the user on 20 Nov 2026 and have not been applied yet.
+These drafts were presented to the user on 20 Nov 2026 and have not been applied yet. (The interest profile was applied on 20 Nov 2026, with the markets Luxembourg, France, Belgium, Germany and the UK.)
 
 1. **Source list.** Each address was checked with the app's own fetcher.
 
@@ -49,9 +87,7 @@ These drafts were presented to the user on 20 Nov 2026 and have not been applied
 
    Also proposed: give sources real names (the three "AI vendor blogs" become OpenAI, Anthropic and Mistral) and set a category on each.
 
-2. **Interest profile.** Rewrite it around the practice: financial services and the public sector; AI/data regulation (AI Act, Data Act, DORA, CSSF/ECB/EBA/ESMA); enterprise adoption and ROI; data platforms and governance; vendor and competitor moves; deals. The markets "Luxembourg, France, Belgium" still need the user's confirmation.
-
-3. **New themes.**
+2. **New themes.**
    - AI & Generative AI
    - Data & Analytics
    - Regulation & Supervision
@@ -65,20 +101,6 @@ These drafts were presented to the user on 20 Nov 2026 and have not been applied
 
 ## Next
 
-- **Batch 3 (usefulness for proposals):**
-  - Store and show the LLM's `relevance_rationale`, and add `client_implication`, `eminence_angle`, `content_type` and `entities`.
-  - Topic briefs from any search or filter: cited summary, key facts, talking points, export.
-  - Shareability:
-    - a `/signal/<id>` permalink;
-    - filters kept in the URL;
-    - "Load more" instead of the 50-item cap;
-    - a copy-citation button.
-- **Prospects:**
-  - Update the open draft instead of adding a duplicate.
-  - Add an owner, a stage and notes; a "Not a fit" flag; CSV export.
-  - Keywords per language, more results, an exclusion list, and removal of the "Example Logistics" placeholder.
-  - Clickable `[n]` citations in proposals.
-  - Tenders from TED and BOAMP.
 - **Larger features:**
   - a competitor view, using the source category;
   - grouping duplicate stories ("covered by N sources");

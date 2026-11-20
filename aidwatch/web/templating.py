@@ -8,10 +8,12 @@ from typing import Any, Optional
 from fastapi.templating import Jinja2Templates
 
 from aidwatch.auth import is_admin
-from aidwatch.config import format_offers, format_targets
+from aidwatch.config import format_language_keywords, format_offers, format_targets
+from aidwatch.llm.base import parse_entities
 from aidwatch.db import get_ingestion_runs, get_review_counts
 from aidwatch.prospects import country_name
 from aidwatch.scheduler import get_scheduler_status
+from aidwatch.share import citation, signal_path
 
 templates = Jinja2Templates(directory="templates")
 
@@ -157,6 +159,17 @@ def age(value) -> str:
     return f"{days // 30}mo ago"
 
 
+def days_left(value) -> str:
+    """Time to a deadline: "today", "tomorrow", "in 12 days", or "passed"."""
+    dt = _published(value)
+    if not dt:
+        return ""
+    days = (dt.date() - datetime.now().date()).days
+    if dt < datetime.now():
+        return "passed"
+    return "today" if days == 0 else "tomorrow" if days == 1 else f"in {days} days"
+
+
 def day_label(value) -> str:
     """Heading for a day group in the feed: "Today", "Yesterday", or e.g. "Mon 9 Nov 2026"."""
     dt = _published(value)
@@ -185,7 +198,13 @@ templates.env.filters.update({
     "time_since": time_since,
     "format_targets": format_targets,
     "format_offers": format_offers,
+    "format_language_keywords": format_language_keywords,
+    "days_left": days_left,
     "country_name": country_name,
+    # Organisations a signal is about (stored as a JSON list)
+    "entities": parse_entities,
+    # "Title. Publisher, 18 Nov 2026. https://…", for the copy-citation button
+    "citation": citation,
 })
 
 templates.env.globals.update({
@@ -199,4 +218,6 @@ templates.env.globals.update({
     "last_feed_update": last_feed_update,
     # Versioned asset URLs: {{ static("css/base.css") }}
     "static": static_url,
+    # Permanent address of a signal: {{ signal_path(item.id) }}
+    "signal_path": signal_path,
 })

@@ -1,6 +1,5 @@
 {% extends "base.html" %}
 {% from "macros/controls.html" import dropdown %}
-{% from "macros/dates.html" import published %}
 
 {% block content %}
 <div class="space-y-8 animate-fade-in pb-16">
@@ -57,31 +56,7 @@
     <!-- Sources -->
     <aside class="lg:sticky lg:top-24 lg:max-h-[calc(100vh-7rem)] lg:overflow-y-auto space-y-2">
       <h3 class="text-[13px] font-medium text-fg-3 px-1">Sources</h3>
-      <ol class="space-y-1.5">
-        {% for s in briefing.sources %}
-        {% if s.section and loop.changed(s.section) %}
-        <li class="px-1 {{ 'pt-2' if not loop.first }} text-[11px] font-semibold uppercase tracking-wide text-fg-4" aria-hidden="true">{{ s.section }}</li>
-        {% endif %}
-        <li id="source-{{ s.n }}" class="card rounded-2xl px-4 py-3 {{ '' if s.cited else 'opacity-60' }}">
-          <div class="flex items-start gap-3">
-            <span class="cite cite-static shrink-0 mt-0.5">{{ s.n }}</span>
-            <div class="min-w-0 flex-1">
-              <a href="{{ s.url }}" target="_blank" rel="noopener noreferrer"
-                 class="text-[13px] font-medium text-fg leading-snug hover:text-brand-fg hover:underline underline-offset-2">{{ s.title }}</a>
-              <div class="flex flex-wrap items-center gap-x-1.5 mt-1 text-xs text-fg-4">
-                <span class="truncate">{{ s.source }}</span>
-                <span>·</span>
-                {{ published(s, is_admin(request)) }}
-                <button type="button" class="ml-auto inline-flex items-center gap-1 hover:text-fg"
-                        hx-get="/items/{{ s.id }}" hx-target="#modal-container" hx-swap="innerHTML" title="Open the signal">
-                  <i data-lucide="panel-right-open" class="w-3.5 h-3.5"></i>Details
-                </button>
-              </div>
-            </div>
-          </div>
-        </li>
-        {% endfor %}
-      </ol>
+      {% with sources = briefing.sources %}{% include "partials/cited_sources.html" %}{% endwith %}
       {% if briefing.sources|rejectattr('cited')|list %}
       <p class="text-xs text-fg-4 px-1">Faded sources were given to the AI but not cited.</p>
       {% endif %}
@@ -117,14 +92,5 @@
 {% endblock %}
 
 {% block scripts %}
-<script>
-  // Hovering a citation in the article highlights its source in the list
-  document.addEventListener('mouseover', (e) => {
-    const cite = e.target.closest('article a.cite');
-    document.querySelectorAll('.source-hit').forEach((el) => el.classList.remove('source-hit'));
-    if (!cite) return;
-    const source = document.getElementById('source-' + cite.dataset.n);
-    if (source) { source.classList.add('source-hit'); source.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
-  });
-</script>
+<script src="{{ static("js/pages/cited.js") }}" defer></script>
 {% endblock %}

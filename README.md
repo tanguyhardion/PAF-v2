@@ -8,12 +8,14 @@ Turn market and tech intelligence into searchable knowledge and a daily digest r
 - **Modular LLM Providers (Gemini → Ollama):** `aidwatch/llm/` holds one connector per backend behind a shared `LLMProvider` interface. Gemini (`langchain-google-genai`) is used by default and steps through 12 models on rate limits or quota errors:
   `gemini-4-hydrogen` -> `gemini-3.8-flash` -> `gemini-3.7-flash` -> `gemini-3.6-flash` -> `gemini-3-flash-preview` -> `gemini-2.5-pro` -> `gemini-3.1-flash-lite` -> `gemini-3.5-flash-lite` -> `gemini-2.5-flash` -> `gemini-2.5-flash-lite` -> `gemma-4-31b-it` -> `gemma-4-26b-a4b-it`.
   If every Gemini model fails (or no `GEMINI_API_KEY` is set), it falls back to local models served by [Ollama](https://ollama.com) (`langchain-ollama`). Order and models are set via `LLM_PROVIDERS`, `OLLAMA_BASE_URL` and `OLLAMA_MODELS` (`OLLAMA_NUM_CTX` sets the local context window, 8192 tokens by default). To add a backend, subclass `LLMProvider` and register it in `PROVIDERS`.
-- **Structured Output Synthesis:** LangChain `with_structured_output` against a Pydantic schema for title, summary, theme, industry, and relevance scoring (0-100) with 1 retry on malformed output.
+- **Structured Output Synthesis:** LangChain `with_structured_output` against a Pydantic schema for title, summary, theme, industry, and relevance scoring (0-100) with 1 retry on malformed output. For proposals, each signal also gets why it is relevant, what it means for clients, an eminence angle (a point of view to publish), its kind (news, regulation, report, deal…) and the organisations it mentions. A signal's detail view shows them; each mentioned organisation links to every signal about it.
 - **Weighted 0-100 Scoring:** Source Tier + LLM Relevance + Recency with transparent breakdown display in the UI.
 - **SQLite + FTS5:** High-performance local search engine.
 - **Daily Markdown Digest:** Aggregates top 10 items grouped by theme with direct links and executive summaries.
 - **Overview (home page):** The home page (`/`) is one AI-written article that sums up everything collected over the latest day, the last 7 or the last 30 days. Signals are grouped by theme (at most 8 per source, so one prolific source cannot fill it), the model writes a paragraph per theme, and every fact carries a numbered citation that opens the original article; the cited sources are listed beside the text. One is written after each run that brings new signals, and admins can write one for any period. Overviews are kept, so earlier ones stay readable. The full signal feed and the daily digest are on **Feed & Digest** (`/feed`).
-- **Minimal UI:** HTMX + Tailwind CSS interface with live filters (Theme, Industry, Score, Keywords) and manual "Run Now" trigger.
+- **Minimal UI:** HTMX + Tailwind CSS interface with live filters (Theme, Industry, Score, Keywords) and manual "Run Now" trigger. Filters are kept in the address, so a filtered view can be bookmarked or sent; the list loads 50 signals at a time (**Load more**).
+- **Sharing:** every signal has its own page (`/signal/<id>`). **Copy citation** copies "Title. Publisher, 18 Nov 2026. URL" for a proposal or slide; **Copy link** copies the signal's address.
+- **Topic briefs:** on the feed, search or filter, then hit **Brief**. The AI writes a summary, key facts and talking points from the best signals shown (at most 3 per source), each citing its numbered sources; a key fact without a source is dropped. Briefs are kept at `/briefs/<id>`, can be copied or downloaded as Markdown with their citations, and the same filters over the same signals reuse the stored brief. Anyone who can read the feed can write one; visitors share a limit of 10 new briefs an hour.
 - **Visitor & Admin Roles:** Anyone can browse the feed, digest and run history without logging in. Logging in as admin (`ADMIN_USERNAME` / `ADMIN_PASSWORD`, default `admin` / `admin`) unlocks "Run Now" and Settings. Set `SESSION_SECRET` so admin sessions survive restarts.
 - **Review Workflow (admin only):** Every new signal starts as *pending*. On the **Review** page (or in a signal's detail view) an admin approves or rejects it and can correct its theme and industry; the AI's original tags are kept and shown next to a manual change. A bulk action rejects pending signals below a score or approves those at or above it. Rejected signals leave the feed, and the digest of that day is rebuilt without them. The header shows how many signals are waiting, and admins see each signal's status on the feed.
 - **Newsletter (admin only):** On the **Newsletter** page, create an issue for a date range. It starts with every approved signal of the period; reorder, remove or re-add signals, reword titles and summaries, add an introduction, and save it as a draft. Preview it, export it as Markdown or email-ready HTML, and mark it as final. A final issue can be emailed to the recipients listed in Settings over SMTP (`SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURITY`, `SMTP_USER`, `SMTP_PASSWORD`, `MAIL_FROM` in `.env`): send yourself a test first, then send it once. Each recipient gets their own message, and a sent issue is kept as a read-only record of who received it. Nothing is sent automatically.
@@ -68,13 +70,22 @@ Enable it in **Settings → Prospect Watch** (or the `prospects` section of `con
 
 | Setting | Meaning |
 |---|---|
-| Countries | ISO codes (`FR, BE, CH`). Used for discovery searches and the news region |
+| Countries | ISO codes (`LU, FR, BE, DE, GB`). Used for discovery searches, the news region and tenders |
+| Signal keywords / by language | Words added to every search. A country's searches use the keywords of its news language (`fr \| investissement OR rachat`); English and unlisted languages use the default line |
 | Industries to discover | Each industry is searched in each country to find new companies |
 | Watched companies | `Name \| website \| industry \| country \| feed URLs` — always monitored |
+| Exclusions | Companies or words to ignore (competitors, our own firm, "webinar"). Checked before any AI call |
 | Service lines | `Name \| description` — proposals are matched to these |
-| Lookback / min. confidence / retention | News window, signal threshold for proposals, days before data is purged |
+| Results / lookback / min. confidence / retention | News results per search, news window, signal threshold for proposals, days before data is purged |
+| Public tenders | TED (EU tenders, by CPV code) and BOAMP (France, by French words) for buyers in the countries above. Each source has a **Test** button that reads it now, without AI |
 
 It runs after the daily news ingestion, or on demand with **Run Prospect Watch**. Each run appears on the Runs page.
+
+- **One draft per company.** A run with new strong signals rewrites the company's open draft instead of adding another; a run with nothing new leaves it alone (no AI call).
+- **Follow-up.** On a company page, set an owner, a stage (New → Won/Lost) and notes. **Not a fit** stops proposals for it and hides it from the default list (the Stage filter shows it again).
+- **Tenders.** An open tender becomes a "tender" signal of its buyer, with its response deadline; open tenders are listed on the Prospects page, soonest deadline first.
+- **Citations.** `[n]` in a proposal links to the signal it cites; the card lists its sources.
+- **CSV export.** **Export CSV** downloads the companies shown, with heat, signals, stage, owner, notes and latest proposal.
 
 ### Compliance guardrails
 
@@ -83,7 +94,7 @@ Built for EU/French rules (GDPR, CNIL guidance on prospecting and web scraping, 
 - **Companies, not people.** The LLM is told to refer to people by role only; no contact details are collected.
 - **Public pages, used politely.** `robots.txt` is honoured, pages declaring a TDM reservation (`tdm-reservation` meta) are not read in full (only the search snippet), fetches are identified and rate-limited, nothing behind a login or paywall is accessed.
 - **Summarise and link.** Only the summary, a short quote (≤300 chars) and the source link are stored, never the article text.
-- **Retention and erasure.** Data older than `retention_days` is purged at each run; *Erase company data* on a company page handles objection requests.
+- **Retention and erasure.** Data older than `retention_days` is purged at each run, and follow-up notes once the company has no signal left; *Erase company data* on a company page handles objection requests, notes included. Keep notes about people to their role.
 - **Human in the loop.** Proposals are drafts; check sources before any outreach and include an opt-out in every message.
 - **LLM data.** The free Gemini tier may use prompts to improve Google's products. Use a paid tier or set `LLM_PROVIDERS=ollama` for prospect data.
 

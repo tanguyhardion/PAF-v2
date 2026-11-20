@@ -1,0 +1,14 @@
+{#
+  Share controls. Import with:  {% from "macros/share.html" import copy_button %}
+
+  copy_button(text, label, icon, source)   A button that copies `text` to the clipboard and says "Copied".
+                                           With `source` (a CSS selector) it copies that element's text instead,
+                                           for long content such as a brief. Behavior in static/js/app.js.
+#}
+{% macro copy_button(text='', label='Copy', icon='copy', source=none, title=none) -%}
+<button type="button" class="copy-btn" data-copy-label="{{ label }}"
+        {%- if source %} data-copy-from="{{ source }}"{% else %} data-copy="{{ text }}"{% endif %}
+        {%- if title %} title="{{ title }}"{% endif %}>
+  <i data-lucide="{{ icon }}" class="w-3.5 h-3.5"></i><span>{{ label }}</span>
+</button>
+{%- endmacro %}

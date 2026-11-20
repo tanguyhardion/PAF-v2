@@ -415,6 +415,11 @@
       </div>
 
       <div class="space-y-2">
+        <label class="text-xs font-medium text-fg-2">Signal keywords by language <span class="text-fg-4">(one per line: language | keywords; a country's searches use its news language, e.g. fr for Luxembourg and Belgium; others use the keywords above)</span></label>
+        <textarea name="prospects_keywords_lang" rows="3" placeholder="fr | investissement OR rachat OR levée de fonds" class="field font-mono !text-[13px] !p-3.5">{{ pw.keywords_by_language | format_language_keywords }}</textarea>
+      </div>
+
+      <div class="space-y-2">
         <label class="text-xs font-medium text-fg-2">Industries to discover <span class="text-fg-4">(one per line; searched in every country)</span></label>
         <textarea name="prospects_industries" rows="3" class="field font-mono !text-[13px] !p-3.5">{{ pw.industries | join('\n') }}</textarea>
       </div>
@@ -422,6 +427,11 @@
       <div class="space-y-2">
         <label class="text-xs font-medium text-fg-2">Watched companies <span class="text-fg-4">(one per line: Name | website | industry | country | feed URLs, comma-separated)</span></label>
         <textarea name="prospects_targets" rows="4" placeholder="Acme Logistics | acme.com | Logistics | FR | https://acme.com/news/rss" class="field font-mono !text-[13px] !p-3.5">{{ pw.targets | format_targets }}</textarea>
+      </div>
+
+      <div class="space-y-2">
+        <label class="text-xs font-medium text-fg-2">Exclusions <span class="text-fg-4">(one per line: companies or words to ignore, e.g. competitors or our own firm; checked before any AI call)</span></label>
+        <textarea name="prospects_exclude" rows="3" class="field font-mono !text-[13px] !p-3.5">{{ pw.exclude | join('\n') }}</textarea>
       </div>
 
       <div class="space-y-2">
@@ -445,6 +455,49 @@
         <div class="space-y-2">
           <label class="text-xs font-medium text-fg-2">Retention (days)</label>
           <input type="number" min="1" max="1095" name="prospects_retention" value="{{ pw.retention_days }}" class="field font-mono !text-[13px]">
+        </div>
+      </div>
+
+      <!-- Public tenders (aidwatch/tenders.py) -->
+      {% set tc = pw.tenders %}
+      <div class="pt-4 border-t border-ink/[0.08] space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <h3 class="text-sm font-semibold text-fg flex items-center gap-2"><i data-lucide="landmark" class="w-4 h-4 text-brand-fg"></i>Public tenders</h3>
+          <label class="inline-flex items-center gap-2 text-[13px] text-fg-2 cursor-pointer">
+            <input type="checkbox" name="tenders_enabled" value="1" {{ 'checked' if tc.enabled }}>
+            Enabled
+          </label>
+        </div>
+        <p class="text-[13px] text-fg-3">Open tenders from public buyers in the countries above become signals of their buyer, with the response deadline. TED covers EU tenders (searched by CPV code); BOAMP covers France (searched by the French words below).</p>
+        <div class="flex flex-wrap gap-x-6 gap-y-3">
+          {% for key, label in tender_sources.items() %}
+          <div class="flex flex-wrap items-start gap-2">
+            <label class="inline-flex items-center gap-2 text-[13px] text-fg-2 cursor-pointer pt-1">
+              <input type="checkbox" name="tenders_sources[]" value="{{ key }}" {{ 'checked' if key in tc.sources }}>{{ label }}
+            </label>
+            {# Reads the source now with the values in this form (no AI, nothing stored) #}
+            <button type="button" hx-post="/settings/tenders/test" hx-vals='{"source": "{{ key }}"}'
+                    hx-target="next .source-test-result" hx-swap="innerHTML" hx-disabled-elt="this"
+                    class="shrink-0 h-7 px-2.5 inline-flex items-center gap-1 rounded-full text-xs font-medium text-fg-3 hover:text-fg bg-ink/5 hover:bg-ink/10 transition-colors disabled:opacity-60 disabled:cursor-wait">
+              <i data-lucide="plug-zap" class="w-3.5 h-3.5"></i>Test
+            </button>
+            <div class="source-test-result min-w-0 basis-full text-xs text-fg-3" aria-live="polite"></div>
+          </div>
+          {% endfor %}
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-[1fr_1fr_8rem] gap-5">
+          <div class="space-y-2">
+            <label class="text-xs font-medium text-fg-2">CPV codes <span class="text-fg-4">(TED; comma-separated)</span></label>
+            <input type="text" name="tenders_cpv" value="{{ tc.cpv | join(', ') }}" class="field font-mono !text-[13px]">
+          </div>
+          <div class="space-y-2">
+            <label class="text-xs font-medium text-fg-2">Words <span class="text-fg-4">(BOAMP; joined with OR)</span></label>
+            <input type="text" name="tenders_keywords" value="{{ tc.keywords }}" class="field font-mono !text-[13px]">
+          </div>
+          <div class="space-y-2">
+            <label class="text-xs font-medium text-fg-2">Per source</label>
+            <input type="number" min="1" max="100" name="tenders_max_results" value="{{ tc.max_results }}" class="field font-mono !text-[13px]">
+          </div>
         </div>
       </div>
     </div>

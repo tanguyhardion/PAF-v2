@@ -3,7 +3,7 @@
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
-from aidwatch.db.base import ITEM_SORTS, _Backend
+from aidwatch.db.base import ITEM_SORTS, ITEM_STATS_COLUMNS, _Backend
 
 
 class PostgresBackend(_Backend):
@@ -154,12 +154,15 @@ class PostgresBackend(_Backend):
                     canonical_url, title, source_name, published_at, ingested_date,
                     summary, theme, industry, tier_score, relevance_score, recency_score,
                     total_score, score_breakdown_json, raw_text, created_at,
-                    date_source, found_at, found_via
+                    date_source, found_at, found_via,
+                    relevance_rationale, client_implication, eminence_angle, content_type, entities
                 ) VALUES (
                     %(canonical_url)s, %(title)s, %(source_name)s, %(published_at)s, %(ingested_date)s,
                     %(summary)s, %(theme)s, %(industry)s, %(tier_score)s, %(relevance_score)s,
                     %(recency_score)s, %(total_score)s, %(score_breakdown_json)s, %(raw_text)s,
-                    %(created_at)s, %(date_source)s, %(found_at)s, %(found_via)s
+                    %(created_at)s, %(date_source)s, %(found_at)s, %(found_via)s,
+                    %(relevance_rationale)s, %(client_implication)s, %(eminence_angle)s, %(content_type)s,
+                    %(entities)s
                 )
                 RETURNING id
             """, item_data)
@@ -175,6 +178,42 @@ class PostgresBackend(_Backend):
         finally:
             self._put_conn(conn)
 
+    def _item_where(self, query, theme, industry, date, min_score, date_from, review_status, hide_rejected):
+        """The WHERE clause (with %s placeholders) and its parameters for a feed filter."""
+        conditions: List[str] = []
+        params: List[Any] = []
+
+        if query and query.strip():
+            conditions.append("""
+                to_tsvector('english',
+                    title || ' ' || COALESCE(summary, '') || ' ' ||
+                    source_name || ' ' || theme || ' ' || industry
+                ) @@ plainto_tsquery('english', %s)
+            """)
+            params.append(query.strip())
+        if theme and theme.strip() and theme != "all":
+            conditions.append("theme = %s")
+            params.append(theme)
+        if industry and industry.strip() and industry != "all":
+            conditions.append("industry = %s")
+            params.append(industry)
+        if date and date.strip():
+            conditions.append("ingested_date = %s")
+            params.append(date)
+        if date_from and date_from.strip():
+            conditions.append("ingested_date >= %s")
+            params.append(date_from)
+        if min_score is not None and min_score > 0:
+            conditions.append("total_score >= %s")
+            params.append(min_score)
+        if review_status:
+            conditions.append("review_status = %s")
+            params.append(review_status)
+        elif hide_rejected:
+            conditions.append("review_status != 'rejected'")
+
+        return (f"WHERE {' AND '.join(conditions)}" if conditions else ""), params
+
     def get_items(
         self,
         query: Optional[str] = None,
@@ -189,51 +228,29 @@ class PostgresBackend(_Backend):
         hide_rejected: bool = False,
         sort: str = "score",
     ) -> List[Dict[str, Any]]:
+        where, params = self._item_where(query, theme, industry, date, min_score, date_from, review_status, hide_rejected)
         conn = self._get_conn()
         try:
             c = conn.cursor()
-            conditions: List[str] = []
-            params: List[Any] = []
-
-            if query and query.strip():
-                conditions.append("""
-                    to_tsvector('english',
-                        title || ' ' || COALESCE(summary, '') || ' ' ||
-                        source_name || ' ' || theme || ' ' || industry
-                    ) @@ plainto_tsquery('english', %s)
-                """)
-                params.append(query.strip())
-            if theme and theme.strip() and theme != "all":
-                conditions.append("theme = %s")
-                params.append(theme)
-            if industry and industry.strip() and industry != "all":
-                conditions.append("industry = %s")
-                params.append(industry)
-            if date and date.strip():
-                conditions.append("ingested_date = %s")
-                params.append(date)
-            if date_from and date_from.strip():
-                conditions.append("ingested_date >= %s")
-                params.append(date_from)
-            if min_score is not None and min_score > 0:
-                conditions.append("total_score >= %s")
-                params.append(min_score)
-            if review_status:
-                conditions.append("review_status = %s")
-                params.append(review_status)
-            elif hide_rejected:
-                conditions.append("review_status != 'rejected'")
-
-            where = f"WHERE {' AND '.join(conditions)}" if conditions else ""
             sql = f"""
                 SELECT * FROM items
                 {where}
                 ORDER BY {ITEM_SORTS.get(sort, ITEM_SORTS["score"])}
                 LIMIT %s OFFSET %s
             """
-            params.extend([limit, offset])
-            c.execute(sql, params)
+            c.execute(sql, [*params, limit, offset])
             return self._rows_to_dicts(c)
+        finally:
+            self._put_conn(conn)
+
+    def get_item_stats(self, query, theme, industry, date, min_score, date_from, review_status, hide_rejected) -> Dict[str, Any]:
+        where, params = self._item_where(query, theme, industry, date, min_score, date_from, review_status, hide_rejected)
+        conn = self._get_conn()
+        try:
+            c = conn.cursor()
+            c.execute(f"SELECT {ITEM_STATS_COLUMNS} FROM items {where}", params)
+            row = c.fetchone()
+            return self._row_to_dict(c, row) if row else {}
         finally:
             self._put_conn(conn)
 

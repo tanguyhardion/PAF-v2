@@ -1,17 +1,21 @@
-"""Feed and digest: the public home page, the filtered item list, a signal's detail view and past digests."""
+"""Feed and digest: the filtered item list (its filters kept in the address, so a view can be shared), a signal's
+detail view and its own page, and past digests."""
 
 import html
 from datetime import datetime, timedelta
-from typing import Optional
+from typing import Any, Dict, Optional
+from urllib.parse import urlencode
 
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import HTMLResponse
 
 from aidwatch.auth import is_admin
-from aidwatch.db import get_all_digests, get_digest, get_item_by_id, get_items, get_latest_item_date
+from aidwatch.db import (
+    get_all_digests, get_digest, get_item_by_id, get_item_stats, get_items, get_latest_item_date,
+)
 from aidwatch.security import safe_markdown
 from aidwatch.web.context import tag_options
-from aidwatch.web.templating import parse_json, templates
+from aidwatch.web.templating import item_day_label, parse_json, templates
 
 router = APIRouter()
 
@@ -19,6 +23,14 @@ PERIODS = {"latest": "Latest day", "7d": "Last 7 days", "all": "All time"}
 SCORE_THRESHOLDS = {"0": "Any", "50": "50+", "70": "70+", "85": "85+"}
 SORTS = {"score": "Best score", "newest": "Newest first", "oldest": "Oldest first"}
 DIGEST_EXTENSIONS = ["tables", "fenced_code"]
+# Why the Brief button came back to the feed instead of opening a brief (see routes/briefs.py)
+BRIEF_ERRORS = ("empty", "failed", "busy", "limit")
+PAGE_SIZE = 50          # signals per page; "Load more" fetches the next page
+DATE_SORTS = ("newest", "oldest")
+
+# A filter left at its default is not written in the address
+FILTER_DEFAULTS = {"query": "", "theme": "all", "industry": "all", "period": "latest", "min_score": "0",
+                   "sort": "score", "date": ""}
 
 
 def resolve_period(period: Optional[str]) -> dict:
@@ -31,8 +43,83 @@ def resolve_period(period: Optional[str]) -> dict:
     return {"date": latest} if latest else {}
 
 
+def feed_filters(query: Optional[str] = None, theme: Optional[str] = None, industry: Optional[str] = None,
+                 period: Optional[str] = None, min_score: Optional[Any] = None, sort: Optional[str] = None,
+                 date: Optional[str] = None) -> Dict[str, str]:
+    """The feed's filters as given in an address or a form, cleaned: unknown values fall back to the defaults."""
+    score = str(min_score or "0").split(".")[0]
+    return {
+        "query": " ".join((query or "").split())[:200],
+        "theme": theme or "all",
+        "industry": industry or "all",
+        "period": period if period in PERIODS else "latest",
+        "min_score": score if score in SCORE_THRESHOLDS else "0",
+        "sort": sort if sort in SORTS else "score",
+        "date": (date or "").strip()[:10],
+    }
+
+
+def filters_query(filters: Dict[str, str], **extra: Any) -> str:
+    """The query string for these filters, leaving out the defaults: "query=DORA&period=7d"."""
+    pairs = [(k, v) for k, v in filters.items() if v != FILTER_DEFAULTS.get(k)]
+    return urlencode(pairs + [(k, v) for k, v in extra.items() if v is not None])
+
+
+def item_filters(filters: Dict[str, str]) -> Dict[str, Any]:
+    """The filters as get_items / get_item_stats arguments. An explicit date wins over the period."""
+    window = {"date": filters["date"]} if filters["date"] else resolve_period(filters["period"])
+    return {
+        "query": filters["query"] or None,
+        "theme": filters["theme"],
+        "industry": filters["industry"],
+        "min_score": float(filters["min_score"]),
+        "hide_rejected": True,
+        **window,
+    }
+
+
+def describe_filters(filters: Dict[str, str]) -> str:
+    """'"DORA" · Last 7 days · Regulation & Supervision', for a brief's subtitle."""
+    parts = [f"“{filters['query']}”"] if filters["query"] else []
+    parts.append(filters["date"] or PERIODS[filters["period"]])
+    parts += [filters[k] for k in ("theme", "industry") if filters[k] != "all"]
+    if filters["min_score"] != "0":
+        parts.append(f"score {SCORE_THRESHOLDS[filters['min_score']]}")
+    return " · ".join(parts)
+
+
+def _page(filters: Dict[str, str], offset: int) -> Dict[str, Any]:
+    """One page of the filtered list, plus what the template needs to offer the next one."""
+    args = item_filters(filters)
+    rows = get_items(limit=PAGE_SIZE + 1, offset=offset, sort=filters["sort"], **args)
+    items, has_more = rows[:PAGE_SIZE], len(rows) > PAGE_SIZE
+    # On a timeline, a page continuing the previous one does not repeat the day heading it ended on
+    prev_day = None
+    if offset and filters["sort"] in DATE_SORTS:
+        before = get_items(limit=1, offset=offset - 1, sort=filters["sort"], **args)
+        prev_day = item_day_label(before[0]) if before else None
+    return {
+        "items": items,
+        "sort": filters["sort"],
+        "offset": offset,
+        "prev_day": prev_day,
+        "more_url": f"/items?{filters_query(filters, offset=offset + PAGE_SIZE)}" if has_more else None,
+    }
+
+
 @router.get("/feed", response_class=HTMLResponse)
-async def index(request: Request):
+async def index(
+    request: Request,
+    query: Optional[str] = Query(None),
+    theme: Optional[str] = Query(None),
+    industry: Optional[str] = Query(None),
+    period: Optional[str] = Query(None),
+    min_score: Optional[str] = Query(None),
+    sort: Optional[str] = Query(None),
+    date: Optional[str] = Query(None),
+    brief_error: Optional[str] = Query(None),
+):
+    filters = feed_filters(query, theme, industry, period, min_score, sort, date)
     tags = tag_options()
     digests = get_all_digests(limit=10)
     # Today's digest if there is one, otherwise the most recent
@@ -43,13 +130,15 @@ async def index(request: Request):
         request=request,
         name="index.html",
         context={
-            "items": get_items(limit=50, hide_rejected=True, **resolve_period("latest")),
+            **_page(filters, 0),
+            "stats": get_item_stats(**item_filters(filters)),
+            "filters": filters,
+            "brief_error": brief_error if brief_error in BRIEF_ERRORS else None,
             "themes": tags["themes"],
             "industries": tags["industries"],
             "periods": PERIODS,
             "score_thresholds": SCORE_THRESHOLDS,
             "sorts": SORTS,
-            "sort": "score",
             "digests": digests,
             "current_digest": current,
             "current_digest_html": safe_markdown(current["markdown_content"], DIGEST_EXTENSIONS) if current else "",
@@ -65,32 +154,60 @@ async def list_items(
     theme: Optional[str] = Query(None),
     industry: Optional[str] = Query(None),
     date: Optional[str] = Query(None),
-    min_score: Optional[float] = Query(None),
+    min_score: Optional[str] = Query(None),
     period: Optional[str] = Query(None),
     sort: Optional[str] = Query(None),
+    offset: int = Query(0, ge=0),
 ):
-    # An explicit date wins; otherwise the period decides the window
-    window = {"date": date} if date else resolve_period(period)
-    sort = sort if sort in SORTS else "score"
-    items = get_items(
-        query=query, theme=theme, industry=industry, min_score=min_score,
-        limit=50, hide_rejected=True, sort=sort, **window,
-    )
+    filters = feed_filters(query, theme, industry, period, min_score, sort, date)
+    page = _page(filters, offset)
+    if offset:
+        # "Load more": only the next cards (and the next button)
+        return templates.TemplateResponse(request=request, name="partials/item_cards.html", context=page)
+    # A new filter: the whole list, and the address bar shows the filters so the view can be shared or bookmarked
+    qs = filters_query(filters)
     return templates.TemplateResponse(
-        request=request, name="partials/item_list.html", context={"items": items, "sort": sort}
+        request=request,
+        name="partials/item_list.html",
+        context={**page, "stats": get_item_stats(**item_filters(filters))},
+        headers={"HX-Push-Url": "/feed" + (f"?{qs}" if qs else "")},
     )
+
+
+def _visible_item(request: Request, item_id: int) -> Optional[dict]:
+    item = get_item_by_id(item_id)
+    # Rejected signals stay visible to admins only
+    if not item or (item["review_status"] == "rejected" and not is_admin(request)):
+        return None
+    return item
 
 
 @router.get("/items/{item_id}", response_class=HTMLResponse)
 async def item_detail(request: Request, item_id: int):
-    item = get_item_by_id(item_id)
-    # Rejected signals stay visible to admins only
-    if not item or (item["review_status"] == "rejected" and not is_admin(request)):
+    item = _visible_item(request, item_id)
+    if not item:
         return HTMLResponse("<div class='p-4 text-red-500'>Item not found.</div>", status_code=404)
     return templates.TemplateResponse(
         request=request,
         name="partials/item_modal.html",
         context={"item": item, "breakdown": parse_json(item["score_breakdown_json"]), **tag_options()},
+    )
+
+
+@router.get("/signal/{item_id}", response_class=HTMLResponse)
+async def signal_page(request: Request, item_id: int):
+    """A signal's own page: the permanent address to share or paste into a proposal."""
+    item = _visible_item(request, item_id)
+    return templates.TemplateResponse(
+        request=request,
+        name="signal.html",
+        context={
+            "item": item,
+            "breakdown": parse_json(item["score_breakdown_json"]) if item else {},
+            "active_page": "feed",
+            **tag_options(),
+        },
+        status_code=200 if item else 404,
     )
 
 

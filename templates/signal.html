@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{# One signal on its own page: the address to share with the team or paste into a proposal #}
+{% block content %}
+<div class="max-w-3xl mx-auto space-y-4 animate-fade-in">
+  <a href="/feed" class="inline-flex items-center gap-1.5 text-[13px] font-medium text-fg-3 hover:text-fg">
+    <i data-lucide="arrow-left" class="w-3.5 h-3.5"></i>Feed
+  </a>
+  {% if item %}
+  <article class="p-6 sm:p-10 rounded-3xl card">
+    {% include "partials/signal_detail.html" %}
+  </article>
+  {% else %}
+  <div class="card rounded-3xl text-center py-16 px-6">
+    <p class="text-base font-semibold text-fg">Signal not found</p>
+    <p class="text-sm text-fg-3 mt-1">It may have been removed in review.</p>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

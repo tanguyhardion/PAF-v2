@@ -9,6 +9,7 @@ from starlette.datastructures import FormData
 from aidwatch.auth import is_admin, login_redirect, require_admin
 from aidwatch.config import (
     SOURCE_CATEGORIES,
+    TENDER_SOURCES,
     AppConfig,
     NewsletterConfig,
     ProspectsConfig,
@@ -16,9 +17,12 @@ from aidwatch.config import (
     ScheduleConfig,
     SearchQuerySource,
     SourcesConfig,
+    TendersConfig,
     WeightsConfig,
     load_config,
     parse_countries,
+    parse_cpv,
+    parse_language_keywords,
     parse_offers,
     parse_targets,
     save_config,
@@ -89,6 +93,15 @@ def config_from_form(form: FormData) -> AppConfig:
             targets=parse_targets(form.get("prospects_targets", "")),
             offers=parse_offers(form.get("prospects_offers", "")),
             signal_keywords=form.get("prospects_keywords", "").strip(),
+            keywords_by_language=parse_language_keywords(form.get("prospects_keywords_lang", "")),
+            exclude=_lines(form.get("prospects_exclude", "")),
+            tenders=TendersConfig(
+                enabled=form.get("tenders_enabled") == "1",
+                sources=[s for s in form.getlist("tenders_sources[]") if s in TENDER_SOURCES],
+                cpv=parse_cpv(form.get("tenders_cpv", "")),
+                keywords=form.get("tenders_keywords", "").strip(),
+                max_results=int(form.get("tenders_max_results") or 20),
+            ),
             max_results_per_query=int(form.get("prospects_max_results", 5)),
             lookback_days=int(form.get("prospects_lookback", 14)),
             min_confidence=int(form.get("prospects_min_confidence", 50)),
@@ -102,7 +115,8 @@ def _settings_page(request: Request, **messages):
     return templates.TemplateResponse(
         request=request,
         name="settings.html",
-        context={"config": load_config(), "categories": SOURCE_CATEGORIES, "active_page": "settings", **messages},
+        context={"config": load_config(), "categories": SOURCE_CATEGORIES, "tender_sources": TENDER_SOURCES,
+                 "active_page": "settings", **messages},
     )
 
 
@@ -146,4 +160,23 @@ def settings_test_source(
                              max_results=int(query_max or 5) if (query_max or "5").isdigit() else 5)
     else:
         result = test_source(load_config(), "feed", rss_name.strip() or "Test", rss_url.strip())
+    return templates.TemplateResponse(request=request, name="partials/source_test.html", context={"result": result})
+
+
+@router.post("/settings/tenders/test", response_class=HTMLResponse, dependencies=[Depends(require_admin)])
+async def settings_test_tenders(request: Request):
+    """Read one tender source now with the values in the Settings form (no AI, nothing stored)."""
+    from starlette.concurrency import run_in_threadpool
+    from aidwatch.tenders import test_tender_source
+
+    form = await request.form()
+    source = form.get("source", "")
+    if source not in TENDER_SOURCES:
+        return HTMLResponse("Unknown source.", status_code=400)
+    lookback = form.get("prospects_lookback", "14")
+    result = await run_in_threadpool(
+        test_tender_source, source, parse_countries(form.get("prospects_countries", "")),
+        parse_cpv(form.get("tenders_cpv", "")), form.get("tenders_keywords", "").strip(),
+        int(lookback) if str(lookback).isdigit() else 14,
+    )
     return templates.TemplateResponse(request=request, name="partials/source_test.html", context={"result": result})

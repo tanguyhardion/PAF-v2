@@ -1,0 +1,171 @@
+{#
+  One signal in full: score, source and date, title, tags, the analysis for proposals, share actions.
+  Shared by the modal (partials/item_modal.html, with `in_modal`) and the signal's own page (signal.html).
+  Needs `item` and `breakdown` (its parsed score breakdown); admins also get the review controls.
+#}
+{% from "partials/score.html" import ring, band %}
+{% from "macros/dates.html" import published, provenance_chips %}
+{% from "macros/share.html" import copy_button %}
+{% set permalink = (request.base_url|string).rstrip('/') ~ signal_path(item.id) %}
+{% set mentions = item.entities|entities %}
+<!-- Header -->
+<div class="flex items-start gap-5 {{ 'px-7 pt-3 pb-3' if in_modal else 'pb-3' }}">
+  <div class="flex flex-col items-center gap-1">
+    {{ ring(item.total_score, size='lg', title='Overall score out of 100') }}
+    <div class="info-tip">
+      <button type="button" class="info-tip-btn" aria-label="How the score is calculated">
+        <span>score</span><i data-lucide="info" class="w-3 h-3"></i>
+      </button>
+      <div class="info-tip-panel" role="tooltip">
+        <h4 class="text-[13px] font-semibold text-fg mb-1">How the score is calculated</h4>
+        <p class="text-xs text-fg-3 mb-4">
+          A weighted mix of three signals, each scored 0–100.
+          {% if is_admin(request) %}You set the weights in
+          <a href="/settings" class="text-fg-2 underline underline-offset-2 hover:text-fg">Settings</a>.{% endif %}
+        </p>
+        {% set tier_label = (breakdown.tier.tier_name|default('')|replace('_', ' ')|capitalize) %}
+        {# (label, origin, origin icon, description, raw score, weight) #}
+        {% set parts = [
+          ('AI relevance', 'Judged by AI', 'sparkles',
+            'How closely the article matches your interest profile.',
+            breakdown.relevance.raw_score|default(item.relevance_score), breakdown.relevance.weight|default(0.5)),
+          ('Source tier', 'Set by you', 'user-round',
+            (tier_label ~ ': the tier' if tier_label else 'The tier') ~ ' you assigned to this source, valued in Settings.',
+            breakdown.tier.raw_score|default(item.tier_score), breakdown.tier.weight|default(0.3)),
+          ('Freshness', 'Automatic', 'clock',
+            'From the publish time: 100 when new, falling to 0 after 48 hours.',
+            breakdown.recency.raw_score|default(item.recency_score), breakdown.recency.weight|default(0.2)),
+        ] %}
+        <div class="space-y-4">
+          {% for label, origin, icon, desc, raw, weight in parts %}
+            {% set v = raw|round|int %}
+            <div class="{{ band(v) }}">
+              <div class="flex items-center justify-between gap-3 mb-1">
+                <div class="flex items-center gap-2 min-w-0">
+                  <span class="text-[13px] font-medium text-fg">{{ label }}</span>
+                  <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9px] font-medium bg-ink/[0.05] text-fg-3">
+                    <i data-lucide="{{ icon }}" class="w-2.5 h-2.5"></i>{{ origin }}
+                  </span>
+                </div>
+                <div class="shrink-0 text-[11px] text-fg-4 whitespace-nowrap">
+                  <span class="font-mono font-semibold text-[13px] text-fg">{{ v }}</span>
+                  × {{ (weight * 100)|round|int }}% =
+                  <span class="font-mono font-medium text-fg-2">{{ (raw * weight)|round(1) }} pts</span>
+                </div>
+              </div>
+              <p class="text-xs text-fg-4 mb-2">{{ desc }}</p>
+              <div class="score-bar"><div style="width: {{ v }}%"></div></div>
+            </div>
+          {% endfor %}
+        </div>
+        <div class="flex items-center justify-between mt-4 pt-3 border-t border-ink/[0.08] text-sm">
+          <span class="font-medium text-fg">Overall score</span>
+          <span><span class="font-mono font-semibold text-fg">{{ item.total_score|round|int }}</span><span class="text-fg-4"> / 100</span></span>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="flex-1 min-w-0">
+    <div class="flex flex-wrap items-center gap-2 text-xs mb-1.5">
+      <span class="font-semibold text-brand-fg">{{ item.source_name }}</span>
+      <span class="text-fg-4">·</span>
+      <span class="text-fg-4">{% if item.date_source != 'unknown' %}Published {% endif %}{{ published(item, is_admin(request)) }}</span>
+      {{ provenance_chips(item) }}
+    </div>
+    {% if in_modal %}
+    <h2 class="text-xl font-semibold text-fg leading-snug tracking-[-0.02em]">{{ item.title }}</h2>
+    {% else %}
+    <h1 class="text-2xl sm:text-3xl font-semibold text-fg leading-tight tracking-[-0.03em]">{{ item.title }}</h1>
+    {% endif %}
+    <div class="flex flex-wrap items-center gap-1.5 mt-2.5">
+      <span class="chip chip-brand">{{ item.theme }}</span>
+      <span class="chip">{{ item.industry }}</span>
+      {% if item.content_type %}<span class="chip" title="Kind of item">{{ item.content_type }}</span>{% endif %}
+    </div>
+  </div>
+  {% if in_modal %}
+  <button type="button" data-close-modal aria-label="Close"
+          class="grid place-items-center w-9 h-9 -mr-2 -mt-2 rounded-full text-fg-3 hover:text-fg hover:bg-ink/[0.06] transition-colors">
+    <i data-lucide="x" class="w-4 h-4"></i>
+  </button>
+  {% endif %}
+</div>
+
+<div class="{{ 'px-7 pt-5 pb-3' if in_modal else 'pt-5' }} space-y-7">
+  {% if is_admin(request) %}
+  <!-- Review (admin only) -->
+  <div class="space-y-3">
+    <div class="flex flex-wrap items-center justify-between gap-3 p-4 rounded-2xl bg-elevated">
+      <h4 class="text-[13px] font-medium text-fg-3">Review</h4>
+      {% include "partials/review_actions.html" %}
+    </div>
+    {% include "partials/review_tags.html" %}
+  </div>
+  {% endif %}
+
+  <!-- Executive Summary -->
+  <div>
+    <h4 class="text-[13px] font-medium text-fg-3 mb-2">Executive summary</h4>
+    <p class="text-[15px] leading-relaxed text-fg-2">{{ item.summary }}</p>
+  </div>
+
+  <!-- For proposals: why it matters, what it means for clients, a point of view to publish (older signals have none) -->
+  {% set angles = [
+    ('Why it is relevant', 'target', item.relevance_rationale),
+    ('For clients', 'briefcase', item.client_implication),
+    ('Eminence angle', 'megaphone', item.eminence_angle),
+  ] | selectattr(2) | list %}
+  {% if angles or mentions %}
+  <div class="p-4 rounded-2xl bg-elevated space-y-3.5">
+    {% for label, icon, text in angles %}
+    <div class="flex items-start gap-3">
+      <i data-lucide="{{ icon }}" class="w-4 h-4 mt-0.5 shrink-0 text-brand-fg"></i>
+      <div class="min-w-0">
+        <h4 class="text-xs font-medium text-fg-3">{{ label }}</h4>
+        <p class="text-sm leading-relaxed text-fg-2 mt-0.5">{{ text }}</p>
+      </div>
+    </div>
+    {% endfor %}
+    {% if mentions %}
+    <div class="flex items-start gap-3">
+      <i data-lucide="building-2" class="w-4 h-4 mt-0.5 shrink-0 text-brand-fg"></i>
+      <div class="min-w-0">
+        <h4 class="text-xs font-medium text-fg-3">Mentions</h4>
+        <div class="flex flex-wrap gap-1.5 mt-1.5">
+          {% for name in mentions %}
+          <a href="/feed?{{ {'query': name, 'period': 'all'}|urlencode }}" class="chip hover:bg-ink/10 hover:text-fg"
+             title="Every signal mentioning {{ name }}">{{ name }}</a>
+          {% endfor %}
+        </div>
+      </div>
+    </div>
+    {% endif %}
+    <p class="text-[11px] text-fg-4">Written by AI from the article. Check the source before you quote it.</p>
+  </div>
+  {% endif %}
+
+  <!-- Source and sharing -->
+  <div class="flex flex-wrap items-center gap-2">
+    <a href="{{ item.canonical_url }}" target="_blank" rel="noopener noreferrer"
+       class="inline-flex items-center gap-1.5 h-8 px-3.5 rounded-full text-xs font-semibold bg-brand hover:bg-brand-hover text-black transition-colors">
+      Read original source<i data-lucide="external-link" class="w-3.5 h-3.5"></i>
+    </a>
+    {{ copy_button(item|citation, 'Copy citation', 'quote', title='Title, publisher, date and link, ready to paste into a proposal') }}
+    {{ copy_button(permalink, 'Copy link', 'link', title='Link to this signal in the app') }}
+    {% if in_modal %}
+    <a href="{{ signal_path(item.id) }}" class="copy-btn" title="Open this signal on its own page">
+      <i data-lucide="maximize-2" class="w-3.5 h-3.5"></i><span>Open page</span>
+    </a>
+    {% endif %}
+  </div>
+
+  <!-- Raw text preview if present -->
+  {% if item.raw_text %}
+    <details class="text-[13px] text-fg-3 pt-1">
+      <summary class="cursor-pointer font-medium hover:text-fg-2 inline-flex items-center gap-1.5"><i data-lucide="chevron-right" class="summary-chevron w-3.5 h-3.5"></i>Extracted article content</summary>
+      <div class="mt-2.5 p-3 rounded-2xl bg-elevated text-fg-3 text-xs font-mono max-h-40 overflow-y-auto whitespace-pre-wrap">
+        {{ item.raw_text }}
+      </div>
+    </details>
+  {% endif %}
+</div>

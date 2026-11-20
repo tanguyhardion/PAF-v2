@@ -1,3 +1,4 @@
+import json
 import logging
 from abc import ABC, abstractmethod
 from typing import Callable, Dict, Any, Optional, List, Tuple, Type
@@ -9,6 +10,22 @@ from langchain_core.runnables import Runnable
 logger = logging.getLogger("aidwatch.llm")
 
 
+# What kind of item it is, so the team can find e.g. every regulatory text or every deal
+CONTENT_TYPES = [
+    "News",
+    "Regulation & Guidance",
+    "Report & Research",
+    "Product Launch",
+    "Deal & Funding",
+    "Case Study",
+    "Opinion & Analysis",
+    "Event",
+    "Other",
+]
+MAX_ENTITIES = 8
+MAX_ENTITY_CHARS = 60
+
+
 class ItemAnalysisOutput(BaseModel):
     title: str = Field(description="Clear, concise headline of the item")
     summary: str = Field(description="2-3 sentence executive synthesis of what happened and why it matters")
@@ -16,6 +33,14 @@ class ItemAnalysisOutput(BaseModel):
     industry: str = Field(description="Selected exact industry from the allowed list")
     relevance_score: int = Field(ge=0, le=100, description="Relevance score from 0 to 100 based on the interest profile")
     relevance_rationale: str = Field(description="Brief 1-sentence explanation of the score")
+    # Optional, so a small model that leaves them out still gives a usable analysis
+    client_implication: str = Field(default="", description="1-2 sentences: what this means for the clients in the "
+                                                            "interest profile and what they should consider doing")
+    eminence_angle: str = Field(default="", description="1 sentence: a point of view the team could publish or "
+                                                        "present about this")
+    content_type: str = Field(default="", description="Selected exact content type from the allowed list")
+    entities: List[str] = Field(default_factory=list, description="Up to 8 organisations, regulators, laws or "
+                                                                  "products the item is about, by their usual name")
 
 
 ANALYSIS_PROMPT = ChatPromptTemplate.from_messages([
@@ -28,6 +53,9 @@ ALLOWED THEMES (choose the single closest one from this exact list):
 
 ALLOWED INDUSTRIES (choose the single closest one from this exact list):
 {industries}
+
+ALLOWED CONTENT TYPES (choose the single closest one from this exact list):
+{content_types}
 
 ARTICLE / ITEM:
 Source: {source_name}
@@ -44,7 +72,12 @@ TASK:
    - 80-100: Direct hit on key focus areas, high strategic value.
    - 50-79: Related or moderate impact.
    - 0-49: Generic, noise, PR fluff, or irrelevant.
-6. Provide a 1-sentence `relevance_rationale`.{reminder}"""),
+6. Provide a 1-sentence `relevance_rationale`.
+7. `client_implication`: 1-2 sentences on what this means for the clients described in the USER INTEREST PROFILE
+   and what they should consider doing. Stick to what the item supports.
+8. `eminence_angle`: 1 sentence giving a point of view the team could publish or present about this.
+9. Select exact `content_type` from ALLOWED CONTENT TYPES.
+10. `entities`: up to 8 organisations, regulators, laws or products the item is about (e.g. "ECB", "AI Act").{reminder}"""),
 ])
 
 
@@ -133,6 +166,25 @@ def fit_to_taxonomy(value: str, allowed: List[str]) -> str:
     return "Other"
 
 
+def clean_entities(names: List[str]) -> List[str]:
+    """Named entities without blanks, over-long strings or repeats (ignoring case), at most MAX_ENTITIES."""
+    kept: List[str] = []
+    for name in names or []:
+        name = " ".join(str(name).split()).strip(" .,;:")
+        if name and len(name) <= MAX_ENTITY_CHARS and name.casefold() not in {k.casefold() for k in kept}:
+            kept.append(name)
+    return kept[:MAX_ENTITIES]
+
+
+def parse_entities(value: Optional[str]) -> List[str]:
+    """The stored entities column (a JSON list) as a list; [] for older items or bad data."""
+    try:
+        names = json.loads(value) if value else []
+    except ValueError:
+        return []
+    return [n for n in names if isinstance(n, str)] if isinstance(names, list) else []
+
+
 def normalize(result: ItemAnalysisOutput) -> Dict[str, Any]:
     return {
         "title": result.title.strip(),
@@ -141,4 +193,8 @@ def normalize(result: ItemAnalysisOutput) -> Dict[str, Any]:
         "industry": result.industry.strip() or "Technology",
         "relevance_score": result.relevance_score,
         "relevance_rationale": result.relevance_rationale.strip(),
+        "client_implication": " ".join(result.client_implication.split()),
+        "eminence_angle": " ".join(result.eminence_angle.split()),
+        "content_type": result.content_type.strip(),
+        "entities": clean_entities(result.entities),
     }

@@ -1,0 +1,4 @@
+{# A public tender's response deadline, as a chip: needs `s` (a prospect signal with `deadline`, ISO UTC) #}
+<span class="chip chip-warning !py-0.5" title="Response deadline of this public tender">
+  <i data-lucide="calendar-clock" class="w-3 h-3"></i>Deadline {{ s.deadline | pub_date }} · {{ s.deadline | days_left }}
+</span>

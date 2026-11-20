@@ -92,7 +92,13 @@ def run_tests():
     # 8. Publication dates and search sources (offline: fake feeds, search, pages and LLM)
     test_dates_and_sources(cfg, test_db)
 
-    # 9. Deployment hardening
+    # 9. Usefulness for proposals: richer analysis, permalinks, shareable filters, paging, topic briefs
+    test_proposal_usefulness(cfg, test_db)
+
+    # 10. Prospects: one open draft per company, follow-up, CSV, citations, languages, exclusions, tenders
+    test_prospect_followup(cfg, test_db)
+
+    # 11. Deployment hardening
     test_security(dummy_item)
 
     # Clean up test db
@@ -291,6 +297,7 @@ def test_prospects(cfg, test_db):
     from aidwatch.db import get_prospects, get_signals, get_proposals, set_proposal_status, delete_company
 
     assert company_key("ACME Group SA") == company_key("Acme") == "acme"
+    assert company_key("Société Générale SA") == "societe-generale" and company_key("Straße AG") == "strasse"
     targets = parse_targets("Acme | acme.com | Logistics | fr | https://acme.com/rss, https://acme.com/rss2")
     assert targets[0].country == "FR" and len(targets[0].rss) == 2
     assert parse_targets(format_targets(targets))[0] == targets[0]
@@ -333,6 +340,7 @@ def test_prospects(cfg, test_db):
 
     pcfg = cfg.model_copy(deep=True)
     pcfg.prospects.enabled = True
+    pcfg.prospects.tenders.enabled = False   # tested offline in test_prospect_followup
     pcfg.prospects.targets = targets[:1]
     pcfg.prospects.targets[0].rss = []
     pcfg.prospects.countries, pcfg.prospects.industries = ["FR"], ["Logistics"]
@@ -855,6 +863,7 @@ def test_dates_and_sources(cfg, test_db):
 
     pcfg = cfg.model_copy(deep=True)
     pcfg.prospects.enabled, pcfg.prospects.targets = True, []
+    pcfg.prospects.tenders.enabled = False
     pcfg.prospects.countries, pcfg.prospects.industries = ["BE"], ["Retail"]
     prospects = ProspectPipeline(pcfg, db_path=test_db, llm=SignalLLM(), fetcher=DatedFetcher())
     prospects.search_news = lambda query, region: [
@@ -869,6 +878,438 @@ def test_dates_and_sources(cfg, test_db):
     assert signal["source_url"].endswith("beta-new") and signal["date_source"] == "search"
     delete_company("beta")
     print("✔ Dates and sources verified (article date wins, publishers credited, caps, taxonomy, failures logged).")
+
+
+def test_proposal_usefulness(cfg, test_db):
+    """Batch 3: the analysis says why a signal matters and to whom; signals, filtered views and briefs can be shared."""
+    import json
+    from fastapi.testclient import TestClient
+    from aidwatch import ingest, main, topic_brief
+    from aidwatch.db import get_item_by_id, get_item_stats, get_items, insert_item, set_item_review
+    from aidwatch.llm.base import CONTENT_TYPES, ItemAnalysisOutput, normalize
+    from aidwatch.share import citation
+
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+
+    # The new fields are optional for the model, and cleaned
+    bare = ItemAnalysisOutput(title="T", summary="S", theme="Other", industry="Technology",
+                              relevance_score=50, relevance_rationale="R")
+    assert normalize(bare)["entities"] == [] and normalize(bare)["client_implication"] == ""
+    full = normalize(ItemAnalysisOutput(
+        title="T", summary="S", theme="Other", industry="Technology", relevance_score=90, relevance_rationale="R",
+        client_implication="  Banks must   map AI uses. ", eminence_angle="A view.", content_type="Regulation & Guidance",
+        entities=["ECB", " ecb ", "", "AI Act.", "x" * 80] + [f"Org {i}" for i in range(10)],
+    ))
+    assert full["client_implication"] == "Banks must map AI uses."
+    assert full["entities"][:2] == ["ECB", "AI Act"] and len(full["entities"]) == 8
+
+    # A run stores them; a content type outside the list goes to "Other"
+    class FakeLLM:
+        def analyze_item(self, raw_title, **kwargs):
+            return {"title": raw_title, "summary": "The ECB set AI expectations for banks.", "theme": "Other",
+                    "industry": "Financial Services", "relevance_score": 90, "relevance_rationale": "Supervisory AI rules.",
+                    "client_implication": "Banks should inventory their AI models.", "eminence_angle": "Supervisors lead.",
+                    "content_type": "Speech", "entities": ["ECB", "AI Act"], "llm_model": "fake/m"}
+
+    rcfg = cfg.model_copy(deep=True)
+    rcfg.sources.rss, rcfg.sources.search_queries = rcfg.sources.rss[:1], []
+    saved_extract = ingest.extract_article
+    try:
+        ingest.extract_article = lambda url, fallback_snippet="": ("Body " * 30, now - timedelta(hours=2))
+        pipeline = ingest.IngestionPipeline(rcfg, db_path=test_db, llm=FakeLLM())
+        pipeline.llm.analyze_item = lambda raw_title, **kw: FakeLLM().analyze_item(raw_title, **kw)
+        pipeline.fetch_rss_items = lambda name, url, tier: [
+            {"source_name": "Supervisor", "tier": tier, "url": "https://supervisor.example/ai-expectations",
+             "title": "Supervisor sets AI expectations", "snippet": "", "listed_at": now, "listed_by": "feed"}]
+        assert pipeline.run_pipeline(triggered_by="test")["items_ingested"] == 1
+    finally:
+        ingest.extract_article = saved_extract
+    stored = get_items(query="expectations", limit=5)[0]
+    assert stored["relevance_rationale"] == "Supervisory AI rules." and stored["content_type"] == "Other" in CONTENT_TYPES
+    assert json.loads(stored["entities"]) == ["ECB", "AI Act"]
+    assert stored["client_implication"] == "Banks should inventory their AI models."
+
+    # A citation to paste into a proposal
+    when = f"{datetime.fromisoformat(stored['published_at']).astimezone().day}"
+    assert citation(stored).startswith("Supervisor sets AI expectations. Supervisor, " + when)
+    assert citation(stored).endswith("https://supervisor.example/ai-expectations")
+    assert "date unknown" in citation({**stored, "date_source": "unknown"})
+
+    client = TestClient(main.app, base_url="http://testserver")
+    same_site = {"origin": "http://testserver"}
+
+    # Each signal has its own page, with the analysis and the share buttons; a rejected one is gone for visitors
+    page = client.get(f"/signal/{stored['id']}")
+    assert page.status_code == 200
+    for text in ("Supervisory AI rules.", "Banks should inventory", "Supervisors lead.", "Copy citation", "Copy link",
+                 'data-copy="http://testserver/signal/', "/feed?query=AI+Act&amp;period=all"):
+        assert text in page.text, text
+    modal = client.get(f"/items/{stored['id']}").text
+    assert "Open page" in modal and f'href="/signal/{stored["id"]}"' in modal and "onclick" not in modal
+    assert client.get("/signal/999999").status_code == 404
+
+    # Filters live in the address: the list says where it is, and the page opens with the same filters
+    listed = client.get("/items", params={"query": "expectations", "period": "all", "theme": "all", "min_score": "0"})
+    assert listed.headers["hx-push-url"] == "/feed?query=expectations&period=all"
+    assert client.get("/items").headers["hx-push-url"] == "/feed"
+    shared = client.get("/feed", params={"query": "expectations", "period": "all", "sort": "newest"}).text
+    assert 'value="expectations"' in shared and '<option value="all" selected>' in shared
+    assert '<option value="newest" selected>' in shared and "Supervisor sets AI expectations" in shared
+
+    # More than a page: "Load more" fetches the next one, and the header counts the whole filter
+    day = now - timedelta(hours=1)
+    base = {**stored, "found_via": None}
+    for field in ("id", "review_status", "reviewed_at", "ai_theme", "ai_industry", "stats"):
+        base.pop(field, None)
+    for i in range(55):
+        insert_item({**base, "canonical_url": f"https://bulk.example/{i}", "title": f"Zephyrquant update {i}",
+                     "published_at": day.isoformat(), "total_score": 50 + (i % 40)}, test_db)
+    assert get_item_stats(query="Zephyrquant")["total"] == 55
+    first = client.get("/items", params={"query": "Zephyrquant", "period": "all", "sort": "newest"}).text
+    assert first.count("Zephyrquant update") == 50 and ">55</span> signals" in first
+    assert "Load more" in first and "offset=50" in first
+    more = client.get("/items", params={"query": "Zephyrquant", "period": "all", "sort": "newest", "offset": 50})
+    assert more.text.count("Zephyrquant update") == 5 and "Load more" not in more.text and "signals" not in more.text
+    assert "hx-push-url" not in more.headers
+    # Same day as the end of the first page: no repeated day heading
+    assert 'data-lucide="calendar"' not in more.text and 'data-lucide="calendar"' in first
+
+    # Topic briefs: every key fact keeps a source, foreign citations are dropped
+    class BriefLLM:
+        def __init__(self, answer):
+            self.answer, self.calls = answer, 0
+
+        def structured(self, prompt, schema, inputs):
+            self.calls += 1
+            self.inputs = inputs
+            return self.answer
+
+    answer = {"title": "Zephyrquant moves", "summary": "Zephyrquant shipped updates [1] and more [99].",
+              "key_facts": ["- Update 1 shipped [1]", "An uncited claim", "Bad number [42]", "• Two sources [2][3]"],
+              "talking_points": ["1. Clients should watch this [2]", "Plan a review"], "llm_model": "fake/brief"}
+    from aidwatch.web.routes.feed import describe_filters, feed_filters, item_filters
+    filters = feed_filters(query="Zephyrquant", period="all")
+    llm = BriefLLM(answer)
+    out = topic_brief.generate_brief(filters, item_filters(filters), describe_filters(filters), llm=llm, config=cfg)
+    brief = out["brief"]
+    assert "[1]" in llm.inputs["signals"] and "For clients: Banks should inventory" in llm.inputs["signals"]
+    assert json.loads(brief["facts_json"]) == ["Update 1 shipped [1]", "Two sources [2][3]"]
+    assert json.loads(brief["points_json"]) == ["Clients should watch this [2]", "Plan a review"]
+    assert "[99]" not in brief["summary"] and brief["label"] == "“Zephyrquant” · All time"
+    # At most PER_SOURCE signals from one source
+    assert len(json.loads(brief["sources_json"])) == topic_brief.PER_SOURCE
+    # The same filters over the same signals reuse the stored brief; an admin can rewrite it
+    again = topic_brief.generate_brief(filters, item_filters(filters), "x", llm=llm, config=cfg)
+    assert again["brief"]["id"] == brief["id"] and again.get("reused") and llm.calls == 1
+    rewritten = topic_brief.generate_brief(filters, item_filters(filters), "x", created_by="admin", rewrite=True,
+                                           llm=llm, config=cfg)
+    assert rewritten["brief"]["id"] != brief["id"] and llm.calls == 2
+    # Nothing shown, or nothing usable from the model: no brief
+    nothing = feed_filters(query="nonexistentwordxyz", period="all")
+    assert topic_brief.generate_brief(nothing, item_filters(nothing), "x", llm=llm, config=cfg) == {"error": "empty"}
+    other = feed_filters(query="Zephyrquant", period="7d")
+    failed = topic_brief.generate_brief(other, item_filters(other), "x", llm=BriefLLM(None), config=cfg)
+    assert failed == {"error": "failed"}
+    # Visitors share an hourly limit of new briefs; admins do not
+    saved_limit = topic_brief.VISITOR_BRIEFS_PER_HOUR
+    try:
+        topic_brief.VISITOR_BRIEFS_PER_HOUR = 1
+        assert topic_brief.generate_brief(other, item_filters(other), "x", llm=llm, config=cfg) == {"error": "limit"}
+        assert "brief" in topic_brief.generate_brief(other, item_filters(other), "x", created_by="admin", llm=llm, config=cfg)
+    finally:
+        topic_brief.VISITOR_BRIEFS_PER_HOUR = saved_limit
+
+    # Shown with linked citations, exported as Markdown with numbered citations
+    shown = topic_brief.render_brief(brief)
+    assert 'class="cite"' in str(shown["summary_html"]) and 'class="cite"' in str(shown["facts"][0])
+    md = shown["markdown"]
+    assert md.startswith("# Zephyrquant moves") and "## Key facts" in md and "## Talking points" in md
+    first_source = shown["sources"][0]
+    assert f"1. {citation(first_source)}" in md and shown["removed_count"] == 0
+    # A cited signal rejected since is flagged
+    set_item_review(first_source["id"], "rejected")
+    assert topic_brief.render_brief(brief)["removed_count"] == 1
+    set_item_review(first_source["id"], "pending")
+    # Untrusted model text is escaped
+    evil = topic_brief.render_brief({**brief, "summary": "<script>x</script> [1]"})
+    assert "<script>" not in str(evil["summary_html"])
+
+    # Through the web app: the Brief button posts the feed's filters and opens the brief
+    saved_client = topic_brief.LLMClient
+    try:
+        topic_brief.LLMClient = lambda: BriefLLM({**answer, "title": "Web brief"})
+        made = client.post("/briefs", data={"query": "Zephyrquant", "period": "7d", "theme": "all", "min_score": "50"},
+                           headers=same_site, follow_redirects=False)
+        assert made.status_code == 303 and made.headers["location"].startswith("/briefs/"), made.headers
+        page = client.get(made.headers["location"]).text
+        for text in ("Web brief", "Key facts", "Talking points", "Download .md", "Copy text", "Back to these signals",
+                     'href="/feed?query=Zephyrquant&amp;period=7d&amp;min_score=50"', 'id="source-1"'):
+            assert text in page, text
+        export = client.get(made.headers["location"] + "/export.md")
+        assert export.headers["content-disposition"].startswith('attachment; filename="brief-')
+        assert export.text.startswith("# Web brief")
+        # Nothing to brief: back to the same feed view, which says why
+        empty = client.post("/briefs", data={"query": "nonexistentwordxyz", "period": "all"}, headers=same_site,
+                            follow_redirects=False)
+        assert empty.headers["location"] == "/feed?query=nonexistentwordxyz&period=all&brief_error=empty"
+        assert "no signal matches these filters" in client.get(empty.headers["location"]).text
+        assert client.post("/briefs", data={"query": "x"}, headers={"origin": "https://evil.example"}).status_code == 403
+        assert client.get("/briefs/999999").status_code == 404
+    finally:
+        topic_brief.LLMClient = saved_client
+    print("✔ Proposal usefulness verified (analysis stored and shown, permalinks, citations, URL filters, paging, briefs).")
+
+
+def test_prospect_followup(cfg, test_db):
+    """Prospects batch: drafts are updated, the team follows companies up, tenders come in as signals."""
+    import csv
+    import io
+    import json
+    import urllib.error
+    from fastapi.testclient import TestClient
+    from aidwatch import main, net, prospects as prospects_mod, tenders
+    from aidwatch.config import parse_cpv, parse_language_keywords, format_language_keywords
+    from aidwatch.db import (
+        delete_company, get_company_followup, get_proposals, get_prospects, get_signals, set_company_followup,
+    )
+    from aidwatch.prospects import ProspectPipeline, exclusion_matcher, region_language
+
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+
+    # Settings formats
+    assert parse_language_keywords("FR | rachat OR levée\n\nbad line\nde | Übernahme") == {"fr": "rachat OR levée", "de": "Übernahme"}
+    assert parse_language_keywords(format_language_keywords({"nl": "overname"})) == {"nl": "overname"}
+    assert parse_cpv("72000000-5, 79400000 7230000 abc 72000000") == ["72000000", "79400000"]
+
+    # Keywords in the language of each country's news
+    assert region_language("be-fr") == "fr" and region_language("uk-en") == "en"
+    pcfg = cfg.model_copy(deep=True)
+    pcfg.prospects.enabled = True
+    pcfg.prospects.targets = []
+    pcfg.prospects.countries, pcfg.prospects.industries = ["LU", "DE", "GB"], ["Banking"]
+    pcfg.prospects.tenders.enabled = False
+    pcfg.prospects.exclude = ["Rivalco", "webinar"]
+    pcfg.prospects.min_confidence = 50
+    queries = {q["country"]: q["query"] for q in ProspectPipeline(pcfg, db_path=test_db, llm=object()).build_queries()}
+    assert "levée de fonds" in queries["LU"] and "Übernahme" in queries["DE"]
+    assert pcfg.prospects.signal_keywords in queries["GB"]
+
+    # Exclusions match whole words only
+    match = exclusion_matcher(["Rivalco", "AI"])
+    assert match("Rivalco wins a bank") and match("New ai lab") and not match("Rivalcorp news") and not match("Said")
+
+    class FakeLLM:
+        def __init__(self):
+            self.signal_titles, self.proposals = [], 0
+
+        def structured(self, prompt, schema, inputs):
+            if schema.__name__ == "SignalOutput":
+                self.signal_titles.append(inputs["raw_title"])
+                company = "Rivalco SA" if "rival firm" in inputs["raw_title"] else "Lux Bank SA"
+                return {"is_relevant": True, "company": company, "signal_type": "expansion",
+                        "title": inputs["raw_title"], "summary": "Expands.", "evidence": "opens", "inferred_need": "Data",
+                        "confidence": 80, "llm_model": "fake/m"}
+            self.proposals += 1
+            return {"title": f"Proposal v{self.proposals}", "need": "Data platform [1]", "project": "Build it [2]",
+                    "why_now": "Expansion [1] and tender [9]", "scope": "3 months", "contact_angle": "Expansion",
+                    "matched_offer": "Data platform", "confidence": 70, "llm_model": "fake/m"}
+
+    class Fetcher:
+        def fetch_text(self, url, snippet):
+            return {"text": snippet, "mode": "full", "date": None}
+
+    llm = FakeLLM()
+    pipeline = ProspectPipeline(pcfg, db_path=test_db, llm=llm, fetcher=Fetcher())
+    pipeline.build_queries = lambda: [{"kind": "search", "label": "Banking · Luxembourg", "query": "q", "region": "fr-fr",
+                                       "brief": "Banks in Luxembourg", "target": None, "country": "LU", "industry": "Banking"}]
+    results = [
+        {"url": "https://news.example/luxbank-1", "title": "Lux Bank opens a hub", "snippet": "...", "source_name": "Paperjam",
+         "published_at": now},
+        {"url": "https://news.example/webinar", "title": "Join our webinar on banking", "snippet": "...",
+         "source_name": "Paperjam", "published_at": now},
+        {"url": "https://news.example/rival", "title": "A rival firm partners with a bank", "snippet": "...",
+         "source_name": "Paperjam", "published_at": now},
+    ]
+    pipeline.search_news = lambda query, region: list(results)
+    assert pipeline.run_pipeline(triggered_by="test")["proposals"] == 1
+    # Excluded words never reach the model; an excluded company is not stored
+    assert "Join our webinar on banking" not in llm.signal_titles and "A rival firm partners with a bank" in llm.signal_titles
+    assert not get_signals(company_key="rivalco")
+    first = get_proposals(company_key="lux-bank")
+    assert len(first) == 1 and first[0]["title"] == "Proposal v1"
+
+    # A run with a new signal rewrites the open draft instead of adding one; a run with nothing new leaves it alone
+    results.append({"url": "https://news.example/luxbank-2", "title": "Lux Bank hires a chief data officer",
+                    "snippet": "...", "source_name": "Paperjam", "published_at": now})
+    pipeline.run_pipeline(triggered_by="test")
+    drafts = get_proposals(company_key="lux-bank")
+    assert len(drafts) == 1 and drafts[0]["id"] == first[0]["id"] and drafts[0]["title"] == "Proposal v2"
+    assert len(json.loads(drafts[0]["signal_ids"])) == 2 and llm.proposals == 2
+    pipeline.run_pipeline(triggered_by="test")
+    assert llm.proposals == 2
+
+    # Follow-up: owner, stage, notes; "Not a fit" stops proposals
+    set_company_followup("lux-bank", "Camille", "Contacted", "Met the CIO's team", False)
+    row = next(p for p in get_prospects() if p["company_key"] == "lux-bank")
+    assert (row["owner"], row["stage"], row["not_a_fit"]) == ("Camille", "Contacted", 0)
+    assert row["latest_proposal"] == "Proposal v2"
+    set_company_followup("lux-bank", "Camille", "Contacted", "Met the CIO's team", True)
+    results.append({"url": "https://news.example/luxbank-3", "title": "Lux Bank buys a fintech", "snippet": "...",
+                    "source_name": "Paperjam", "published_at": now})
+    pipeline.run_pipeline(triggered_by="test")
+    assert llm.proposals == 2 and len(get_signals(company_key="lux-bank")) == 3
+
+    # Tenders: tolerant parsing of both APIs
+    assert "buyer-country IN (LUX FRA)" in tenders.ted_query(["LU", "FR", "XX"], ["72000000"], now.date())
+    assert "classification-cpv IN (72000000)" in tenders.ted_query(["LU"], ["72000000"], now.date())
+    assert tenders.boamp_where('données OR "data"', now.date()).endswith('AND ("données" OR "data")')
+    ted = tenders.parse_ted({"notices": [
+        {"publication-number": "123-2026", "notice-title": {"fra": "Plateforme de données", "eng": "Data platform"},
+         "buyer-name": {"fra": ["Ministère des Finances"]}, "buyer-country": ["LUX"],
+         "publication-date": "2026-11-18+01:00", "deadline-receipt-tender-date-lot": ["2026-12-20T12:00:00+01:00", "2026-12-15+01:00"],
+         "classification-cpv": ["72300000"], "links": {"html": {"ENG": "https://ted.europa.eu/en/notice/-/detail/123-2026"}}},
+        {"publication-number": "", "notice-title": "No number"},
+    ]})
+    assert len(ted) == 1 and ted[0]["title"] == "Data platform" and ted[0]["buyer"] == "Ministère des Finances"
+    assert ted[0]["country"] == "LU" and ted[0]["deadline"].date().isoformat() == "2026-12-15"
+    assert ted[0]["published_at"].date().isoformat() == "2026-11-18" and ted[0]["url"].endswith("123-2026")
+    boamp = tenders.parse_boamp({"results": [
+        {"idweb": "26-1234", "objet": "Mise en place d'un entrepôt de données", "nomacheteur": "Ville de Lyon",
+         "dateparution": "2026-11-17", "datelimitereponse": "2026-12-10T12:00:00+00:00", "url_avis": None,
+         "descripteur_libelle": ["Informatique"], "nature_libelle": "Avis de marché"}]})
+    assert boamp[0]["url"] == "https://www.boamp.fr/pages/avis/?q=idweb:26-1234" and boamp[0]["country"] == "FR"
+    assert tenders.fetch_tenders("boamp", ["LU"], [], "x", 14, 10) == []   # BOAMP is France only
+    assert not tenders.is_open({"deadline": now - timedelta(days=1)}) and tenders.is_open({"deadline": None})
+
+    # An API error keeps the API's own message
+    def refuse(*a, **k):
+        raise urllib.error.HTTPError("https://api.example/x", 400, "Bad Request", {}, io.BytesIO(b'{"message": "bad field"}'))
+    saved_download = net._download
+    try:
+        net._download = refuse
+        try:
+            net.fetch_json("https://api.example/x", "ua", payload={"q": 1})
+            raise AssertionError("an HTTP error must be raised")
+        except RuntimeError as e:
+            assert "HTTP 400" in str(e) and "bad field" in str(e)
+    finally:
+        net._download = saved_download
+
+    # Tenders in a run: an open notice becomes a "tender" signal of its buyer; an expired one is skipped; a failing
+    # source is reported
+    tcfg = pcfg.model_copy(deep=True)
+    tcfg.prospects.tenders.enabled, tcfg.prospects.tenders.sources = True, ["ted", "boamp"]
+    tcfg.prospects.countries, tcfg.prospects.industries = ["LU", "FR"], []
+    notices = [
+        {**ted[0], "deadline": now + timedelta(days=20), "published_at": now - timedelta(days=1)},
+        {**ted[0], "url": "https://ted.europa.eu/en/notice/-/detail/999-2026", "title": "Closed one",
+         "deadline": now - timedelta(days=1), "published_at": now - timedelta(days=2)},
+    ]
+
+    def fake_fetch(source, countries, cpv, keywords, lookback_days, limit):
+        if source == "boamp":
+            raise RuntimeError("HTTP 503 from boamp")
+        return notices
+
+    class TenderLLM(FakeLLM):
+        def structured(self, prompt, schema, inputs):
+            if schema.__name__ == "SignalOutput":
+                self.signal_titles.append(inputs["raw_title"])
+                return {"is_relevant": True, "company": "Some other name", "signal_type": "other",
+                        "title": inputs["raw_title"], "summary": "A data platform tender.", "evidence": "données",
+                        "inferred_need": "Data platform", "confidence": 85, "llm_model": "fake/m"}
+            return super().structured(prompt, schema, inputs)
+
+    saved_fetch = prospects_mod.fetch_tenders
+    try:
+        prospects_mod.fetch_tenders = fake_fetch
+        tllm = TenderLLM()
+        tpipe = ProspectPipeline(tcfg, db_path=test_db, llm=tllm, fetcher=Fetcher())
+        tpipe.build_queries = lambda: []
+        outcome = tpipe.run_pipeline(triggered_by="test")
+    finally:
+        prospects_mod.fetch_tenders = saved_fetch
+    assert outcome["errors_count"] == 1 and outcome["items_ingested"] == 1 and tllm.signal_titles == ["Data platform"]
+    tender = get_signals(company_key="ministere-des-finances")[0]
+    assert tender["signal_type"] == "tender" and tender["company"] == "Ministère des Finances"
+    assert tender["industry"] == "Public sector" and tender["fetch_mode"] == "notice" and tender["deadline"]
+    assert len(get_proposals(company_key="ministere-des-finances")) == 1
+
+    # Through the web app (admin)
+    saved_env = {k: os.environ.get(k) for k in ("ADMIN_USERNAME", "ADMIN_PASSWORD")}
+    os.environ.update(ADMIN_USERNAME="admin", ADMIN_PASSWORD="prospects-test-passphrase")
+    try:
+        client = TestClient(main.app, base_url="http://testserver")
+        same_site = {"origin": "http://testserver"}
+        assert client.get("/prospects.csv").status_code == 403
+        assert client.post("/login", data={"username": "admin", "password": "prospects-test-passphrase"},
+                           headers=same_site, follow_redirects=False).status_code == 303
+
+        # Not a fit: hidden by default, shown with its filter
+        page = client.get("/prospects").text
+        assert "Ministère des Finances" in page and "/prospects/company/lux-bank" not in page
+        assert "/prospects/company/lux-bank" in client.get("/prospects", params={"stage": "not_a_fit"}).text
+        # Open tenders, with their deadline
+        assert "Open tenders" in page and "Deadline" in page and "in 20 days" in page
+        # Proposal citations link to the cited signals; a number with no signal is dropped
+        assert 'class="cite" data-n="1" href="https://ted.europa.eu/en/notice/-/detail/123-2026"' in page
+        assert "[9]" not in page and "Sources (1)" in page
+
+        # Follow-up saved from the company page
+        detail = client.get("/prospects/company/ministere-des-finances").text
+        assert "Follow-up" in detail and "Deadline" in detail
+        saved = client.post("/prospects/company/ministere-des-finances/followup", headers=same_site,
+                            data={"owner": "  Sam  ", "stage": "Qualified", "notes": "=HYPERLINK(\"x\")"})
+        assert saved.status_code == 200 and "Saved" in saved.text and 'value="Sam"' in saved.text
+        assert get_company_followup("ministere-des-finances")["stage"] == "Qualified"
+        assert client.post("/prospects/company/unknown-co/followup", headers=same_site, data={}).status_code == 404
+        assert "Qualified" in client.get("/prospects", params={"stage": "Qualified"}).text
+
+        # CSV export: the filtered companies with their follow-up; formulas are neutralised
+        exported = client.get("/prospects.csv", params={"stage": "Qualified"})
+        assert exported.headers["content-disposition"].startswith('attachment; filename="prospects-')
+        assert exported.text.startswith("\ufeffCompany,")
+        rows = list(csv.reader(io.StringIO(exported.text.lstrip("\ufeff"))))
+        assert len(rows) == 2 and rows[1][0] == "Ministère des Finances" and rows[1][8] == "Qualified"
+        assert rows[1][9] == "Sam" and rows[1][11] == "'=HYPERLINK(\"x\")"
+        assert rows[1][-1] == "http://testserver/prospects/company/ministere-des-finances"
+
+        # Settings: the new fields are shown, and a tender source can be tested from the form
+        settings = client.get("/settings").text
+        for text in ("prospects_keywords_lang", "prospects_exclude", "tenders_enabled", "tenders_cpv", "/settings/tenders/test"):
+            assert text in settings, text
+        saved_json = tenders.fetch_json
+        try:
+            tenders.fetch_json = lambda url, ua, payload=None, **k: {"notices": [
+                {"publication-number": "5-2026", "notice-title": "Data analytics services", "buyer-name": "City",
+                 "publication-date": now.strftime("%Y-%m-%d")}]}
+            tested = client.post("/settings/tenders/test", headers=same_site,
+                                 data={"source": "ted", "prospects_countries": "LU", "tenders_cpv": "72000000"})
+            assert tested.status_code == 200 and "Tenders OK: 1 notice" in tested.text and "Data analytics services" in tested.text
+        finally:
+            tenders.fetch_json = saved_json
+        assert client.post("/settings/tenders/test", headers=same_site, data={"source": "x"}).status_code == 400
+    finally:
+        for key, value in saved_env.items():
+            os.environ.pop(key, None)
+            if value is not None:
+                os.environ[key] = value
+
+    # Settings form round trip for the new fields
+    from starlette.datastructures import FormData
+    from aidwatch.web.routes.settings import config_from_form
+    form = FormData([("schedule_time", "07:00"), ("prospects_keywords_lang", "fr | rachat"), ("prospects_exclude", "Rivalco\n"),
+                     ("tenders_enabled", "1"), ("tenders_sources[]", "ted"), ("tenders_sources[]", "evil"),
+                     ("tenders_cpv", "72000000"), ("tenders_keywords", "données"), ("tenders_max_results", "15")])
+    built = config_from_form(form).prospects
+    assert built.keywords_by_language == {"fr": "rachat"} and built.exclude == ["Rivalco"]
+    assert built.tenders.enabled and built.tenders.sources == ["ted"] and built.tenders.max_results == 15
+
+    # Erasure covers the follow-up
+    delete_company("ministere-des-finances")
+    delete_company("lux-bank")
+    assert get_company_followup("lux-bank") is None and not get_proposals(company_key="lux-bank")
+    print("✔ Prospects verified (one open draft, follow-up, not a fit, CSV, citations, languages, exclusions, tenders).")
 
 
 if __name__ == "__main__":

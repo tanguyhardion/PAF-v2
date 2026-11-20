@@ -1,15 +1,15 @@
-{# Result of Settings' Test button for one source (aidwatch/health.py test_source) #}
+{# Result of Settings' Test button for one source (aidwatch/health.py test_source, tenders.test_tender_source) #}
 {% if not result.ok %}
   <span class="text-rose-700 dark:text-rose-400 break-words"><i data-lucide="circle-alert" class="inline w-3.5 h-3.5 -mt-0.5"></i> Could not read it: {{ result.error }}</span>
 {% elif not result.count %}
   <span class="text-amber-700 dark:text-amber-400">
-    {{ 'Search worked but found no recent news.' if result.mode == 'search' else 'Read, but it lists no article right now.' }}
+    {{ 'Search worked but found no recent news.' if result.mode == 'search' else 'Read, but it has no matching tender in the lookback period (or France is not among the countries, for BOAMP).' if result.mode == 'tenders' else 'Read, but it lists no article right now.' }}
   </span>
 {% else %}
   <span class="text-emerald-700 dark:text-emerald-400"><i data-lucide="check" class="inline w-3.5 h-3.5 -mt-0.5"></i>
-    {{ {'feed': 'Feed', 'page': 'Page', 'search': 'Search'}[result.mode] }} OK: {{ result.count }} article{{ '' if result.count == 1 else 's' }}{% if result.mode == 'page' %} (links found on the page){% endif %}.</span>
+    {{ {'feed': 'Feed', 'page': 'Page', 'search': 'Search', 'tenders': 'Tenders'}[result.mode] }} OK: {{ result.count }} {{ 'notice' if result.mode == 'tenders' else 'article' }}{{ '' if result.count == 1 else 's' }}{% if result.mode == 'page' %} (links found on the page){% endif %}.</span>
   {% if result.newest %}Newest listed {{ result.newest | age }}{% if result.mode == 'search' %} (search engine's date){% endif %}.{% elif result.mode == 'page' %}Dates are read from each article during a run.{% endif %}
   <ul class="mt-1 space-y-0.5 text-fg-4">
-    {% for s in result.samples %}<li class="truncate">· {{ s.title }}{% if result.mode == 'search' %} <span class="text-fg-3">— {{ s.source }}{{ ' (discovered)' if s.discovered }}</span>{% endif %}</li>{% endfor %}
+    {% for s in result.samples %}<li class="truncate">· {{ s.title }}{% if result.mode in ('search', 'tenders') %} <span class="text-fg-3">— {{ s.source }}{{ ' (discovered)' if s.discovered }}</span>{% endif %}</li>{% endfor %}
   </ul>
 {% endif %}

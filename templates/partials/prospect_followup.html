@@ -1,0 +1,38 @@
+{#
+  The team's follow-up of one company: owner, stage, notes, "Not a fit". Saved in place (htmx); a company marked
+  not a fit gets no more proposals and leaves the default Prospects list. Needs `key`, `followup`, `stages`.
+#}
+{% from "macros/controls.html" import dropdown %}
+<form id="followup-{{ key }}" class="card rounded-3xl p-5 sm:p-6 space-y-4"
+      hx-post="/prospects/company/{{ key }}/followup" hx-swap="outerHTML">
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <h2 class="text-base font-semibold text-fg tracking-[-0.01em] flex items-center gap-2"><i data-lucide="clipboard-list" class="w-4 h-4 text-brand-fg"></i>Follow-up</h2>
+    {% if saved %}<span class="chip chip-success" role="status"><i data-lucide="check" class="w-3 h-3"></i>Saved</span>{% endif %}
+  </div>
+  <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+    <label class="block space-y-1.5">
+      <span class="text-xs font-medium text-fg-2">Owner</span>
+      <input type="text" name="owner" value="{{ followup.owner or '' }}" maxlength="80" placeholder="Who follows this company"
+             class="field !text-[13px]">
+    </label>
+    <div class="space-y-1.5">
+      <span class="text-xs font-medium text-fg-2">Stage</span>
+      {{ dropdown("stage", stages, followup.stage or stages[0], aria="Stage", block=true) }}
+    </div>
+  </div>
+  <label class="block space-y-1.5">
+    <span class="text-xs font-medium text-fg-2">Notes</span>
+    <textarea name="notes" rows="3" maxlength="4000" placeholder="Context, next step, who we know there (by role)"
+              class="field !text-[13px] !p-3.5">{{ followup.notes or '' }}</textarea>
+  </label>
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <label class="inline-flex items-center gap-2 text-[13px] text-fg-2 cursor-pointer"
+           title="No more proposals for this company, and it leaves the default Prospects list">
+      <input type="checkbox" name="not_a_fit" value="1" {{ 'checked' if followup.not_a_fit }}>
+      Not a fit
+    </label>
+    <button type="submit" class="inline-flex items-center gap-2 h-9 px-4 text-[13px] font-semibold rounded-full bg-brand hover:bg-brand-hover text-black transition-colors">
+      <i data-lucide="save" class="w-4 h-4"></i>Save
+    </button>
+  </div>
+</form>

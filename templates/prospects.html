@@ -24,11 +24,18 @@
   </div>
 
   <!-- Filters -->
-  <form method="get" action="/prospects" class="flex flex-wrap items-center gap-2">
-    <input type="hidden" name="status" value="{{ filters.status }}">
-    {{ dropdown("country", country_options, filters.country, label="Country", attrs='data-autosubmit') }}
-    {{ dropdown("industry", industry_options, filters.industry, label="Industry", attrs='data-autosubmit') }}
-  </form>
+  <div class="flex flex-wrap items-center justify-between gap-2">
+    <form method="get" action="/prospects" class="flex flex-wrap items-center gap-2">
+      <input type="hidden" name="status" value="{{ filters.status }}">
+      {{ dropdown("country", country_options, filters.country, label="Country", attrs='data-autosubmit') }}
+      {{ dropdown("industry", industry_options, filters.industry, label="Industry", attrs='data-autosubmit') }}
+      {{ dropdown("stage", stage_options, filters.stage, label="Stage", attrs='data-autosubmit') }}
+    </form>
+    <a href="/prospects.csv?{{ {'country': filters.country, 'industry': filters.industry, 'stage': filters.stage} | urlencode }}"
+       class="copy-btn" title="The companies shown, with owner, stage and notes, as a spreadsheet" download>
+      <i data-lucide="sheet" class="w-3.5 h-3.5"></i><span>Export CSV</span>
+    </a>
+  </div>
 
   <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
     <!-- Prospects ranked by heat -->
@@ -47,12 +54,33 @@
               {{ p.industry or '—' }} · {{ p.country | country_name if p.country else '—' }} ·
               {{ p.signal_count }} signal{{ '' if p.signal_count == 1 else 's' }}
             </span>
+            {% if p.stage or p.owner or p.not_a_fit %}
+            <span class="flex flex-wrap items-center gap-1 mt-1">
+              {% if p.not_a_fit %}<span class="chip !py-0">Not a fit</span>
+              {% elif p.stage %}<span class="chip chip-brand !py-0">{{ p.stage }}</span>{% endif %}
+              {% if p.owner %}<span class="text-xs text-fg-4 truncate">· {{ p.owner }}</span>{% endif %}
+            </span>
+            {% endif %}
           </span>
           {% if p.draft_count %}<span class="chip chip-warning shrink-0">{{ p.draft_count }} draft{{ '' if p.draft_count == 1 else 's' }}</span>{% endif %}
         </a>
       {% else %}
-        <p class="text-sm text-fg-3">No signals yet. Configure Prospect Watch in Settings, then run it.</p>
+        <p class="text-sm text-fg-3">{{ 'No company matches these filters.' if filters.stage or filters.country or filters.industry else 'No signals yet. Configure Prospect Watch in Settings, then run it.' }}</p>
       {% endfor %}
+
+      {% if tenders %}
+      <h2 class="text-base font-semibold text-fg tracking-[-0.01em] pt-4">Open tenders <span class="text-fg-4 font-normal">· {{ tenders | length }}</span></h2>
+      {% for s in tenders %}
+        <div class="card rounded-2xl p-4 space-y-1.5">
+          <a href="{{ s.source_url }}" target="_blank" rel="noopener noreferrer" class="block text-[13px] font-medium text-fg leading-snug hover:text-brand-fg hover:underline underline-offset-2">{{ s.title }}</a>
+          <div class="flex flex-wrap items-center gap-1.5 text-xs text-fg-3">
+            <a href="/prospects/company/{{ s.company_key }}" class="hover:text-fg truncate">{{ s.company }}</a>
+            <span class="text-fg-4">· {{ s.source_name }}</span>
+          </div>
+          {% if s.deadline %}{% include "partials/tender_deadline.html" %}{% endif %}
+        </div>
+      {% endfor %}
+      {% endif %}
     </section>
 
     <!-- Proposals -->
@@ -61,7 +89,7 @@
         <h2 class="text-base font-semibold text-fg tracking-[-0.01em]">Proposals</h2>
         <div class="segmented" role="tablist" data-pills="status">
           {% for s in statuses %}
-            <a href="/prospects?status={{ s }}&country={{ filters.country }}&industry={{ filters.industry | urlencode }}"
+            <a href="/prospects?{{ {'status': s, 'country': filters.country, 'industry': filters.industry, 'stage': filters.stage} | urlencode }}"
                class="pill" role="tab" aria-selected="{{ 'true' if filters.status == s else 'false' }}">
               {%- if filters.status == s %}<span class="pill-thumb"></span>{% endif %}<span class="pill-label">{{ s | title }}</span></a>
           {% endfor %}

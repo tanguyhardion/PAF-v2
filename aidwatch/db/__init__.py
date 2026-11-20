@@ -346,6 +346,29 @@ def get_proposals(status: Optional[str] = None, company_key: Optional[str] = Non
     return get_backend().get_proposals(status, company_key, limit)
 
 
+def update_proposal(proposal_id: int, data: Dict[str, Any]) -> None:
+    """Rewrite an open draft in place (columns given in `data`)."""
+    get_backend().update_proposal(proposal_id, data)
+
+
+def get_signals_by_ids(ids: List[int]) -> List[Dict[str, Any]]:
+    return get_backend().get_signals_by_ids([int(i) for i in ids])
+
+
+def get_company_followup(company_key: str) -> Optional[Dict[str, Any]]:
+    """The team's follow-up of one company (owner, stage, notes, not_a_fit), or None."""
+    return get_backend().get_company_followup(company_key)
+
+
+def set_company_followup(company_key: str, owner: str, stage: str, notes: str, not_a_fit: bool) -> None:
+    get_backend().set_company_followup(company_key, owner, stage, notes, not_a_fit, datetime.now().isoformat())
+
+
+def not_a_fit_keys() -> List[str]:
+    """Companies the team marked as not a fit: no proposals are drafted for them."""
+    return get_backend().not_a_fit_keys()
+
+
 def get_proposal(proposal_id: int) -> Optional[Dict[str, Any]]:
     return get_backend().get_proposal(proposal_id)
 

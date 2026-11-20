@@ -43,6 +43,30 @@ The goal is to give the team current, sourced facts for eminence and proposals, 
   - **Rejected sources:** flagged on the brief.
 - **Citations:** `aidwatch/citations.py` holds the citation helpers, now shared by the overview and briefs. `partials/cited_sources.html` holds the source list, and `static/js/pages/cited.js` the hover highlight.
 
+**Batch 4: prospects** (20 Nov 2026)
+- **Drafts:** a company has at most one open draft. A run with new strong signals rewrites it (`update_proposal`); a run with the same signals skips the AI call.
+- **Follow-up:**
+  - **Fields:** owner, stage (`routes/prospects.STAGES`), notes and "Not a fit", stored in the new table `prospect_companies`.
+  - **Not a fit:** no more proposals for the company, and it is hidden unless the Stage filter is "Not a fit".
+  - **Erasure and retention:** both cover the follow-up.
+- **CSV:** `/prospects.csv` exports the shown companies. Cells that look like formulas are prefixed with `'`.
+- **Citations:** `[n]` in proposal fields link to the cited signals (`with_citations`), and the card lists its sources.
+- **Searches:**
+  - **Languages:** `keywords_by_language` is chosen by the language of the DuckDuckGo region, with fr/de/nl defaults.
+  - **Exclusions:** the `exclude` list is checked before the AI call (titles) and after it (company names).
+  - **Company keys:** these now drop accents ("Société" → "societe"), so companies stored before keep their old keys.
+- **Tenders** (`aidwatch/tenders.py`):
+  - **Sources:** TED Search API v3 (by country, CPV and date) and BOAMP via Opendatasoft (France only, by French words).
+  - **Signals:** each tender becomes a "tender" signal of its buyer, with `deadline` (an added column), industry "Public sector" and `fetch_mode` "notice".
+  - **Settings:** each source has a Test button.
+  - **⚠ Not verified against the live APIs.** This environment could not reach them, so the formats come from the documentation as remembered. On the first real run, check the Runs page and the Test buttons. An HTTP error shows the API's message (`net.fetch_json`).
+- **Config (applied with the user's approval on 20 Nov 2026):**
+  - industries Banking, Insurance, Asset management, Public sector;
+  - countries LU, FR, BE, DE, GB;
+  - placeholder target removed;
+  - 10 results per search;
+  - tenders on.
+
 ## Waiting for the user's decision
 
 These drafts were presented to the user on 20 Nov 2026 and have not been applied yet. (The interest profile was applied on 20 Nov 2026, with the markets Luxembourg, France, Belgium, Germany and the UK.)
@@ -77,12 +101,6 @@ These drafts were presented to the user on 20 Nov 2026 and have not been applied
 
 ## Next
 
-- **Prospects:**
-  - Update the open draft instead of adding a duplicate.
-  - Add an owner, a stage and notes; a "Not a fit" flag; CSV export.
-  - Keywords per language, more results, an exclusion list, and removal of the "Example Logistics" placeholder.
-  - Clickable `[n]` citations in proposals.
-  - Tenders from TED and BOAMP.
 - **Larger features:**
   - a competitor view, using the source category;
   - grouping duplicate stories ("covered by N sources");

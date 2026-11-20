@@ -105,17 +105,17 @@ sources:
 prospects:
   enabled: true
   industries:
-  - Logistics
-  - Retail
+  - Banking
+  - Insurance
+  - Asset management
+  - Public sector
   countries:
+  - LU
   - FR
   - BE
-  targets:
-  - name: Example Logistics
-    website: example.com
-    industry: Logistics
-    country: FR
-    rss: []
+  - DE
+  - GB
+  targets: []
   offers:
   - name: Data platform
     description: Design and build of cloud data platforms, data governance and BI
@@ -125,9 +125,11 @@ prospects:
     description: ERP selection and rollout, post-merger IT integration
   signal_keywords: investment OR acquisition OR expansion OR transformation OR digital
     OR hiring
-  max_results_per_query: 5
+  max_results_per_query: 10
   lookback_days: 14
   min_confidence: 50
   retention_days: 365
+  tenders:
+    enabled: true
 newsletter:
   recipients: []

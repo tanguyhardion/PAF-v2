@@ -22,6 +22,8 @@
     {% endif %}
   </div>
 
+  {% with key = company.company_key %}{% include "partials/prospect_followup.html" %}{% endwith %}
+
   {% if proposals %}
   <section class="space-y-3">
     <h2 class="text-base font-semibold text-fg tracking-[-0.01em]">Proposals</h2>
@@ -36,6 +38,7 @@
         <div class="flex flex-wrap items-center gap-2">
           <span class="chip chip-brand">{{ s.signal_type | replace('_', ' ') | replace('m and a', 'M&A') | title }}</span>
           <span class="chip font-mono" title="Confidence">{{ s.confidence }}/100</span>
+          {% if s.deadline %}{% include "partials/tender_deadline.html" %}{% endif %}
           {% if s.published_at %}
             <span class="text-xs text-fg-3 font-mono">{{ s.published_at | datetime }}</span>
             {% if s.date_source == 'search' %}<span class="text-xs text-fg-4" title="The article's own date could not be read (robots.txt, a text-and-data-mining reservation, or no date on the page), so this is when the search engine found it">search date, not verified</span>{% endif %}

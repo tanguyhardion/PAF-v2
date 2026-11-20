@@ -36,7 +36,8 @@ ADDED_COLUMNS = {
     # then the analysis for proposals: why it scored as it did, what it means for clients, a point of view to
     # publish, the kind of item (llm.base.CONTENT_TYPES) and the organisations it is about (JSON list)
     "items": ("date_source", "found_at", "found_via", *ITEM_ANALYSIS_FIELDS),
-    "prospect_signals": ("date_source",),
+    # Where a signal's date came from; for a public tender, its response deadline (ISO)
+    "prospect_signals": ("date_source", "deadline"),
     # Counts of what a run collected and why items were skipped (JSON)
     "ingestion_runs": ("stats",),
     # Overview review state: "draft", "published" or "withdrawn" (NULL: written before reviews, counts as published)
@@ -380,6 +381,16 @@ class _Backend(ABC):
                 updated_at     TEXT NOT NULL
             )""", mode="none")
         self._query("CREATE INDEX IF NOT EXISTS proposals_company ON proposals (company_key)", mode="none")
+        # The team's follow-up of a company: who owns it, where it stands, notes, and whether it is not a fit
+        self._query("""
+            CREATE TABLE IF NOT EXISTS prospect_companies (
+                company_key  TEXT PRIMARY KEY,
+                owner        TEXT,
+                stage        TEXT,
+                notes        TEXT,
+                not_a_fit    INTEGER DEFAULT 0,
+                updated_at   TEXT NOT NULL
+            )""", mode="none")
 
     def is_signal_url_seen(self, source_url: str) -> bool:
         return self._query("SELECT 1 AS hit FROM prospect_signals WHERE source_url = ? LIMIT 1", (source_url,), "one") is not None
@@ -404,13 +415,19 @@ class _Backend(ABC):
             conditions.append("created_at >= ?"); params.append(since)
         where = f"WHERE {' AND '.join(conditions)}" if conditions else ""
         return self._query(f"""
-            SELECT company_key, MAX(company) AS company, MAX(country) AS country, MAX(industry) AS industry,
-                   MAX(is_target) AS is_target, COUNT(*) AS signal_count, MAX(confidence) AS top_confidence,
-                   MAX(COALESCE(published_at, created_at)) AS last_signal_at,
-                   (SELECT COUNT(*) FROM proposals p WHERE p.company_key = s.company_key AND p.status = 'draft') AS draft_count
-            FROM prospect_signals s {where}
-            GROUP BY company_key
-            ORDER BY last_signal_at DESC""", tuple(params))
+            SELECT g.*, c.owner, c.stage, c.notes, COALESCE(c.not_a_fit, 0) AS not_a_fit
+            FROM (
+                SELECT company_key, MAX(company) AS company, MAX(country) AS country, MAX(industry) AS industry,
+                       MAX(is_target) AS is_target, COUNT(*) AS signal_count, MAX(confidence) AS top_confidence,
+                       MAX(COALESCE(published_at, created_at)) AS last_signal_at,
+                       (SELECT COUNT(*) FROM proposals p WHERE p.company_key = s.company_key AND p.status = 'draft') AS draft_count,
+                       (SELECT p.title FROM proposals p WHERE p.company_key = s.company_key
+                        ORDER BY p.id DESC LIMIT 1) AS latest_proposal
+                FROM prospect_signals s {where}
+                GROUP BY company_key
+            ) g
+            LEFT JOIN prospect_companies c ON c.company_key = g.company_key
+            ORDER BY g.last_signal_at DESC""", tuple(params))
 
     def get_signals(self, company_key: Optional[str], since: Optional[str], limit: int) -> List[Dict[str, Any]]:
         conditions, params = [], []
@@ -439,6 +456,30 @@ class _Backend(ABC):
         params.append(limit)
         return self._query(f"SELECT * FROM proposals {where} ORDER BY id DESC LIMIT ?", tuple(params))
 
+    def update_proposal(self, proposal_id: int, data: Dict[str, Any]) -> None:
+        cols = list(data.keys())
+        self._query(f"UPDATE proposals SET {', '.join(f'{c} = ?' for c in cols)} WHERE id = ?",
+                    (*(data[c] for c in cols), proposal_id), "none")
+
+    def get_signals_by_ids(self, ids: List[int]) -> List[Dict[str, Any]]:
+        if not ids:
+            return []
+        return self._query(f"SELECT * FROM prospect_signals WHERE id IN ({', '.join('?' for _ in ids)})", tuple(ids))
+
+    def get_company_followup(self, company_key: str) -> Optional[Dict[str, Any]]:
+        return self._query("SELECT * FROM prospect_companies WHERE company_key = ?", (company_key,), "one")
+
+    def set_company_followup(self, company_key: str, owner: str, stage: str, notes: str, not_a_fit: bool, now: str) -> None:
+        self._query(
+            "INSERT INTO prospect_companies (company_key, owner, stage, notes, not_a_fit, updated_at) VALUES (?, ?, ?, ?, ?, ?) "
+            "ON CONFLICT (company_key) DO UPDATE SET owner = excluded.owner, stage = excluded.stage, "
+            "notes = excluded.notes, not_a_fit = excluded.not_a_fit, updated_at = excluded.updated_at",
+            (company_key, owner, stage, notes, 1 if not_a_fit else 0, now), "none",
+        )
+
+    def not_a_fit_keys(self) -> List[str]:
+        return [r["company_key"] for r in self._query("SELECT company_key FROM prospect_companies WHERE not_a_fit = 1")]
+
     def get_proposal(self, proposal_id: int) -> Optional[Dict[str, Any]]:
         return self._query("SELECT * FROM proposals WHERE id = ?", (proposal_id,), "one")
 
@@ -449,8 +490,13 @@ class _Backend(ABC):
     def delete_company(self, company_key: str) -> None:
         self._query("DELETE FROM proposals WHERE company_key = ?", (company_key,), "none")
         self._query("DELETE FROM prospect_signals WHERE company_key = ?", (company_key,), "none")
+        self._query("DELETE FROM prospect_companies WHERE company_key = ?", (company_key,), "none")
 
     def purge_prospect_data(self, before: str) -> int:
         removed = self._query("DELETE FROM prospect_signals WHERE created_at < ?", (before,), "count")
         removed += self._query("DELETE FROM proposals WHERE created_at < ?", (before,), "count")
+        # Follow-up notes go too once the company has no signal left and nobody touched them since
+        removed += self._query(
+            "DELETE FROM prospect_companies WHERE updated_at < ? AND company_key NOT IN "
+            "(SELECT DISTINCT company_key FROM prospect_signals)", (before,), "count")
         return removed

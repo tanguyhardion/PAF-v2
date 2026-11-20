@@ -51,6 +51,34 @@ class ConsultingOffer(BaseModel):
     description: str = ""
 
 
+# Signal keywords in the language of a country's news (the language of its search region, see prospects.COUNTRIES).
+# English, and any language not listed, uses ProspectsConfig.signal_keywords
+DEFAULT_KEYWORDS_BY_LANGUAGE = {
+    "fr": "investissement OR acquisition OR rachat OR levée de fonds OR transformation OR numérique OR données OR recrutement",
+    "de": "Investition OR Übernahme OR Finanzierung OR Transformation OR Digitalisierung OR Daten OR Expansion",
+    "nl": "investering OR overname OR financiering OR transformatie OR digitalisering OR data OR uitbreiding",
+}
+
+TENDER_SOURCES = {"ted": "TED (EU tenders)", "boamp": "BOAMP (France)"}
+
+# Common procurement vocabulary codes for IT, data and consulting services
+DEFAULT_TENDER_CPV = [
+    "72000000", "72200000", "72220000", "72222300", "72300000", "72310000", "72316000", "72320000",
+    "72600000", "79400000", "79410000", "79411000",
+]
+
+
+class TendersConfig(BaseModel):
+    """Public tenders from public buyers in the Prospect Watch countries (see aidwatch/tenders.py)."""
+    enabled: bool = False
+    sources: List[str] = Field(default_factory=lambda: list(TENDER_SOURCES))
+    # TED is searched by CPV code (any language); BOAMP by these French words
+    cpv: List[str] = Field(default_factory=lambda: list(DEFAULT_TENDER_CPV))
+    keywords: str = ("données OR intelligence artificielle OR data OR décisionnel OR transformation numérique "
+                     "OR système d'information OR conseil")
+    max_results: int = Field(default=20, ge=1, le=100)   # per source and run
+
+
 class ProspectsConfig(BaseModel):
     enabled: bool = False
     # Discovery: find companies in these industries and countries (ISO alpha-2 codes)
@@ -60,6 +88,10 @@ class ProspectsConfig(BaseModel):
     offers: List[ConsultingOffer] = Field(default_factory=list)
     # Words appended to news searches to surface need signals
     signal_keywords: str = "investment OR acquisition OR expansion OR transformation OR digital OR hiring"
+    keywords_by_language: Dict[str, str] = Field(default_factory=lambda: dict(DEFAULT_KEYWORDS_BY_LANGUAGE))
+    # Companies or words to ignore: a result whose title contains one, or about such a company, is skipped
+    exclude: List[str] = Field(default_factory=list)
+    tenders: TendersConfig = Field(default_factory=TendersConfig)
     max_results_per_query: int = 5
     lookback_days: int = 14
     min_confidence: int = 50          # signals below this are not used for proposals
@@ -168,3 +200,28 @@ def format_offers(offers: List[ConsultingOffer]) -> str:
 
 def parse_countries(text: str) -> List[str]:
     return [c.strip().upper() for c in text.replace("\n", ",").split(",") if c.strip()]
+
+
+def parse_language_keywords(text: str) -> Dict[str, str]:
+    """One per line: language code | keywords, e.g. "fr | investissement OR rachat"."""
+    result = {}
+    for line in text.splitlines():
+        lang, _, words = line.partition("|")
+        lang = lang.strip().lower()
+        if lang and words.strip():
+            result[lang] = words.strip()
+    return result
+
+
+def format_language_keywords(keywords: Dict[str, str]) -> str:
+    return "\n".join(f"{lang} | {words}" for lang, words in keywords.items())
+
+
+def parse_cpv(text: str) -> List[str]:
+    """CPV codes separated by commas, spaces or lines; the check digit ("72000000-5") is dropped."""
+    codes = []
+    for token in text.replace(",", " ").split():
+        code = token.split("-")[0].strip()
+        if code.isdigit() and len(code) == 8 and code not in codes:
+            codes.append(code)
+    return codes

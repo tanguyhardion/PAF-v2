@@ -10,12 +10,17 @@ Compliance guardrails built into the pipeline (see README, "Prospect Watch"):
   - Polite fetching: identified user agent, timeouts, a pause between page fetches.
   - Retention: signals and proposals older than `retention_days` are purged at each run.
   - Proposals are drafts; nothing is sent anywhere. A person approves or discards each one.
+
+A company has at most one open draft: a run with new signals rewrites it instead of adding another, and a run
+with no new signal leaves it (and the LLM) alone. Companies the team marked "Not a fit", and those matching the
+exclusion list, get no proposal. Public tenders (aidwatch/tenders.py) come in as "tender" signals of their buyer.
 """
 import json
 import logging
 import math
 import re
 import time
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.robotparser
@@ -30,13 +35,16 @@ from pydantic import BaseModel, Field
 from aidwatch.config import AppConfig, ProspectsConfig, load_config
 from aidwatch.db import (
     finish_ingestion_run,
+    get_proposals,
     get_signals,
     init_db,
     insert_proposal,
     insert_signal,
     is_signal_url_seen,
+    not_a_fit_keys,
     purge_prospect_data,
     start_ingestion_run,
+    update_proposal,
 )
 from aidwatch.llm import LLMClient
 from aidwatch.net import fetch_feed, fetch_text
@@ -44,6 +52,7 @@ from aidwatch.parser import (
     canonicalize_url, choose_published_date, credible_date, is_too_old, page_published_date, parse_date_to_utc,
 )
 from aidwatch.search import news_search
+from aidwatch.tenders import fetch_tenders, is_open
 
 logger = logging.getLogger("aidwatch.prospects")
 
@@ -73,6 +82,11 @@ LEGAL_SUFFIXES = {
 }
 
 
+TENDER_INDUSTRY = "Public sector"
+TENDER_BRIEF = ("A public tender notice published by {buyer}{where}. It is relevant only if the buyer asks for "
+                "services close to our service lines; the company is the buyer.")
+
+
 def country_name(code: str) -> str:
     return COUNTRIES.get(code.upper(), (code.upper(), ""))[0]
 
@@ -81,9 +95,24 @@ def country_region(code: str) -> str:
     return COUNTRIES.get(code.upper(), ("", "wt-wt"))[1]
 
 
+def region_language(region: str) -> str:
+    """The language of a DuckDuckGo region: "be-fr" -> "fr", "uk-en" -> "en"."""
+    return (region or "").rsplit("-", 1)[-1].lower()
+
+
+def exclusion_matcher(terms: List[str]) -> Callable[[str], bool]:
+    """True for a text containing one of the terms as a whole word (ignoring case)."""
+    words = [re.escape(t.strip()) for t in terms if t.strip()]
+    if not words:
+        return lambda text: False
+    pattern = re.compile(r"(?<!\w)(?:" + "|".join(words) + r")(?!\w)", re.I)
+    return lambda text: bool(pattern.search(text or ""))
+
+
 def company_key(name: str) -> str:
-    """Stable key so "ACME Group SA" and "Acme" are the same prospect."""
-    words = re.sub(r"[^a-z0-9 ]+", " ", name.lower()).split()
+    """Stable key so "ACME Group SA" and "Acme" are the same prospect. Accents are dropped ("Société" -> "societe")."""
+    plain = "".join(c for c in unicodedata.normalize("NFKD", name.casefold()) if not unicodedata.combining(c))
+    words = re.sub(r"[^a-z0-9 ]+", " ", plain).split()
     core = [w for w in words if w not in LEGAL_SUFFIXES]
     return "-".join(core or words)
 
@@ -274,28 +303,58 @@ class ProspectPipeline:
             "published_at": parse_date_to_utc(e.get("published_parsed") or e.get("updated_parsed")),
         } for e in feed.entries]
 
+    def keywords_for(self, region: str) -> str:
+        """Signal keywords in the language of the region's news; English (and unlisted languages) use the default."""
+        return (self.cfg.keywords_by_language.get(region_language(region)) or self.cfg.signal_keywords).strip()
+
     def build_queries(self) -> List[Dict[str, Any]]:
         """Each query carries the brief the LLM checks results against."""
-        keywords = self.cfg.signal_keywords.strip()
         queries = []
         for t in self.cfg.targets:
             where = f" in {country_name(t.country)}" if t.country else ""
             brief = (f"Watched company: {t.name}" + (f" ({t.website})" if t.website else "") +
                      f", {t.industry or 'any industry'}{where}. Only items about this company are relevant.")
             ctx = {"brief": brief, "target": t, "country": t.country.upper(), "industry": t.industry}
+            region = country_region(t.country or "")
             queries.append({**ctx, "kind": "search", "label": t.name,
-                            "query": f'"{t.name}" {keywords}'.strip(), "region": country_region(t.country or "")})
+                            "query": f'"{t.name}" {self.keywords_for(region)}'.strip(), "region": region})
             for feed_url in t.rss:
                 queries.append({**ctx, "kind": "rss", "label": f"{t.name} feed", "url": feed_url})
         for country in self.cfg.countries:
             for industry in self.cfg.industries:
                 brief = (f"Companies in the {industry} industry operating in {country_name(country)}. "
                          f"Items about companies outside this industry or country are not relevant.")
+                region = country_region(country)
                 queries.append({"kind": "search", "label": f"{industry} · {country_name(country)}",
-                                "query": f"{industry} {country_name(country)} {keywords}".strip(),
-                                "region": country_region(country), "brief": brief, "target": None,
+                                "query": f"{industry} {country_name(country)} {self.keywords_for(region)}".strip(),
+                                "region": region, "brief": brief, "target": None,
                                 "country": country.upper(), "industry": industry})
         return queries
+
+    def collect_tenders(self, log_error) -> List[Dict[str, Any]]:
+        """Open public tenders from the configured sources, as candidates for the analysis step."""
+        tc = self.cfg.tenders
+        if not tc.enabled:
+            return []
+        candidates = []
+        for source in tc.sources:
+            try:
+                notices = fetch_tenders(source, self.cfg.countries, tc.cpv, tc.keywords, self.cfg.lookback_days,
+                                        tc.max_results)
+            except Exception as e:
+                log_error(f"Tenders from {source.upper()} failed: {e}")
+                continue
+            for n in notices:
+                if not is_open(n):
+                    continue
+                where = f" in {country_name(n['country'])}" if n.get("country") else ""
+                query = {"kind": "tender", "label": n["source_name"], "target": None, "country": n.get("country") or "",
+                         "industry": TENDER_INDUSTRY, "buyer": n.get("buyer") or "",
+                         "brief": TENDER_BRIEF.format(buyer=n.get("buyer") or "a public buyer", where=where)}
+                candidates.append({"url": n["url"], "title": n["title"], "snippet": n["snippet"],
+                                   "source_name": n["source_name"], "published_at": n["published_at"],
+                                   "deadline": n.get("deadline"), "query": query})
+        return candidates
 
     # ── Run ─────────────────────────────────────────────────────────────────
 
@@ -353,6 +412,14 @@ class ProspectPipeline:
             except Exception as e:
                 log_error(f"Source '{q['label']}' failed: {e}")
             report({"sources_done": done, "candidates": len(candidates)})
+        if self.cfg.tenders.enabled:
+            report({"current_item": "Public tenders"})
+            for t in self.collect_tenders(log_error):
+                url = canonicalize_url(t["url"])
+                if url and url not in seen:
+                    seen.add(url)
+                    candidates.append({**t, "url": url})
+            report({"candidates": len(candidates)})
         return candidates
 
     def _offers_text(self) -> str:
@@ -363,6 +430,8 @@ class ProspectPipeline:
         cutoff = now - timedelta(days=self.cfg.lookback_days)
         touched: Dict[str, Dict[str, Any]] = {}
         stored = 0
+        excluded = exclusion_matcher(self.cfg.exclude)
+        excluded_keys = {company_key(t) for t in self.cfg.exclude if t.strip()}
         report({"stage": "Analyzing items", "processed": 0, "current_item": None})
         for processed, item in enumerate(candidates, start=1):
             report({"processed": processed - 1})
@@ -370,15 +439,23 @@ class ProspectPipeline:
             listed = credible_date(item.get("published_at"), now)
             if (listed and listed < cutoff) or not item.get("title") or is_signal_url_seen(item["url"]):
                 continue
+            # The exclusion list is checked before any page is read or any model is called
+            if excluded(item["title"]) or excluded(item["query"].get("buyer", "")):
+                continue
             q = item["query"]
             report({"current_item": item["title"]})
-            page = self.fetcher.fetch_text(item["url"], item.get("snippet", ""))
-            # Search engines and feeds often date an article when they found or updated it: the earliest
-            # credible date wins, so months-old news does not make a company look active
-            from_feed = q["kind"] == "rss"
-            published, date_source = choose_published_date(
-                article=page.get("date"), feed=listed if from_feed else None,
-                search=None if from_feed else listed, now_utc=now)
+            if q["kind"] == "tender":
+                # The notice itself is the content, and the journal's publication date is reliable
+                page = {"text": item.get("snippet", ""), "mode": "notice"}
+                published, date_source = listed, ("feed" if listed else "unknown")
+            else:
+                page = self.fetcher.fetch_text(item["url"], item.get("snippet", ""))
+                # Search engines and feeds often date an article when they found or updated it: the earliest
+                # credible date wins, so months-old news does not make a company look active
+                from_feed = q["kind"] == "rss"
+                published, date_source = choose_published_date(
+                    article=page.get("date"), feed=listed if from_feed else None,
+                    search=None if from_feed else listed, now_utc=now)
             if is_too_old(published, date_source, self.cfg.lookback_days * 24, now):
                 continue
             try:
@@ -397,19 +474,23 @@ class ProspectPipeline:
                 continue
 
             target = q.get("target")
-            company = target.name if target else result["company"].strip()
+            # A tender's company is its buyer, as the notice names it
+            company = target.name if target else (q.get("buyer") or result["company"]).strip()
             key = company_key(company)
-            if not key:
+            if not key or key in excluded_keys:
                 continue
+            deadline = item.get("deadline")
             signal_id = insert_signal({
                 "company_key": key, "company": company, "country": q.get("country") or None,
                 "industry": q.get("industry") or None, "is_target": 1 if target else 0,
-                "signal_type": result["signal_type"], "title": result["title"].strip(),
+                "signal_type": "tender" if q["kind"] == "tender" else result["signal_type"],
+                "title": result["title"].strip(),
                 "summary": result["summary"].strip(), "evidence": result["evidence"].strip()[:EVIDENCE_MAX_CHARS],
                 "inferred_need": result["inferred_need"].strip(), "confidence": result["confidence"],
                 "source_url": item["url"], "source_name": item["source_name"], "fetch_mode": page["mode"],
                 "published_at": published.isoformat() if published else None,
                 "date_source": date_source,
+                "deadline": deadline.isoformat() if deadline else None,
                 "llm_model": result["llm_model"], "created_at": datetime.now().isoformat(),
             })
             if signal_id:
@@ -421,18 +502,28 @@ class ProspectPipeline:
         return touched, stored
 
     def _draft_proposals(self, touched: Dict[str, Dict[str, Any]], report, log_error, llm_usage: Counter) -> int:
+        """Draft a proposal for each company with new strong signals, or rewrite its open draft. Returns how many
+        were drafted or rewritten."""
         report({"stage": "Drafting proposals", "current_item": None})
         since = (datetime.now() - timedelta(days=self.cfg.lookback_days)).isoformat()
+        skipped = set(not_a_fit_keys()) | {company_key(t) for t in self.cfg.exclude if t.strip()}
         drafted = 0
         for key, info in touched.items():
+            if key in skipped:
+                continue
             report({"current_item": info["company"]})
             signals = [s for s in get_signals(company_key=key, since=since, limit=10)
                        if s["confidence"] >= self.cfg.min_confidence]
             if not signals:
                 continue
+            signal_ids = [s["id"] for s in signals]
+            open_draft = next(iter(get_proposals(status="draft", company_key=key, limit=1)), None)
+            if open_draft and sorted(json.loads(open_draft.get("signal_ids") or "[]")) == sorted(signal_ids):
+                continue   # nothing new since the draft was written
             signals_text = "\n".join(
                 f"[{i}] {s['published_at'] or s['created_at']} · {s['signal_type']} · {s['title']}: {s['summary']} "
                 f"Evidence: \"{s['evidence']}\" Suggested need: {s['inferred_need']}"
+                + (f" Response deadline: {s['deadline'][:10]}" if s.get("deadline") else "")
                 for i, s in enumerate(signals, start=1))
             try:
                 result = self.llm.structured(PROPOSAL_PROMPT, ProposalOutput, {
@@ -447,13 +538,18 @@ class ProspectPipeline:
                 continue
             llm_usage[result["llm_model"]] += 1
             now = datetime.now().isoformat()
-            insert_proposal({
-                "company_key": key, "company": info["company"], "country": info["country"],
-                "industry": info["industry"], "title": result["title"], "need": result["need"],
-                "project": result["project"], "why_now": result["why_now"], "scope": result["scope"],
-                "contact_angle": result["contact_angle"], "matched_offer": result["matched_offer"],
-                "confidence": result["confidence"], "signal_ids": json.dumps([s["id"] for s in signals]),
-                "status": "draft", "llm_model": result["llm_model"], "created_at": now, "updated_at": now,
-            })
+            fields = {
+                "title": result["title"], "need": result["need"], "project": result["project"],
+                "why_now": result["why_now"], "scope": result["scope"], "contact_angle": result["contact_angle"],
+                "matched_offer": result["matched_offer"], "confidence": result["confidence"],
+                "signal_ids": json.dumps(signal_ids), "llm_model": result["llm_model"], "updated_at": now,
+            }
+            if open_draft:
+                update_proposal(open_draft["id"], fields)
+            else:
+                insert_proposal({
+                    **fields, "company_key": key, "company": info["company"], "country": info["country"],
+                    "industry": info["industry"], "status": "draft", "created_at": now,
+                })
             drafted += 1
         return drafted

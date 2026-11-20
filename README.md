@@ -70,13 +70,22 @@ Enable it in **Settings → Prospect Watch** (or the `prospects` section of `con
 
 | Setting | Meaning |
 |---|---|
-| Countries | ISO codes (`FR, BE, CH`). Used for discovery searches and the news region |
+| Countries | ISO codes (`LU, FR, BE, DE, GB`). Used for discovery searches, the news region and tenders |
+| Signal keywords / by language | Words added to every search. A country's searches use the keywords of its news language (`fr \| investissement OR rachat`); English and unlisted languages use the default line |
 | Industries to discover | Each industry is searched in each country to find new companies |
 | Watched companies | `Name \| website \| industry \| country \| feed URLs` — always monitored |
+| Exclusions | Companies or words to ignore (competitors, our own firm, "webinar"). Checked before any AI call |
 | Service lines | `Name \| description` — proposals are matched to these |
-| Lookback / min. confidence / retention | News window, signal threshold for proposals, days before data is purged |
+| Results / lookback / min. confidence / retention | News results per search, news window, signal threshold for proposals, days before data is purged |
+| Public tenders | TED (EU tenders, by CPV code) and BOAMP (France, by French words) for buyers in the countries above. Each source has a **Test** button that reads it now, without AI |
 
 It runs after the daily news ingestion, or on demand with **Run Prospect Watch**. Each run appears on the Runs page.
+
+- **One draft per company.** A run with new strong signals rewrites the company's open draft instead of adding another; a run with nothing new leaves it alone (no AI call).
+- **Follow-up.** On a company page, set an owner, a stage (New → Won/Lost) and notes. **Not a fit** stops proposals for it and hides it from the default list (the Stage filter shows it again).
+- **Tenders.** An open tender becomes a "tender" signal of its buyer, with its response deadline; open tenders are listed on the Prospects page, soonest deadline first.
+- **Citations.** `[n]` in a proposal links to the signal it cites; the card lists its sources.
+- **CSV export.** **Export CSV** downloads the companies shown, with heat, signals, stage, owner, notes and latest proposal.
 
 ### Compliance guardrails
 
@@ -85,7 +94,7 @@ Built for EU/French rules (GDPR, CNIL guidance on prospecting and web scraping, 
 - **Companies, not people.** The LLM is told to refer to people by role only; no contact details are collected.
 - **Public pages, used politely.** `robots.txt` is honoured, pages declaring a TDM reservation (`tdm-reservation` meta) are not read in full (only the search snippet), fetches are identified and rate-limited, nothing behind a login or paywall is accessed.
 - **Summarise and link.** Only the summary, a short quote (≤300 chars) and the source link are stored, never the article text.
-- **Retention and erasure.** Data older than `retention_days` is purged at each run; *Erase company data* on a company page handles objection requests.
+- **Retention and erasure.** Data older than `retention_days` is purged at each run, and follow-up notes once the company has no signal left; *Erase company data* on a company page handles objection requests, notes included. Keep notes about people to their role.
 - **Human in the loop.** Proposals are drafts; check sources before any outreach and include an opt-out in every message.
 - **LLM data.** The free Gemini tier may use prompts to improve Google's products. Use a paid tier or set `LLM_PROVIDERS=ollama` for prospect data.
 

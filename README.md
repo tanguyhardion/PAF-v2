@@ -70,7 +70,7 @@ Enable it in **Settings → Prospect Watch** (or the `prospects` section of `con
 
 | Setting | Meaning |
 |---|---|
-| Countries | ISO codes (`LU, FR, BE, DE, GB`). Used for discovery searches, the news region and tenders |
+| Countries | ISO codes (`LU, FR, BE, DE`). Used for discovery searches, the news region and tenders |
 | Signal keywords / by language | Words added to every search. A country's searches use the keywords of its news language (`fr \| investissement OR rachat`); English and unlisted languages use the default line |
 | Industries to discover | Each industry is searched in each country to find new companies |
 | Watched companies | `Name \| website \| industry \| country \| feed URLs` — always monitored |

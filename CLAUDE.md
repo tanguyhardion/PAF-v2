@@ -62,14 +62,14 @@ The goal is to give the team current, sourced facts for eminence and proposals, 
   - **⚠ Not verified against the live APIs.** This environment could not reach them, so the formats come from the documentation as remembered. On the first real run, check the Runs page and the Test buttons. An HTTP error shows the API's message (`net.fetch_json`).
 - **Config (applied with the user's approval on 20 Nov 2026):**
   - industries Banking, Insurance, Asset management, Public sector;
-  - countries LU, FR, BE, DE, GB;
+  - countries LU, FR, BE, DE (GB removed with the user's approval on 20 Nov 2026);
   - placeholder target removed;
   - 10 results per search;
   - tenders on.
 
 ## Waiting for the user's decision
 
-These drafts were presented to the user on 20 Nov 2026 and have not been applied yet. (The interest profile was applied on 20 Nov 2026, with the markets Luxembourg, France, Belgium, Germany and the UK.)
+These drafts were presented to the user on 20 Nov 2026 and have not been applied yet. (The interest profile was applied on 20 Nov 2026, with the markets Luxembourg, France, Belgium and Germany; the UK was dropped later that day.)
 
 1. **Source list.** Each address was checked with the app's own fetcher.
 

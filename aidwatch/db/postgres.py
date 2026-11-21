@@ -1,6 +1,5 @@
 """PostgreSQL backend (e.g. Supabase), used when DATABASE_URL is set."""
 
-from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 from aidwatch.db.base import ITEM_SORTS, ITEM_STATS_COLUMNS, _Backend
@@ -281,45 +280,6 @@ class PostgresBackend(_Backend):
             c.execute(
                 "SELECT * FROM items WHERE ingested_date = %s AND review_status != 'rejected' ORDER BY total_score DESC LIMIT %s",
                 (target_date, limit),
-            )
-            return self._rows_to_dicts(c)
-        finally:
-            self._put_conn(conn)
-
-    def save_digest(self, date: str, markdown_content: str, item_count: int) -> None:
-        conn = self._get_conn()
-        try:
-            c = conn.cursor()
-            now = datetime.now().isoformat()
-            c.execute("""
-                INSERT INTO digests (date, markdown_content, item_count, created_at)
-                VALUES (%s, %s, %s, %s)
-                ON CONFLICT (date) DO UPDATE SET
-                    markdown_content = EXCLUDED.markdown_content,
-                    item_count       = EXCLUDED.item_count,
-                    created_at       = EXCLUDED.created_at
-            """, (date, markdown_content, item_count, now))
-            conn.commit()
-        finally:
-            self._put_conn(conn)
-
-    def get_digest(self, date: str) -> Optional[Dict[str, Any]]:
-        conn = self._get_conn()
-        try:
-            c = conn.cursor()
-            c.execute("SELECT * FROM digests WHERE date = %s", (date,))
-            row = c.fetchone()
-            return self._row_to_dict(c, row) if row else None
-        finally:
-            self._put_conn(conn)
-
-    def get_all_digests(self, limit: int = 30) -> List[Dict[str, Any]]:
-        conn = self._get_conn()
-        try:
-            c = conn.cursor()
-            c.execute(
-                "SELECT date, item_count, created_at FROM digests ORDER BY date DESC LIMIT %s",
-                (limit,),
             )
             return self._rows_to_dicts(c)
         finally:

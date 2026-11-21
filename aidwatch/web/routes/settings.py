@@ -8,6 +8,8 @@ from starlette.datastructures import FormData
 
 from aidwatch.auth import is_admin, login_redirect, require_admin
 from aidwatch.config import (
+    DEFAULT_MAX_AGE_DAYS,
+    OUTPUT_LANGUAGES,
     SOURCE_CATEGORIES,
     TENDER_SOURCES,
     AppConfig,
@@ -47,6 +49,12 @@ def _column(form: FormData, name: str, rows: int, default: str) -> list:
     return values + [default] * (rows - len(values))
 
 
+def _days(value: str):
+    """A source's max age field: a number of days, or None (empty) for the default."""
+    value = (value or "").strip()
+    return int(value) if value else None
+
+
 def config_from_form(form: FormData) -> AppConfig:
     """Build and validate an AppConfig from the Settings form. Raises on invalid input."""
     hour, minute = (int(x) for x in form.get("schedule_time", "07:00").split(":"))
@@ -54,18 +62,22 @@ def config_from_form(form: FormData) -> AppConfig:
     # Columns added later default per row, so a form without them (an older page) still saves
     categories = _column(form, "rss_category[]", len(names), "")
     rss_on = _column(form, "rss_enabled[]", len(names), "1")
+    rss_age = _column(form, "rss_max_age[]", len(names), "")
     rss = [
-        RSSSource(name=n.strip(), url=u.strip(), tier=t, category=c if c in SOURCE_CATEGORIES else "", enabled=on != "0")
-        for n, u, t, c, on in zip(names, urls, tiers, categories, rss_on)
+        RSSSource(name=n.strip(), url=u.strip(), tier=t, category=c if c in SOURCE_CATEGORIES else "", enabled=on != "0",
+                  max_age_days=_days(age))
+        for n, u, t, c, on, age in zip(names, urls, tiers, categories, rss_on, rss_age)
         if n.strip() and u.strip()
     ]
     q_names = form.getlist("query_name[]")
     q_on = _column(form, "query_enabled[]", len(q_names), "1")
+    q_age = _column(form, "query_max_age[]", len(q_names), "")
     queries = [
-        SearchQuerySource(name=n.strip(), query=q.strip(), tier=t, max_results=int(m), enabled=on != "0")
-        for n, q, t, m, on in zip(
+        SearchQuerySource(name=n.strip(), query=q.strip(), tier=t, max_results=int(m), enabled=on != "0",
+                          max_age_days=_days(age))
+        for n, q, t, m, on, age in zip(
             q_names, form.getlist("query_string[]"),
-            form.getlist("query_tier[]"), form.getlist("query_max[]"), q_on,
+            form.getlist("query_tier[]"), form.getlist("query_max[]"), q_on, q_age,
         )
         if n.strip() and q.strip()
     ]
@@ -82,7 +94,9 @@ def config_from_form(form: FormData) -> AppConfig:
             "tier_3": int(form.get("tier_3", 40)),
         },
         max_age_hours=int(form.get("max_age_hours") or 48),
+        max_age_days=int(form.get("max_age_days") or DEFAULT_MAX_AGE_DAYS),
         interest_profile=form.get("interest_profile", "").strip(),
+        output_language=form.get("output_language") if form.get("output_language") in OUTPUT_LANGUAGES else "English",
         themes=_lines(form.get("themes", "")),
         industries=_lines(form.get("industries", "")),
         sources=SourcesConfig(rss=rss, search_queries=queries),
@@ -116,6 +130,7 @@ def _settings_page(request: Request, **messages):
         request=request,
         name="settings.html",
         context={"config": load_config(), "categories": SOURCE_CATEGORIES, "tender_sources": TENDER_SOURCES,
+                 "output_languages": OUTPUT_LANGUAGES,
                  "active_page": "settings", **messages},
     )
 

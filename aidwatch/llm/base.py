@@ -144,12 +144,21 @@ class LLMProvider(ABC):
         return None
 
 
+def language_note(language: str) -> str:
+    """What every prompt adds (through its {reminder}) so the model writes in the chosen language. English, the
+    prompts' own language, needs nothing. Tags must stay as configured, so filters keep working."""
+    if not language or language == "English":
+        return ""
+    return (f"\n\nWrite every free-text field in {language}. Keep the names of organisations, laws and products "
+            "as they are, and give any theme, industry, content type or other listed value exactly as listed.")
+
+
 # Catch-all entries a taxonomy may use for "none of the above", e.g. "Other" or "Cross-Industry"
 _CATCH_ALL_WORDS = ("other", "cross", "general", "misc")
 
 
 def fit_to_taxonomy(value: str, allowed: List[str]) -> str:
-    """The allowed entry the model meant, so filters and the digest only see configured tags.
+    """The allowed entry the model meant, so filters and overviews only see configured tags.
 
     An exact match (ignoring case and spaces) is kept; anything else goes to the list's catch-all entry,
     or to "Other" when the list has none. With no list configured, the model's answer is kept.

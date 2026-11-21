@@ -271,7 +271,7 @@ class ProspectPipeline:
                  llm: Optional[LLMClient] = None, fetcher: Optional[PoliteFetcher] = None):
         self.config = config or load_config()
         self.cfg: ProspectsConfig = self.config.prospects
-        self.llm = llm or LLMClient()
+        self.llm = llm or LLMClient(output_language=self.config.output_language)
         self.fetcher = fetcher or PoliteFetcher()
         init_db(db_path)
 

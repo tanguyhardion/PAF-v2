@@ -28,7 +28,6 @@ from aidwatch.search import host_of, news_search, same_site
 from aidwatch.scorer import compute_item_score
 from aidwatch.llm import LLMClient
 from aidwatch.llm.base import CONTENT_TYPES, fit_to_taxonomy
-from aidwatch.digest import generate_daily_digest
 from aidwatch.net import fetch_feed, fetch_page
 from aidwatch.health import empty_source_stats, rss_source_id, search_source_id
 
@@ -153,7 +152,7 @@ class IngestionPipeline:
                  llm: Optional[LLMClient] = None):
         self.config = config or load_config()
         self.db_path = db_path
-        self.llm = llm or LLMClient()
+        self.llm = llm or LLMClient(output_language=self.config.output_language)
         init_db(self.db_path)
 
     def known_source(self, url: str) -> Optional[Tuple[str, str]]:
@@ -204,10 +203,10 @@ class IngestionPipeline:
         """
         Executes full ingestion run:
         1. Collects candidates from RSS and DuckDuckGo.
-        2. Pre-parses (canonical URL, 48h check, dedupe against DB).
+        2. Pre-parses (canonical URL, max age of the source, dedupe against DB).
         3. LLM analysis (with provider/model fallback).
         4. Scoring & DB storage.
-        5. Generates daily digest (the overview is written after review, from approved signals).
+        The overview is written later, after review, from approved signals.
 
         `progress`, if given, is called with partial state updates as the run advances.
         """
@@ -230,15 +229,6 @@ class IngestionPipeline:
         try:
             candidates = self._collect_candidates(report, log_error, stats)
             items_ingested = self._process_candidates(candidates, report, log_error, llm_usage, stats)
-
-            # 6. Generate Daily Digest
-            report({"stage": "Generating digest", "current_item": None})
-            try:
-                generate_daily_digest(target_date=datetime.now().strftime("%Y-%m-%d"), db_path=self.db_path)
-            except Exception as e:
-                msg = f"Failed to generate daily digest: {e}"
-                logger.error(msg)
-                log_error(msg)
 
             # No overview here: a run's new signals are still pending review. An admin writes one from approved
             # signals and publishes it (see aidwatch/briefing.py)
@@ -281,17 +271,20 @@ class IngestionPipeline:
         stats["by_source"] = by_source
         report({"stage": "Collecting sources", "sources_done": 0, "sources_total": sources_total})
 
-        jobs = [(rss_source_id(r.url), r.name, f"Source {r.name}",
+        # Each source keeps articles up to its own max age (the default otherwise)
+        default_days = self.config.max_age_days
+        jobs = [(rss_source_id(r.url), r.name, f"Source {r.name}", r.max_age_days or default_days,
                  lambda r=r: self.fetch_rss_items(r.name, r.url, r.tier)) for r in rss_sources]
-        jobs += [(search_source_id(q.name), q.name, f"Search {q.name}",
+        jobs += [(search_source_id(q.name), q.name, f"Search {q.name}", q.max_age_days or default_days,
                   lambda q=q: self.fetch_duckduckgo_items(q.name, q.query, q.tier, q.max_results)) for q in queries]
-        for key, name, label, fetch in jobs:
+        for key, name, label, max_age_days, fetch in jobs:
             report({"current_item": name})
             entry = by_source.setdefault(key, empty_source_stats())
             try:
                 found = fetch()
                 for item in found:
                     item["origin"] = key
+                    item["max_age_hours"] = max_age_days * 24
                 candidates.extend(found)
                 entry["found"] += len(found)
             except Exception as e:
@@ -332,7 +325,8 @@ class IngestionPipeline:
             # The date the feed or search gave. The date finally kept is never later than it, so an item already
             # too old by this date is skipped before its page is downloaded
             listed_at = credible_date(item.get("listed_at"), now_utc)
-            if is_older_than(listed_at, self.config.max_age_hours, now_utc):
+            max_age_hours = item.get("max_age_hours") or self.config.max_age_days * 24
+            if is_older_than(listed_at, max_age_hours, now_utc):
                 stats["too_old"] += 1
                 count(item, "too_old")
                 continue
@@ -355,10 +349,10 @@ class IngestionPipeline:
                 search=listed_at if listed_by == "search" else None,
                 now_utc=now_utc,
             )
-            if is_too_old(published_dt, date_source, self.config.max_age_hours, now_utc):
+            if is_too_old(published_dt, date_source, max_age_hours, now_utc):
                 logger.info(
                     f"Skipping {canonical_url}: published {published_dt.date()} ({date_source} date), "
-                    f"older than {self.config.max_age_hours}h"
+                    f"older than {max_age_hours // 24} days"
                 )
                 stats["too_old"] += 1
                 stats["too_old_by_article_date"] += 1

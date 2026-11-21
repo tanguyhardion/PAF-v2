@@ -97,9 +97,13 @@ def run_tests():
 
     # 10. Prospects: one open draft per company, follow-up, CSV, citations, languages, exclusions, tenders
     test_prospect_followup(cfg, test_db)
+    test_settings_cleanup()
 
     # 11. Deployment hardening
     test_security(dummy_item)
+
+    # 12. Static copy of the visitor pages (GitHub Pages), last: it switches the app to its own database
+    test_static_site()
 
     # Clean up test db
     for suffix in ("", "-wal", "-shm"):
@@ -151,8 +155,7 @@ def test_review(dummy_item, item_id, test_db):
     print("✔ Review workflow verified (approve, reject, undo, manual tags).")
 
     # Bulk review only touches pending signals in the score range
-    from aidwatch.db import bulk_review_pending, get_digest
-    from aidwatch.digest import generate_daily_digest, refresh_digest
+    from aidwatch.db import bulk_review_pending
     low_id = insert_item({**dummy_item, "canonical_url": "https://example.com/low", "title": "Minor note", "total_score": 20.0}, test_db)
     assert bulk_review_pending("rejected", below=40) == [today]
     assert get_item_by_id(low_id)["review_status"] == "rejected"
@@ -160,19 +163,15 @@ def test_review(dummy_item, item_id, test_db):
     assert bulk_review_pending("approved", at_least=40) == [today]
     assert get_review_counts() == {"pending": 0, "approved": 2, "rejected": 1}
 
-    # A digest is rebuilt when one of its signals is rejected, and removed when none is left
-    generate_daily_digest(today)
-    assert "Cloud pricing update" in get_digest(today)["markdown_content"]
-    set_item_review(other_id, "rejected")
-    refresh_digest(today)
-    digest = get_digest(today)
-    assert digest["item_count"] == 1 and "Cloud pricing update" not in digest["markdown_content"]
-    set_item_review(item_id, "rejected")
-    refresh_digest(today)
-    assert get_digest(today) is None
-    set_item_review(item_id, "approved")
-    set_item_review(other_id, "approved")
-    print("✔ Bulk review and digest refresh verified.")
+    # A rejection keeps its reason; an unknown one becomes "other", and any other status clears it
+    set_item_review(other_id, "rejected", "duplicate")
+    assert get_item_by_id(other_id)["reject_reason"] == "duplicate"
+    set_item_review(other_id, "rejected", "made-up")
+    assert get_item_by_id(other_id)["reject_reason"] == "other"
+    set_item_review(other_id, "approved", "duplicate")
+    assert get_item_by_id(other_id)["reject_reason"] is None
+    assert get_item_by_id(low_id)["reject_reason"] == "low_score"   # set by the bulk action
+    print("✔ Bulk review verified.")
 
     test_newsletter(item_id, other_id, today)
 
@@ -202,6 +201,18 @@ def test_newsletter(item_id, other_id, today):
     assert issue["status"] == "final" and markdown.startswith("# Weekly watch #1")
     assert "Hello team." in markdown and "Edited summary." in markdown
     assert "(https://example.com/other)" in markdown and "Autonomous Agent" not in markdown
+
+    # Exports group signals by theme, in the issue's order, numbered through the whole issue
+    from aidwatch.newsletter import group_by_theme, overview_intro
+    rows = [{"title": t, "theme": th} for t, th in (("a", "Cloud"), ("b", "AI"), ("c", "Cloud"))]
+    assert [(th, [(n, i["title"]) for n, i in e]) for th, e in group_by_theme(rows)] == \
+        [("Cloud", [(1, "a"), (2, "c")]), ("AI", [(3, "b")])]
+    theme = get_item_by_id(other_id)["theme"]
+    assert f"## {theme}\n\n### 1. [" in markdown
+    # An introduction drafted from an overview drops its citation numbers
+    assert overview_intro({"overview": "Banks adopt AI [1][2], and supervisors react [3]."}) == \
+        "Banks adopt AI, and supervisors react."
+    assert overview_intro(None) == ""
     # The signal itself is untouched by edits made in the issue
     assert get_item_by_id(other_id)["summary"] != "Edited summary."
 
@@ -529,7 +540,7 @@ def test_security(dummy_item):
     from aidwatch.parser import canonicalize_url
     from aidwatch.security import LoginThrottle, is_same_origin, production_problems, safe_markdown
 
-    # Untrusted text in a digest cannot inject markup or script links
+    # Untrusted text rendered as Markdown cannot inject markup or script links
     html = safe_markdown("### [<script>alert(1)</script>](javascript:alert(1))\n\n> A <img src=x onerror=alert(1)> & co\n\n[ok](https://example.com/a?b=1&c=2)")
     assert "<script" not in html and "<img" not in html and "javascript:" not in html
     assert "&lt;script&gt;" in html and "<blockquote>" in html
@@ -588,22 +599,21 @@ def test_security(dummy_item):
         from aidwatch import main
         from aidwatch.web.routes import auth as auth_routes
         from aidwatch.db import insert_item
-        from aidwatch.digest import generate_daily_digest
 
         today = dummy_item["ingested_date"]
-        insert_item({**dummy_item, "canonical_url": "https://example.com/xss",
-                     "title": "<script>alert('x')</script> Breaking", "summary": "<img src=x onerror=alert(1)>"})
-        generate_daily_digest(today)
+        xss_id = insert_item({**dummy_item, "canonical_url": "https://example.com/xss",
+                              "title": "<script>alert('x')</script> Breaking", "summary": "<img src=x onerror=alert(1)>"})
         client = TestClient(main.app, base_url="http://testserver")
         same_site = {"origin": "http://testserver"}
 
         assert client.get("/healthz").json() == {"status": "ok"}
-        page = client.get(f"/digest/{today}")
+        page = client.get(f"/signal/{xss_id}")
         assert page.status_code == 200 and "<script>alert" not in page.text and "<img src=x" not in page.text
         assert page.headers["x-frame-options"] == "DENY" and "content-security-policy" in page.headers
         assert client.get("/docs").status_code == 404
-        missing = client.get("/digest/%3Cimg%20src%3Dx%20onerror%3Dalert(1)%3E")
-        assert "<img" not in missing.text and "&lt;img" in missing.text
+        # The Digest tab is gone
+        assert client.get("/digest/2026-11-20").status_code == 404
+        assert "Digest" not in client.get("/feed").text
 
         login = {"username": "admin", "password": "a-much-longer-passphrase"}
         assert client.post("/login", data=login, headers={"origin": "https://evil.example.com"}).status_code == 403
@@ -651,6 +661,39 @@ def test_security(dummy_item):
         assert "Secret draft title" in client.get("/").text   # the waiting draft is pointed out to admins
         tested = client.post("/settings/sources/test", data={"kind": "feed", "rss_url[]": ""}, headers=same_site)
         assert tested.status_code == 200 and "Enter an address" in tested.text
+        # Review: Reject asks for a reason, the reason is kept and shown; the page has keyboard shortcuts
+        review_page = client.get("/review").text
+        assert 'data-reason="duplicate"' in review_page and "js/pages/review.js" in review_page
+        assert "Keyboard shortcuts" in review_page and 'data-reason="low_score"' not in review_page
+        done = client.post(f"/items/{xss_id}/review", data={"status": "rejected", "reason": "promotional",
+                                                            "chip_apart": "1"}, headers=same_site)
+        assert done.status_code == 200 and ">Promotional</span>" in done.text
+        from aidwatch.db import get_item_by_id as _item
+        assert _item(xss_id)["reject_reason"] == "promotional"
+        client.post(f"/items/{xss_id}/review", data={"status": "pending"}, headers=same_site)
+        assert _item(xss_id)["reject_reason"] is None
+        # A new newsletter issue starts with an introduction drafted from the published Overview of its period
+        from aidwatch.db import delete_newsletter, get_newsletter, get_newsletters
+        assert client.post("/newsletters", data={"date_from": today, "date_to": today}, headers=same_site,
+                           follow_redirects=False).status_code == 303
+        issue = get_newsletter(get_newsletters()[0]["id"])
+        assert issue["intro"] == "Agents moved fast."
+        edit_page = client.get(f"/newsletters/{issue['id']}").text
+        assert "Draft from the Overview" in edit_page and "grouped by theme" in edit_page
+        from aidwatch.db import update_newsletter
+        update_newsletter(issue["id"], issue["title"], "Old intro", issue["items_json"])
+        client.post(f"/newsletters/{issue['id']}/intro", headers=same_site)
+        assert get_newsletter(issue["id"])["intro"] == "Agents moved fast."
+        # No overview for the period: the draft is left as it was, with a message
+        update_newsletter(issue["id"], issue["title"], "Old intro", issue["items_json"])
+        client.post("/newsletters", data={"date_from": "2001-01-01", "date_to": "2001-01-02"}, headers=same_site)
+        old = get_newsletters()[0]
+        assert old["id"] != issue["id"] and get_newsletter(old["id"])["intro"] == ""
+        msg = client.post(f"/newsletters/{old['id']}/intro", headers=same_site).text
+        assert "No published Overview covers this period" in msg
+        assert "Nothing is emailed until you press Send" in client.get("/newsletters").text
+        delete_newsletter(issue["id"])
+        delete_newsletter(old["id"])
         admin_home = client.get("/").text
         assert 'href="/prospects"' in admin_home and 'href="/runs"' in admin_home and "Last updated" not in admin_home
     finally:
@@ -658,7 +701,7 @@ def test_security(dummy_item):
             os.environ.pop(key, None)
             if value is not None:
                 os.environ[key] = value
-    print("✔ Web hardening verified (digest escaping, cross-site posts refused, login lockout, login-only mode).")
+    print("✔ Web hardening verified (signal escaping, cross-site posts refused, login lockout, login-only mode).")
 
 
 def test_dates_and_sources(cfg, test_db):
@@ -877,6 +920,23 @@ def test_dates_and_sources(cfg, test_db):
     signal = get_signals(company_key="beta")[0]
     assert signal["source_url"].endswith("beta-new") and signal["date_source"] == "search"
     delete_company("beta")
+    # Each source keeps articles up to its own max age: 7 days by default, here 10 for the first source
+    assert ncfg.max_age_days == 7 and ncfg.sources.rss[0].max_age_days is None
+    longer = ncfg.model_copy(deep=True)
+    longer.sources.rss = longer.sources.rss[:1]
+    longer.sources.rss[0].max_age_days = 10
+    longer.sources.search_queries = []
+    saved = ingest.extract_article
+    try:
+        ingest.extract_article = lambda url, fallback_snippet="": ("Old text " * 20, None)
+        again = ingest.IngestionPipeline(longer, db_path=test_db, llm=FakeLLM())
+        again.fetch_rss_items = fake_rss
+        assert again.run_pipeline(triggered_by="test")["items_ingested"] == 1   # the 9-day-old article
+    finally:
+        ingest.extract_article = saved
+    from aidwatch.config import tier_label
+    assert tier_label("tier_1") == "Primary" and tier_label("tier_9") == "Tier 9"
+
     print("✔ Dates and sources verified (article date wins, publishers credited, caps, taxonomy, failures logged).")
 
 
@@ -955,6 +1015,8 @@ def test_proposal_usefulness(cfg, test_db):
     shared = client.get("/feed", params={"query": "expectations", "period": "all", "sort": "newest"}).text
     assert 'value="expectations"' in shared and '<option value="all" selected>' in shared
     assert '<option value="newest" selected>' in shared and "Supervisor sets AI expectations" in shared
+    # Feed cards show why the signal is relevant instead of score bars
+    assert "Supervisory AI rules." in listed.text and "signal-bar" not in listed.text
 
     # More than a page: "Load more" fetches the next one, and the header counts the whole filter
     day = now - timedelta(hours=1)
@@ -1037,7 +1099,7 @@ def test_proposal_usefulness(cfg, test_db):
     # Through the web app: the Brief button posts the feed's filters and opens the brief
     saved_client = topic_brief.LLMClient
     try:
-        topic_brief.LLMClient = lambda: BriefLLM({**answer, "title": "Web brief"})
+        topic_brief.LLMClient = lambda **kw: BriefLLM({**answer, "title": "Web brief"})
         made = client.post("/briefs", data={"query": "Zephyrquant", "period": "7d", "theme": "all", "min_score": "50"},
                            headers=same_site, follow_redirects=False)
         assert made.status_code == 303 and made.headers["location"].startswith("/briefs/"), made.headers
@@ -1310,6 +1372,123 @@ def test_prospect_followup(cfg, test_db):
     delete_company("lux-bank")
     assert get_company_followup("lux-bank") is None and not get_proposals(company_key="lux-bank")
     print("✔ Prospects verified (one open draft, follow-up, not a fit, CSV, citations, languages, exclusions, tenders).")
+
+
+
+def test_settings_cleanup():
+    """Max age per source, output language, readable tiers, the schedule's time zone."""
+    from starlette.datastructures import FormData
+    from aidwatch.llm import LLMClient
+    from aidwatch.llm.base import language_note
+    from aidwatch.scheduler import schedule_timezone
+    from aidwatch.web.routes.settings import config_from_form
+
+    form = FormData([("schedule_time", "07:00"), ("max_age_days", "10"), ("output_language", "French"),
+                     ("rss_name[]", "CSSF"), ("rss_url[]", "https://cssf.example/feed"), ("rss_tier[]", "tier_1"),
+                     ("rss_max_age[]", "30"),
+                     ("rss_name[]", "Blog"), ("rss_url[]", "https://blog.example/feed"), ("rss_tier[]", "tier_3"),
+                     ("rss_max_age[]", ""),
+                     ("query_name[]", "Q"), ("query_string[]", "AI Act"), ("query_tier[]", "tier_3"),
+                     ("query_max[]", "5"), ("query_max_age[]", "3")])
+    built = config_from_form(form)
+    assert built.max_age_days == 10 and built.output_language == "French"
+    assert [r.max_age_days for r in built.sources.rss] == [30, None]
+    assert built.sources.search_queries[0].max_age_days == 3
+    assert config_from_form(FormData([("schedule_time", "07:00"), ("output_language", "Klingon")])).output_language == "English"
+    assert config_from_form(FormData([("schedule_time", "07:00")])).max_age_days == 7
+
+    # The chosen language reaches every prompt through its reminder; English adds nothing
+    class Capture:
+        name = "fake"
+
+        def is_configured(self):
+            return True
+
+        def analyze(self, inputs, **task):
+            self.inputs = inputs
+            return {"ok": True}
+
+    provider = Capture()
+    LLMClient([provider], output_language="German").structured(None, None, {"x": "1"})
+    assert "in German" in provider.inputs["reminder"] and "exactly as listed" in provider.inputs["reminder"]
+    LLMClient([provider]).analyze_item("T", "body", "S", "profile", ["A"], ["B"])
+    assert provider.inputs["reminder"] == "" and language_note("English") == ""
+
+    tz = schedule_timezone()
+    assert tz
+    saved = os.environ.get("SCHEDULE_TIMEZONE")
+    os.environ["SCHEDULE_TIMEZONE"] = "Europe/Luxembourg"
+    try:
+        assert schedule_timezone() == "Europe/Luxembourg"
+    finally:
+        os.environ.pop("SCHEDULE_TIMEZONE")
+        if saved is not None:
+            os.environ["SCHEDULE_TIMEZONE"] = saved
+
+    # The Settings page shows them
+    from fastapi.testclient import TestClient
+    from aidwatch import main
+    saved_env = {k: os.environ.get(k) for k in ("SESSION_SECRET", "ADMIN_PASSWORD")}
+    os.environ.update(SESSION_SECRET="s" * 40, ADMIN_PASSWORD="a-much-longer-passphrase")
+    try:
+        client = TestClient(main.app, base_url="http://testserver")
+        same_site = {"origin": "http://testserver"}
+        client.post("/login", data={"username": "admin", "password": "a-much-longer-passphrase"}, headers=same_site)
+        page = client.get("/settings").text
+        for text in ("Default max article age (days)", "Freshness window (hours)", 'name="rss_max_age[]"',
+                     'name="query_max_age[]"', "Language the AI writes in", f"24-hour time, {tz}", ">Primary<",
+                     "Reputable media and firms"):
+            assert text in page, text
+    finally:
+        for key, value in saved_env.items():
+            os.environ.pop(key, None)
+            if value is not None:
+                os.environ[key] = value
+    print("✔ Settings cleanup verified (max age per source, output language, tier names, time zone).")
+
+
+
+
+def test_static_site():
+    """The read-only static site: visitor pages saved as files, links under the site's path, no server calls."""
+    import tempfile
+    from pathlib import Path
+    from aidwatch import static_site
+    from aidwatch.web.templating import templates
+
+    assert static_site.page_file("/") == "index.html" and static_site.page_file("/feed?period=all") == "feed/index.html"
+    assert static_site.page_file("/?id=4") == "overview/4/index.html"
+    assert static_site.page_file("/signal/7") == "signal/7/index.html"
+    assert static_site.site_link("/feed?query=AI+Act&period=all", "/PAF-v2/") == "/PAF-v2/feed/?query=AI+Act&period=all"
+    assert static_site.site_link("/static/css/base.css?v=1", "/PAF-v2/") == "/PAF-v2/static/css/base.css?v=1"
+    assert static_site.site_link("/signal/3", "/x/") == "/x/signal/3/" and static_site.site_link("https://a.b/c", "/x/") == "https://a.b/c"
+
+    out = Path(tempfile.mkdtemp()) / "site"
+    counts = static_site.build(str(out), "/PAF-v2/", "https://example.github.io/PAF-v2/")
+    assert counts["signals"] == len(static_site.DEMO_SIGNALS) and counts["overviews"] == 1
+    home, feed_page = (out / "index.html").read_text(), (out / "feed" / "index.html").read_text()
+    signal = (out / "signal" / "1" / "index.html").read_text()
+    assert (out / ".nojekyll").exists() and (out / "static" / "js" / "static-site.js").exists()
+    assert "Supervisors turn to AI inventories" in home and "css/prose.css" in home and 'class="cite"' in home
+    assert 'href="/PAF-v2/feed/"' in home and 'href="/PAF-v2/signal/1/"' in home
+    # No server behind the pages: no htmx calls, no Brief, no login; cards carry what the browser filters on
+    for page in (home, feed_page, signal):
+        assert "hx-get=" not in page and "hx-post=" not in page and "Log in" not in page and "/login" not in page
+        assert "js/static-site.js" in page, "script"
+        assert "fictional demo data" in page, "note"
+        assert "ago</span>" not in page, "age"
+    assert feed_page.count("data-card ") == len(static_site.DEMO_SIGNALS) and 'data-href="/PAF-v2/signal/' in feed_page
+    assert "Writing brief" not in feed_page and 'data-count-label' in feed_page
+    assert 'data-copy="https://example.github.io/PAF-v2/signal/1"' in signal
+    # The app is left as it was, and an unrelated folder is never wiped
+    assert templates.env.globals["static_export"] is False
+    try:
+        static_site.build(str(Path(__file__).parent))
+        raise AssertionError("must refuse to replace a folder that is not an earlier build")
+    except RuntimeError as e:
+        assert "not an earlier build" in str(e)
+    print("✔ Static site verified (pages, links under the site path, no server calls, demo data).")
+
 
 
 if __name__ == "__main__":

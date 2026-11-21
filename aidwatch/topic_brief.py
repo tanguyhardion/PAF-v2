@@ -62,7 +62,7 @@ BRIEF_PROMPT = ChatPromptTemplate.from_messages([
      "Put the signal number in square brackets right after each fact, e.g. \"The ECB published its guide [3].\"\n"
      "Only use the numbers given. Never invent facts, figures, dates or companies; if a title is ambiguous, "
      "follow its summary. Talking points say what it means for clients and what they could do, without new facts. "
-     "Neutral, precise business English.{reminder}"),
+     "Neutral, precise business prose.{reminder}"),
     ("human", "Topic: {topic}\n\nSignals:\n{signals}"),
 ])
 
@@ -127,7 +127,7 @@ def generate_brief(
         return {"error": "limit"}
 
     config = config or load_config()
-    llm = llm or LLMClient()
+    llm = llm or LLMClient(output_language=config.output_language)
     profile = config.interest_profile or "Market and technology developments relevant to consultants."
     result = llm.structured(BRIEF_PROMPT, BriefOutput, {
         "interest_profile": profile, "topic": label, "signals": _signal_lines(items),

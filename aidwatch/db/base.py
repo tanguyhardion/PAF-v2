@@ -8,6 +8,18 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 REVIEW_STATUSES = ("pending", "approved", "rejected")
+# Why a signal was rejected: key -> label. "low_score" is set by the bulk action only, not offered in the menu
+REJECT_REASONS = {
+    "off_topic": "Off-topic",
+    "duplicate": "Duplicate",
+    "old_news": "Old news",
+    "promotional": "Promotional",
+    "weak_source": "Weak source",
+    "unreadable": "Unreadable or paywalled",
+    "other": "Other",
+    "low_score": "Low score",
+}
+BULK_REJECT_REASON = "low_score"
 
 # Feed orderings: key -> ORDER BY clause (same SQL on SQLite and PostgreSQL)
 # Items whose publication date is unknown store the time they were found, so date orderings put them last
@@ -34,8 +46,9 @@ ITEM_ANALYSIS_FIELDS = ("relevance_rationale", "client_implication", "eminence_a
 ADDED_COLUMNS = {
     # Where the publication date came from (parser.DATE_SOURCES), when the item was found, the search that found it;
     # then the analysis for proposals: why it scored as it did, what it means for clients, a point of view to
-    # publish, the kind of item (llm.base.CONTENT_TYPES) and the organisations it is about (JSON list)
-    "items": ("date_source", "found_at", "found_via", *ITEM_ANALYSIS_FIELDS),
+    # publish, the kind of item (llm.base.CONTENT_TYPES) and the organisations it is about (JSON list);
+    # last, why a reviewer rejected it (REJECT_REASONS key, NULL when not rejected)
+    "items": ("date_source", "found_at", "found_via", *ITEM_ANALYSIS_FIELDS, "reject_reason"),
     # Where a signal's date came from; for a public tender, its response deadline (ISO)
     "prospect_signals": ("date_source", "deadline"),
     # Counts of what a run collected and why items were skipped (JSON)
@@ -88,15 +101,6 @@ class _Backend(ABC):
     def get_top_items_by_date(self, target_date: str, limit: int) -> List[Dict[str, Any]]: ...
 
     @abstractmethod
-    def save_digest(self, date: str, markdown_content: str, item_count: int) -> None: ...
-
-    @abstractmethod
-    def get_digest(self, date: str) -> Optional[Dict[str, Any]]: ...
-
-    @abstractmethod
-    def get_all_digests(self, limit: int) -> List[Dict[str, Any]]: ...
-
-    @abstractmethod
     def start_ingestion_run(self, started_at: str, trigger: str) -> int: ...
 
     @abstractmethod
@@ -136,9 +140,9 @@ class _Backend(ABC):
         self._query("UPDATE ingestion_runs SET stats = ? WHERE id = ?", (stats_json, run_id), "none")
 
     # ── Review workflow ─────────────────────────────────────────────────────
-    def set_item_review(self, item_id: int, status: str, reviewed_at: Optional[str]) -> None:
-        self._query("UPDATE items SET review_status = ?, reviewed_at = ? WHERE id = ?",
-                    (status, reviewed_at, item_id), "none")
+    def set_item_review(self, item_id: int, status: str, reviewed_at: Optional[str], reason: Optional[str]) -> None:
+        self._query("UPDATE items SET review_status = ?, reviewed_at = ?, reject_reason = ? WHERE id = ?",
+                    (status, reviewed_at, reason, item_id), "none")
 
     def set_item_tags(self, item_id: int, theme: str, industry: str) -> None:
         # The first manual edit keeps the AI's original tags in ai_theme / ai_industry
@@ -158,8 +162,9 @@ class _Backend(ABC):
             where += " AND total_score >= ?"
             params.append(at_least)
         dates = [r["ingested_date"] for r in self._query(f"SELECT DISTINCT ingested_date FROM items WHERE {where}", tuple(params))]
-        self._query(f"UPDATE items SET review_status = ?, reviewed_at = ? WHERE {where}",
-                    (status, reviewed_at, *params), "none")
+        reason = BULK_REJECT_REASON if status == "rejected" else None
+        self._query(f"UPDATE items SET review_status = ?, reviewed_at = ?, reject_reason = ? WHERE {where}",
+                    (status, reviewed_at, reason, *params), "none")
         return [str(d) for d in dates]
 
     def get_approved_items(self, date_from: str, date_to: str) -> List[Dict[str, Any]]:
@@ -168,9 +173,6 @@ class _Backend(ABC):
             "ORDER BY total_score DESC, id DESC",
             (date_from, date_to),
         )
-
-    def delete_digest(self, date: str) -> None:
-        self._query("DELETE FROM digests WHERE date = ?", (date,), "none")
 
     def get_review_counts(self) -> Dict[str, int]:
         rows = self._query("SELECT review_status, COUNT(*) AS n FROM items GROUP BY review_status")

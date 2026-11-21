@@ -11,10 +11,10 @@ tiers:
   tier_3: 40
 interest_profile: |-
   We are an AI & Data consulting practice serving financial services (banks, insurers, asset managers, fund
-  administrators) and the public sector. Our markets: Luxembourg, France, Belgium, Germany and the UK.
+  administrators) and the public sector. Our markets: Luxembourg, France, Belgium and Germany.
   High interest in:
   - AI and data regulation and supervision: EU AI Act, Data Act, DORA, GDPR enforcement, and guidance or
-    supervisory priorities from the CSSF, ECB, EBA, ESMA, EIOPA, national supervisors and the UK FCA/PRA.
+    supervisory priorities from the CSSF, ECB, EBA, ESMA, EIOPA and national supervisors.
   - Enterprise adoption of AI and generative AI: real deployments, use cases, measured ROI, operating models,
     skills, in financial institutions and public administrations.
   - Data platforms and governance: data strategy, cloud data platforms, data quality, lineage, MLOps and
@@ -114,7 +114,6 @@ prospects:
   - FR
   - BE
   - DE
-  - GB
   targets: []
   offers:
   - name: Data platform

@@ -3,7 +3,7 @@
   id, title, url, source, published_at, date_source, found_at, and optionally section (a heading before each new
   section) and removed (rejected in review since). Each item has id="source-n" so a hovered citation can point at it.
 #}
-{% from "macros/dates.html" import published %}
+{% from "macros/dates.html" import published with context %}
 {% from "macros/share.html" import copy_button %}
 <ol class="space-y-1.5">
   {% for s in sources %}
@@ -24,9 +24,15 @@
           <span class="ml-auto inline-flex items-center gap-1">
             {{ copy_button(s|citation, 'Cite', 'quote', title='Copy the citation: title, publisher, date and link') }}
             {% if not s.removed %}
+            {% if static_export %}
+            <a class="copy-btn" href="{{ signal_path(s.id) }}" title="Open the signal">
+              <i data-lucide="panel-right-open" class="w-3.5 h-3.5"></i><span>Details</span>
+            </a>
+            {% else %}
             <button type="button" class="copy-btn" hx-get="/items/{{ s.id }}" hx-target="#modal-container" hx-swap="innerHTML" title="Open the signal">
               <i data-lucide="panel-right-open" class="w-3.5 h-3.5"></i><span>Details</span>
             </button>
+            {% endif %}
             {% endif %}
           </span>
         </div>

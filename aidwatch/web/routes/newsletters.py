@@ -4,6 +4,7 @@ import json
 import logging
 import os
 from datetime import datetime, timedelta
+from typing import Optional
 from email.utils import parseaddr
 
 from fastapi import APIRouter, Depends, Form, Query, Request
@@ -13,6 +14,8 @@ from aidwatch.auth import is_admin, login_redirect, require_admin
 from aidwatch.config import load_config
 from aidwatch.db import (
     create_newsletter,
+    get_briefing,
+    get_briefings,
     delete_newsletter,
     get_approved_items,
     get_item_by_id,
@@ -26,7 +29,9 @@ from aidwatch.db import (
 )
 from aidwatch.newsletter import (
     MailError,
+    group_by_theme,
     issue_items,
+    overview_intro,
     mail_configured,
     parse_recipients,
     render_markdown,
@@ -52,8 +57,17 @@ def _email_context(issue: dict) -> dict:
     return {
         "issue": issue,
         "items": issue_items(issue),
+        "groups": group_by_theme(issue_items(issue)),
         "intro_html": safe_markdown(issue["intro"]) if issue["intro"].strip() else "",
     }
+
+
+def _period_overview(date_from: str, date_to: str) -> Optional[dict]:
+    """The latest published overview whose period overlaps the issue's, or None."""
+    for summary in get_briefings(limit=50):
+        if summary["date_from"] <= date_to and summary["date_to"] >= date_from:
+            return get_briefing(summary["id"])
+    return None
 
 
 def _email_html(issue: dict) -> str:
@@ -98,6 +112,10 @@ async def newsletter_create(title: str = Form(""), date_from: str = Form(...), d
     # A new issue starts with every approved signal of the period, best score first
     items = [snapshot_item(i) for i in get_approved_items(date_from, date_to)]
     issue_id = create_newsletter(title, date_from, date_to, json.dumps(items))
+    # The introduction starts from the Overview of the period, when one is published
+    intro = overview_intro(_period_overview(date_from, date_to))
+    if intro:
+        update_newsletter(issue_id, title, intro, json.dumps(items))
     return _back_to(issue_id)
 
 
@@ -168,6 +186,21 @@ async def newsletter_save(request: Request, issue_id: int):
         json.dumps(items),
     )
     return RedirectResponse(f"/newsletters/{issue_id}?saved=1", status_code=303)
+
+
+@router.post("/newsletters/{issue_id}/intro", dependencies=[Depends(require_admin)])
+async def newsletter_intro(request: Request, issue_id: int):
+    """Replace a draft's introduction with one drafted from the published Overview of its period."""
+    issue = get_newsletter(issue_id)
+    if not issue or issue["status"] != "draft":
+        return HTMLResponse("Only a draft issue can be edited.", status_code=400)
+    intro = overview_intro(_period_overview(issue["date_from"], issue["date_to"]))
+    if not intro:
+        _flash(request, False, "No published Overview covers this period. Publish one on the Overview page first.")
+        return _back_to(issue_id)
+    update_newsletter(issue_id, issue["title"], intro, issue["items_json"])
+    _flash(request, True, "Introduction drafted from the Overview. Edit it as needed.")
+    return _back_to(issue_id)
 
 
 @router.post("/newsletters/{issue_id}/status", dependencies=[Depends(require_admin)])

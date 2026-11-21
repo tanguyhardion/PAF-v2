@@ -63,7 +63,7 @@ SECTION_PROMPT = ChatPromptTemplate.from_messages([
      "together and why it matters. Do not list them one by one.\n"
      "Put the signal number in square brackets right after each fact, e.g. \"Anthropic filed for an IPO [3].\"\n"
      "Only use the numbers given. Never invent facts, figures or companies; if a title is ambiguous, follow its "
-     "summary. Neutral, precise business English.{reminder}"),
+     "summary. Neutral, precise business prose.{reminder}"),
     ("human", "Theme: {theme}\nPeriod: {period}\n\nSignals:\n{signals}"),
 ])
 
@@ -71,7 +71,7 @@ HEAD_PROMPT = ChatPromptTemplate.from_messages([
     ("system",
      "You are the editor of a market and technology intelligence briefing for consultants. Below are the sections "
      "of this period's briefing. Write its headline and a 2-3 sentence summary of what happened overall, naming "
-     "the main trends. Only use what the sections say. Neutral, precise business English.{reminder}"),
+     "the main trends. Only use what the sections say. Neutral, precise business prose.{reminder}"),
     ("human", "Period: {period}\n\n{sections}"),
 ])
 
@@ -132,7 +132,7 @@ def generate_briefing(
     or None when there is nothing approved to sum up or the model failed on every section."""
     period = period if period in BRIEFING_PERIODS else "latest"
     config = config or load_config()
-    llm = llm or LLMClient()
+    llm = llm or LLMClient(output_language=config.output_language)
     window = resolve_window(period)
     items = _pick_signals(window["filters"])
     if not items:

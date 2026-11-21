@@ -10,7 +10,7 @@ from fastapi.templating import Jinja2Templates
 from aidwatch.auth import is_admin
 from aidwatch.config import format_language_keywords, format_offers, format_targets
 from aidwatch.llm.base import parse_entities
-from aidwatch.db import get_ingestion_runs, get_review_counts
+from aidwatch.db import REJECT_REASONS, get_ingestion_runs, get_review_counts
 from aidwatch.prospects import country_name
 from aidwatch.scheduler import get_scheduler_status
 from aidwatch.share import citation, signal_path
@@ -220,4 +220,6 @@ templates.env.globals.update({
     "static": static_url,
     # Permanent address of a signal: {{ signal_path(item.id) }}
     "signal_path": signal_path,
+    # Why a signal was rejected: key -> label (the menu leaves out the bulk action's "low_score")
+    "reject_reasons": REJECT_REASONS,
 })

@@ -17,7 +17,7 @@ import os
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
-from aidwatch.db.base import ITEM_ANALYSIS_FIELDS, ITEM_SORTS, REVIEW_STATUSES, _Backend
+from aidwatch.db.base import ITEM_ANALYSIS_FIELDS, ITEM_SORTS, REJECT_REASONS, REVIEW_STATUSES, _Backend
 from aidwatch.db.postgres import PostgresBackend
 from aidwatch.db.sqlite import SQLiteBackend
 from aidwatch.security import is_production
@@ -187,12 +187,17 @@ def get_item_stats(
     return {**stats, "total": int(stats.get("total") or 0), "top": int(stats.get("top") or 0)}
 
 
-def set_item_review(item_id: int, status: str) -> None:
-    """Approve, reject or send a signal back to pending."""
+def set_item_review(item_id: int, status: str, reason: Optional[str] = None) -> None:
+    """Approve, reject or send a signal back to pending. A rejection keeps its reason (REJECT_REASONS key,
+    "other" when none or an unknown one is given); other statuses clear it."""
     if status not in REVIEW_STATUSES:
         raise ValueError(f"Unknown review status: {status}")
     reviewed_at = None if status == "pending" else datetime.now().isoformat()
-    get_backend().set_item_review(item_id, status, reviewed_at)
+    if status == "rejected":
+        reason = reason if reason in REJECT_REASONS else "other"
+    else:
+        reason = None
+    get_backend().set_item_review(item_id, status, reviewed_at, reason)
 
 
 def set_item_tags(item_id: int, theme: str, industry: str) -> None:

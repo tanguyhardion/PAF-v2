@@ -35,9 +35,22 @@
   {% endif %}
 
   {% if items %}
+    <!-- Keyboard shortcuts (static/js/pages/review.js) -->
+    <details id="review-keys" class="text-[13px] text-fg-3">
+      <summary class="cursor-pointer inline-flex items-center gap-1.5 hover:text-fg"><i data-lucide="keyboard" class="w-4 h-4"></i>Keyboard shortcuts <kbd class="kbd">?</kbd></summary>
+      <dl class="mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 max-w-md">
+        <dt><kbd class="kbd">J</kbd> <kbd class="kbd">K</kbd></dt><dd>Next / previous signal</dd>
+        <dt><kbd class="kbd">A</kbd></dt><dd>Approve, then go to the next</dd>
+        <dt><kbd class="kbd">R</kbd></dt><dd>Reject: pick a reason with <kbd class="kbd">1</kbd>–<kbd class="kbd">{{ reject_reasons|length - 1 }}</kbd>, then go to the next</dd>
+        <dt><kbd class="kbd">U</kbd></dt><dd>Back to pending</dd>
+        <dt><kbd class="kbd">O</kbd></dt><dd>Open the source article</dd>
+        <dt><kbd class="kbd">Esc</kbd></dt><dd>Close the reasons menu</dd>
+      </dl>
+    </details>
     <div class="space-y-2.5">
       {% for item in items %}
-        <article class="card rounded-3xl p-5 sm:p-6">
+        <article class="review-card card rounded-3xl p-5 sm:p-6" tabindex="-1" data-review-card
+                 data-source-url="{{ item.canonical_url }}">
           <div class="flex items-start gap-4">
             <div class="pt-0.5">{{ ring(item.total_score, title='Overall score out of 100') }}</div>
             <div class="flex-1 min-w-0 space-y-3">
@@ -78,4 +91,8 @@
     </div>
   {% endif %}
 </div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ static("js/pages/review.js") }}" defer></script>
 {% endblock %}

@@ -47,11 +47,12 @@ async def review_page(request: Request, status: str = Query("pending")):
 
 
 @router.post("/items/{item_id}/review", response_class=HTMLResponse, dependencies=[Depends(require_admin)])
-async def item_review(request: Request, item_id: int, status: str = Form(...), chip_apart: str = Form("")):
+async def item_review(request: Request, item_id: int, status: str = Form(...), reason: str = Form(""),
+                      chip_apart: str = Form("")):
     item = get_item_by_id(item_id)
     if status not in REVIEW_STATUSES or not item:
         return HTMLResponse("Invalid item or status.", status_code=400)
-    set_item_review(item_id, status)
+    set_item_review(item_id, status, reason or None)
     # Published overviews only cite approved signals
     if item["review_status"] == "approved" and status != "approved":
         withdraw_briefings_citing(item_id)

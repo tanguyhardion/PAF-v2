@@ -159,6 +159,14 @@ def test_review(dummy_item, item_id, test_db):
     assert bulk_review_pending("approved", at_least=40) == [today]
     assert get_review_counts() == {"pending": 0, "approved": 2, "rejected": 1}
 
+    # A rejection keeps its reason; an unknown one becomes "other", and any other status clears it
+    set_item_review(other_id, "rejected", "duplicate")
+    assert get_item_by_id(other_id)["reject_reason"] == "duplicate"
+    set_item_review(other_id, "rejected", "made-up")
+    assert get_item_by_id(other_id)["reject_reason"] == "other"
+    set_item_review(other_id, "approved", "duplicate")
+    assert get_item_by_id(other_id)["reject_reason"] is None
+    assert get_item_by_id(low_id)["reject_reason"] == "low_score"   # set by the bulk action
     print("✔ Bulk review verified.")
 
     test_newsletter(item_id, other_id, today)
@@ -649,6 +657,17 @@ def test_security(dummy_item):
         assert "Secret draft title" in client.get("/").text   # the waiting draft is pointed out to admins
         tested = client.post("/settings/sources/test", data={"kind": "feed", "rss_url[]": ""}, headers=same_site)
         assert tested.status_code == 200 and "Enter an address" in tested.text
+        # Review: Reject asks for a reason, the reason is kept and shown; the page has keyboard shortcuts
+        review_page = client.get("/review").text
+        assert 'data-reason="duplicate"' in review_page and "js/pages/review.js" in review_page
+        assert "Keyboard shortcuts" in review_page and 'data-reason="low_score"' not in review_page
+        done = client.post(f"/items/{xss_id}/review", data={"status": "rejected", "reason": "promotional",
+                                                            "chip_apart": "1"}, headers=same_site)
+        assert done.status_code == 200 and ">Promotional</span>" in done.text
+        from aidwatch.db import get_item_by_id as _item
+        assert _item(xss_id)["reject_reason"] == "promotional"
+        client.post(f"/items/{xss_id}/review", data={"status": "pending"}, headers=same_site)
+        assert _item(xss_id)["reject_reason"] is None
         # A new newsletter issue starts with an introduction drafted from the published Overview of its period
         from aidwatch.db import delete_newsletter, get_newsletter, get_newsletters
         assert client.post("/newsletters", data={"date_from": today, "date_to": today}, headers=same_site,

@@ -67,6 +67,19 @@ The goal is to give the team current, sourced facts for eminence and proposals, 
   - 10 results per search;
   - tenders on.
 
+**Batch 5: cleanup** (21 Nov 2026)
+- **Digest:** the tab, the run step, `digest.py` and its DB helpers are gone. The `digests` table is left in place.
+- **Feed cards:** the three score bars are replaced by the relevance rationale (`macros/signal.html` `rationale`, shared with Review). The score tooltip in the signal detail keeps its breakdown, and its AI relevance line shows the rationale.
+- **Newsletter:** the email and the Markdown export group signals by theme (`newsletter.group_by_theme`), in the editor's order with numbering through the issue. A new issue's intro is drafted from the latest published Overview that overlaps its period, without citation numbers. "Draft from the Overview" redoes it on a draft. The header text now says nothing is emailed until Send.
+- **Review:**
+  - **Reject reasons:** Reject opens a menu of reasons (`db.base.REJECT_REASONS`), stored in the added column `items.reject_reason`. Bulk rejection stores "low_score", and any other status clears the reason.
+  - **Shortcuts:** J/K, A, R then 1–7, U, O, Esc and ? (`static/js/pages/review.js`). A shared `data-confirm` handler in `app.js` asks for confirmation.
+- **Settings:**
+  - **Max article age:** `max_age_days` (default 7) applies per source (`RSSSource`/`SearchQuerySource.max_age_days`; empty means the default). `max_age_hours` (48) is now only the freshness window for the recency score.
+  - **Tier names:** `config.TIER_LABELS` (Primary, Established, Other) and the `tier_label` filter.
+  - **Time zone:** the schedule's time zone is shown on Settings and Runs (`scheduler.schedule_timezone`).
+  - **Output language:** `output_language` (`config.OUTPUT_LANGUAGES`) reaches every prompt through `{reminder}` (`llm.base.language_note`). Tags stay as configured.
+
 ## Waiting for the user's decision
 
 These drafts were presented to the user on 20 Nov 2026 and have not been applied yet. (The interest profile was applied on 20 Nov 2026, with the markets Luxembourg, France, Belgium and Germany; the UK was dropped later that day.)
@@ -105,12 +118,6 @@ These drafts were presented to the user on 20 Nov 2026 and have not been applied
   - a competitor view, using the source category;
   - grouping duplicate stories ("covered by N sources");
   - links from watch signals to prospects.
-- **Cleanup:**
-  - Remove the Digest tab.
-  - Replace the score bars with the rationale.
-  - Newsletter: group by theme, draft the intro from the Overview, fix the "Nothing is sent from here" text.
-  - Review: reasons for rejecting, keyboard shortcuts.
-  - Max age per source, with a 7-day default; readable tier names; show the schedule's time zone; output language.
 - **Housekeeping:**
   - Pin `ddgs` in `requirements.lock`. This needs `uv`; the code accepts either package.
   - Remove `project-status-oct-2026.txt`.

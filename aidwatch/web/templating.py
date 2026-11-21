@@ -8,11 +8,11 @@ from typing import Any, Optional
 from fastapi.templating import Jinja2Templates
 
 from aidwatch.auth import is_admin
-from aidwatch.config import format_language_keywords, format_offers, format_targets
+from aidwatch.config import TIER_HINTS, TIER_LABELS, format_language_keywords, format_offers, format_targets, tier_label
 from aidwatch.llm.base import parse_entities
 from aidwatch.db import REJECT_REASONS, get_ingestion_runs, get_review_counts
 from aidwatch.prospects import country_name
-from aidwatch.scheduler import get_scheduler_status
+from aidwatch.scheduler import get_scheduler_status, schedule_timezone
 from aidwatch.share import citation, signal_path
 
 templates = Jinja2Templates(directory="templates")
@@ -205,6 +205,8 @@ templates.env.filters.update({
     "entities": parse_entities,
     # "Title. Publisher, 18 Nov 2026. https://…", for the copy-citation button
     "citation": citation,
+    # "tier_1" -> "Primary"
+    "tier_label": tier_label,
 })
 
 templates.env.globals.update({
@@ -222,4 +224,9 @@ templates.env.globals.update({
     "signal_path": signal_path,
     # Why a signal was rejected: key -> label (the menu leaves out the bulk action's "low_score")
     "reject_reasons": REJECT_REASONS,
+    # Source tiers as shown in the app: key -> name, key -> what it is for
+    "tier_labels": TIER_LABELS,
+    "tier_hints": TIER_HINTS,
+    # The zone the daily run time is read in, e.g. "Europe/Luxembourg"
+    "schedule_timezone": schedule_timezone,
 })

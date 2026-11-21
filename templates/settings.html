@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% from "macros/controls.html" import dropdown %}
 
-{% set TIERS = [("tier_1", "Tier 1"), ("tier_2", "Tier 2"), ("tier_3", "Tier 3")] %}
+{% set TIERS = tier_labels.items() | list %}
 {% set ON_OFF = [("1", "On"), ("0", "Off")] %}
 
 {# One row of the RSS table; also rendered into a <template> that the "Add Feed" button clones #}
@@ -14,6 +14,7 @@
     </td>
     <td class="py-1 pr-2">{{ dropdown("rss_category[]", [("", "—")] + categories, feed.category if feed else "", aria="Category", size="sm", block=true) }}</td>
     <td class="py-1 pr-2">{{ dropdown("rss_tier[]", TIERS, feed.tier if feed else "tier_2", aria="Tier", size="sm", block=true) }}</td>
+    <td class="py-1 pr-2">{{ max_age_input("rss_max_age[]", feed) }}</td>
     <td class="py-1 pr-2">{{ dropdown("rss_enabled[]", ON_OFF, "1" if not feed or feed.enabled else "0", aria="On or off", size="sm", block=true) }}</td>
     <td class="py-1 text-right">{{ remove_button() }}</td>
   </tr>
@@ -30,9 +31,17 @@
     {# A query no longer sets its results' tier (see the note above the table); the stored value is kept as is #}
     <td class="py-1 pr-2 text-xs text-fg-4"><input type="hidden" name="query_tier[]" value="{{ q.tier if q else 'tier_3' }}">By site</td>
     <td class="py-1 pr-2"><input type="number" name="query_max[]" value="{{ q.max_results if q else 5 }}" min="1" max="25" aria-label="Max results" class="field field-sm"></td>
+    <td class="py-1 pr-2">{{ max_age_input("query_max_age[]", q) }}</td>
     <td class="py-1 pr-2">{{ dropdown("query_enabled[]", ON_OFF, "1" if not q or q.enabled else "0", aria="On or off", size="sm", block=true) }}</td>
     <td class="py-1 text-right">{{ remove_button() }}</td>
   </tr>
+{% endmacro %}
+
+{# A source's own max article age in days; empty uses the default set under Scoring #}
+{% macro max_age_input(name, source=none) %}
+  <input type="number" name="{{ name }}" value="{{ source.max_age_days if source and source.max_age_days }}" min="1" max="365"
+         placeholder="{{ config.max_age_days }}" aria-label="Max article age in days" title="Max article age in days. Empty: the default ({{ config.max_age_days }})"
+         class="field field-sm font-mono">
 {% endmacro %}
 
 {# Fetches the row's source now (no AI, nothing stored) and shows what it returned, right under the field #}
@@ -108,7 +117,7 @@
           <span class="grid place-items-center w-8 h-8 rounded-xl bg-brand/15 text-brand-fg"><i data-lucide="clock" class="w-4 h-4"></i></span>
           <h2 class="text-base font-semibold text-fg tracking-[-0.01em]">Daily Ingestion Schedule</h2>
         </div>
-        <span class="text-xs text-fg-4">24-hour server time (Cron)</span>
+        <span class="text-xs text-fg-4">24-hour time, {{ schedule_timezone() }}</span>
       </div>
 
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -124,6 +133,12 @@
             />
             <span class="text-xs text-fg-4">Auto-triggers the pipeline</span>
           </div>
+          <p class="text-xs text-fg-4 mt-1.5">In the {{ schedule_timezone() }} time zone. Set <code class="text-fg-3">SCHEDULE_TIMEZONE</code> (e.g. Europe/Luxembourg) in <code class="text-fg-3">.env</code> to change it.</p>
+        </div>
+        <div>
+          <label class="block text-[13px] font-medium text-fg-2 mb-2" for="output_language">Language the AI writes in</label>
+          {{ dropdown("output_language", output_languages, config.output_language, aria="Output language") }}
+          <p class="text-xs text-fg-4 mt-1.5">Summaries, rationales, the overview, briefs and proposals. Themes and industries keep their names. Applies to what is written from now on.</p>
         </div>
       </div>
     </div>
@@ -224,23 +239,30 @@
               class="w-full"
               data-weight
             />
-            <span class="text-xs text-fg-4 block">Linear decay over the max article age</span>
+            <span class="text-xs text-fg-4 block">Linear decay over the freshness window</span>
           </div>
         </div>
 
-        <!-- Max article age -->
-        <div class="pt-2">
-          <label class="block text-[13px] font-medium text-fg-2 mb-1.5" for="max_age_hours">Max article age (hours)</label>
-          <input type="number" min="1" max="720" name="max_age_hours" id="max_age_hours" placeholder="48" value="{{ config.max_age_hours }}" class="field field-sm font-mono !text-[13px]">
-          <span class="text-xs text-fg-4 block mt-1.5">Older articles are skipped at ingestion. Recency score falls from 100 to 0 over this window.</span>
+        <!-- Article age: what is kept, and how fast freshness falls -->
+        <div class="pt-2 grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label class="block text-[13px] font-medium text-fg-2 mb-1.5" for="max_age_days">Default max article age (days)</label>
+            <input type="number" min="1" max="365" name="max_age_days" id="max_age_days" placeholder="7" value="{{ config.max_age_days }}" class="field field-sm font-mono !text-[13px]">
+            <span class="text-xs text-fg-4 block mt-1.5">Older articles are skipped at ingestion. A source can set its own in the tables below.</span>
+          </div>
+          <div>
+            <label class="block text-[13px] font-medium text-fg-2 mb-1.5" for="max_age_hours">Freshness window (hours)</label>
+            <input type="number" min="1" max="720" name="max_age_hours" id="max_age_hours" placeholder="48" value="{{ config.max_age_hours }}" class="field field-sm font-mono !text-[13px]">
+            <span class="text-xs text-fg-4 block mt-1.5">The recency score falls from 100 to 0 over this window. Older articles that are still kept score 0 for freshness.</span>
+          </div>
         </div>
 
         <!-- Tier Scores -->
         <div class="pt-2">
-          <h3 class="text-[13px] font-medium text-fg-2 mb-2">Base Tier Contribution Scores (0-100)</h3>
+          <h3 class="text-[13px] font-medium text-fg-2 mb-2">Source tier scores (0-100)</h3>
           <div class="grid grid-cols-3 gap-3">
             <div>
-              <label class="block text-xs text-fg-3 mb-1.5">Tier 1 (High Quality)</label>
+              <label class="block text-xs text-fg-3 mb-1.5" title="{{ tier_hints.tier_1 }}">{{ tier_labels.tier_1 }} <span class="text-fg-4">· {{ tier_hints.tier_1 }}</span></label>
               <input 
                 type="number" 
                 name="tier_1" 
@@ -251,7 +273,7 @@
               />
             </div>
             <div>
-              <label class="block text-xs text-fg-3 mb-1.5">Tier 2 (General)</label>
+              <label class="block text-xs text-fg-3 mb-1.5" title="{{ tier_hints.tier_2 }}">{{ tier_labels.tier_2 }} <span class="text-fg-4">· {{ tier_hints.tier_2 }}</span></label>
               <input 
                 type="number" 
                 name="tier_2" 
@@ -262,7 +284,7 @@
               />
             </div>
             <div>
-              <label class="block text-xs text-fg-3 mb-1.5">Tier 3 (Aggregators/Other)</label>
+              <label class="block text-xs text-fg-3 mb-1.5" title="{{ tier_hints.tier_3 }}">{{ tier_labels.tier_3 }} <span class="text-fg-4">· {{ tier_hints.tier_3 }}</span></label>
               <input 
                 type="number" 
                 name="tier_3" 
@@ -305,7 +327,8 @@
               <th class="pb-2 pl-1 font-medium w-1/5">Name</th>
               <th class="pb-2 pl-1 font-medium">Feed or page URL</th>
               <th class="pb-2 pl-1 font-medium w-32">Category</th>
-              <th class="pb-2 pl-1 font-medium w-28">Tier</th>
+              <th class="pb-2 pl-1 font-medium w-32">Tier</th>
+              <th class="pb-2 pl-1 font-medium w-20" title="Max article age in days; empty uses the default">Max age</th>
               <th class="pb-2 pl-1 font-medium w-24">On</th>
               <th class="pb-2 pl-1 font-medium text-right w-12">Action</th>
             </tr>
@@ -336,7 +359,7 @@
       <p class="text-[13px] text-fg-3">
         News search finds recent articles. Each one is credited to its publisher. A result on the site of one of the sources
         above counts as that source, with its tier; any other site is marked <span class="font-medium text-fg-2">Discovered</span>
-        and gets Tier 3. The date shown is the one the article itself gives, not when the search engine found it.
+        and gets the {{ tier_labels.tier_3 }} tier. The date shown is the one the article itself gives, not when the search engine found it.
       </p>
 
       <div class="overflow-x-auto">
@@ -347,6 +370,7 @@
               <th class="pb-2 pl-1 font-medium w-5/12">Search Query</th>
               <th class="pb-2 pl-1 font-medium w-1/6">Tier</th>
               <th class="pb-2 pl-1 font-medium w-24">Max</th>
+              <th class="pb-2 pl-1 font-medium w-20" title="Max article age in days; empty uses the default">Max age</th>
               <th class="pb-2 pl-1 font-medium w-24">On</th>
               <th class="pb-2 pl-1 font-medium text-right w-10">Action</th>
             </tr>

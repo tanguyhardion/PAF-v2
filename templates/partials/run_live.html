@@ -68,7 +68,8 @@
     </div>
     {% if next_run_time %}
       <div>
-        <p class="text-2xl font-semibold tracking-[-0.02em] text-fg font-mono">{{ next_run_time.strftime('%H:%M') }}</p>
+        <p class="text-2xl font-semibold tracking-[-0.02em] text-fg font-mono">{{ next_run_time.strftime('%H:%M') }}
+          <span class="text-xs font-sans font-medium text-fg-4 tracking-normal">{{ schedule_timezone() }}</span></p>
         <p class="text-xs text-fg-3 mt-1">{{ next_run_time.strftime('%a %d %b %Y') }} · {{ next_run_time | time_until }}</p>
       </div>
       {% if is_admin(request) %}

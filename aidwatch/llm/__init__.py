@@ -5,7 +5,7 @@ from typing import Dict, Any, Optional, List, Type
 from langchain_core.prompts import ChatPromptTemplate
 from pydantic import BaseModel
 
-from aidwatch.llm.base import CONTENT_TYPES, LLMProvider, ItemAnalysisOutput, ANALYSIS_PROMPT
+from aidwatch.llm.base import CONTENT_TYPES, LLMProvider, ItemAnalysisOutput, ANALYSIS_PROMPT, language_note
 from aidwatch.llm.gemini import GeminiProvider
 from aidwatch.llm.ollama import OllamaProvider
 
@@ -17,6 +17,7 @@ PROVIDERS: Dict[str, Type[LLMProvider]] = {
 }
 
 DEFAULT_PROVIDER_ORDER = "gemini,ollama"
+RETRY_NOTE = "\n\nCRITICAL: Follow the output schema exactly. Every field is required."
 
 
 class LLMClient:
@@ -25,7 +26,9 @@ class LLMClient:
     successful analysis. Providers that are not configured (e.g. no Gemini API key) are skipped.
     """
 
-    def __init__(self, providers: Optional[List[LLMProvider]] = None):
+    def __init__(self, providers: Optional[List[LLMProvider]] = None, output_language: str = "English"):
+        # Every text the models write is in this language (see language_note)
+        self.output_language = output_language
         if providers is None:
             order = os.getenv("LLM_PROVIDERS", DEFAULT_PROVIDER_ORDER)
             providers = []
@@ -72,7 +75,7 @@ class LLMClient:
             "raw_title": raw_title,
             # Truncate content_text if overly long
             "content": content_text[:3500] if content_text else raw_title,
-            "reminder": "",
+            "reminder": language_note(self.output_language),
         }
 
         # First attempt
@@ -82,7 +85,7 @@ class LLMClient:
 
         # One retry attempt with a stricter reminder
         logger.info(f"Retrying analysis for '{raw_title}'...")
-        inputs["reminder"] = "\n\nCRITICAL: Follow the output schema exactly. Every field is required."
+        inputs["reminder"] = language_note(self.output_language) + RETRY_NOTE
         return self._analyze(inputs)
 
     def structured(
@@ -97,11 +100,11 @@ class LLMClient:
         """
         if not any(p.is_configured() for p in self.providers):
             raise ValueError("No LLM provider is configured. Set GEMINI_API_KEY and/or OLLAMA_BASE_URL.")
-        inputs = {**inputs, "reminder": ""}
+        inputs = {**inputs, "reminder": language_note(self.output_language)}
         result = self._analyze(inputs, prompt=prompt, schema=schema)
         if result:
             return result
-        inputs["reminder"] = "\n\nCRITICAL: Follow the output schema exactly. Every field is required."
+        inputs["reminder"] = language_note(self.output_language) + RETRY_NOTE
         return self._analyze(inputs, prompt=prompt, schema=schema)
 
 

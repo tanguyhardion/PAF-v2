@@ -144,6 +144,15 @@ class LLMProvider(ABC):
         return None
 
 
+def language_note(language: str) -> str:
+    """What every prompt adds (through its {reminder}) so the model writes in the chosen language. English, the
+    prompts' own language, needs nothing. Tags must stay as configured, so filters keep working."""
+    if not language or language == "English":
+        return ""
+    return (f"\n\nWrite every free-text field in {language}. Keep the names of organisations, laws and products "
+            "as they are, and give any theme, industry, content type or other listed value exactly as listed.")
+
+
 # Catch-all entries a taxonomy may use for "none of the above", e.g. "Other" or "Cross-Industry"
 _CATCH_ALL_WORDS = ("other", "cross", "general", "misc")
 

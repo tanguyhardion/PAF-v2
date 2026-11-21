@@ -3,7 +3,7 @@
 Turn market and tech intelligence into searchable knowledge ready for review.
 
 ## Features
-- **Deterministic Pre-Parsing:** Canonical URL normalization (stripping UTM tracking params), 48h recency drop window, and boilerplate-free body text extraction via `trafilatura`.
+- **Deterministic Pre-Parsing:** Canonical URL normalization (stripping UTM tracking params), a max article age per source (7 days by default; freshness scoring falls over 48 hours), and boilerplate-free body text extraction via `trafilatura`.
 - **Search & RSS Ingestion:** RSS feeds (`feedparser`) and free DuckDuckGo keyword queries (`duckduckgo_search`).
 - **Modular LLM Providers (Gemini → Ollama):** `aidwatch/llm/` holds one connector per backend behind a shared `LLMProvider` interface. Gemini (`langchain-google-genai`) is used by default and steps through 12 models on rate limits or quota errors:
   `gemini-4-hydrogen` -> `gemini-3.8-flash` -> `gemini-3.7-flash` -> `gemini-3.6-flash` -> `gemini-3-flash-preview` -> `gemini-2.5-pro` -> `gemini-3.1-flash-lite` -> `gemini-3.5-flash-lite` -> `gemini-2.5-flash` -> `gemini-2.5-flash-lite` -> `gemma-4-31b-it` -> `gemma-4-26b-a4b-it`.

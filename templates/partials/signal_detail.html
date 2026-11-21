@@ -23,14 +23,15 @@
           {% if is_admin(request) %}You set the weights in
           <a href="/settings" class="text-fg-2 underline underline-offset-2 hover:text-fg">Settings</a>.{% endif %}
         </p>
-        {% set tier_label = (breakdown.tier.tier_name|default('')|replace('_', ' ')|capitalize) %}
+        {% set tier_name = breakdown.tier.tier_name|default('') %}
+        {% set tier_text = (tier_name|tier_label) if tier_name else '' %}
         {# (label, origin, origin icon, description, raw score, weight) #}
         {% set parts = [
           ('AI relevance', 'Judged by AI', 'sparkles',
             item.relevance_rationale or 'How closely the article matches your interest profile.',
             breakdown.relevance.raw_score|default(item.relevance_score), breakdown.relevance.weight|default(0.5)),
           ('Source tier', 'Set by you', 'user-round',
-            (tier_label ~ ': the tier' if tier_label else 'The tier') ~ ' you assigned to this source, valued in Settings.',
+            ('“' ~ tier_text ~ '”: the tier' if tier_text else 'The tier') ~ ' you assigned to this source, valued in Settings.',
             breakdown.tier.raw_score|default(item.tier_score), breakdown.tier.weight|default(0.3)),
           ('Freshness', 'Automatic', 'clock',
             'From the publish time: 100 when new, falling to 0 after 48 hours.',

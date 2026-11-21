@@ -7,6 +7,24 @@ from pydantic import BaseModel, Field
 # Kinds of source, so views can group them (e.g. what competitors publish)
 SOURCE_CATEGORIES = ["Vendor", "Competitor", "Regulator", "Media", "Research", "Other"]
 
+# What each source tier means, as shown in the app (the keys are what config.yaml stores)
+TIER_LABELS = {"tier_1": "Primary", "tier_2": "Established", "tier_3": "Other"}
+TIER_HINTS = {
+    "tier_1": "Official and first-hand: regulators, vendors' own news, leading research",
+    "tier_2": "Reputable media and firms",
+    "tier_3": "Aggregators and sites found by search",
+}
+
+
+def tier_label(tier: str) -> str:
+    """"tier_1" -> "Primary"; an unknown key is shown as is, made readable ("tier_9" -> "Tier 9")."""
+    return TIER_LABELS.get(tier or "", (tier or "").replace("_", " ").capitalize())
+
+DEFAULT_MAX_AGE_DAYS = 7
+
+# Languages the AI can write in (summaries, rationales, overviews, briefs, proposals). Tags stay as configured
+OUTPUT_LANGUAGES = ["English", "French", "German", "Dutch"]
+
 
 class RSSSource(BaseModel):
     """A feed, or a web page listing articles (its advertised feed or its article links are used)."""
@@ -15,6 +33,7 @@ class RSSSource(BaseModel):
     tier: str = "tier_2"
     category: str = ""
     enabled: bool = True   # off: kept in the list but not fetched
+    max_age_days: Optional[int] = Field(default=None, ge=1, le=365)   # None: AppConfig.max_age_days
 
 class SearchQuerySource(BaseModel):
     query: str
@@ -22,6 +41,7 @@ class SearchQuerySource(BaseModel):
     tier: str = "tier_2"   # no longer used: results get their site's tier (see IngestionPipeline.fetch_duckduckgo_items)
     max_results: int = 5
     enabled: bool = True
+    max_age_days: Optional[int] = Field(default=None, ge=1, le=365)   # None: AppConfig.max_age_days
 
 class SourcesConfig(BaseModel):
     rss: List[RSSSource] = Field(default_factory=list)
@@ -107,8 +127,12 @@ class AppConfig(BaseModel):
     schedule: ScheduleConfig = Field(default_factory=ScheduleConfig)
     weights: WeightsConfig = Field(default_factory=WeightsConfig)
     tiers: Dict[str, int] = Field(default_factory=lambda: {"tier_1": 100, "tier_2": 70, "tier_3": 40})
-    max_age_hours: int = Field(default=48, ge=1)   # articles older than this are skipped; recency decays to 0 at this age
+    # Freshness (the recency score) falls from 100 to 0 over this many hours
+    max_age_hours: int = Field(default=48, ge=1)
+    # Articles older than this are skipped, unless their source sets its own max age
+    max_age_days: int = Field(default=DEFAULT_MAX_AGE_DAYS, ge=1, le=365)
     interest_profile: str = ""
+    output_language: str = "English"   # one of OUTPUT_LANGUAGES
     themes: List[str] = Field(default_factory=list)
     industries: List[str] = Field(default_factory=list)
     sources: SourcesConfig = Field(default_factory=SourcesConfig)

@@ -37,7 +37,7 @@ flowchart LR
 | Web UI | `aidwatch/web/` (app, one router per area in `routes/`), `templates/`, `static/` | Feed with filters and full-text search, Runs page (live progress, next run, history), Settings |
 | Auth | `aidwatch/auth.py` | Signed session cookie. Visitors read; the admin can also run and configure |
 | Scheduler | `aidwatch/scheduler.py` | Daily cron and manual runs, one at a time, with live progress |
-| Pipeline | `aidwatch/ingest.py`, `parser.py` | Collect, clean URLs, drop items older than 48h, dedupe, extract text, analyze with the LLM, score, store |
+| Pipeline | `aidwatch/ingest.py`, `parser.py` | Collect, clean URLs, drop items older than their source's max age (7 days by default), dedupe, extract text, analyze with the LLM, score, store |
 | LLM | `aidwatch/llm/` | Gemini first, Ollama if Gemini fails. Structured output: title, summary, theme, industry, relevance and its rationale, client implication, eminence angle, content type, entities |
 | Scoring | `aidwatch/scorer.py` | Weighted 0–100: source tier + LLM relevance + recency |
 | Topic briefs | `aidwatch/topic_brief.py`, `templates/brief.html` | On-demand cited brief (summary, key facts, talking points) from the feed's current filters, stored in `topic_briefs`, Markdown export |

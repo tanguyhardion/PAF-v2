@@ -142,6 +142,19 @@ def _run_locked(triggered_by: str, jobs: tuple) -> None:
     finally:
         _finish()
 
+def schedule_timezone() -> str:
+    """The time zone the daily run time is read in: SCHEDULE_TIMEZONE (e.g. Europe/Paris) when set, otherwise the
+    server's own zone (what APScheduler uses then)."""
+    configured = os.getenv("SCHEDULE_TIMEZONE", "").strip()
+    if configured:
+        return configured
+    try:
+        from tzlocal import get_localzone_name
+        return get_localzone_name() or "server time"
+    except Exception:
+        return datetime.now().astimezone().tzname() or "server time"
+
+
 def _cron(hour: int, minute: int) -> CronTrigger:
     # SCHEDULE_TIMEZONE (e.g. Europe/Paris) fixes the run time whatever the server's clock zone is
     return CronTrigger(hour=hour, minute=minute, timezone=os.getenv("SCHEDULE_TIMEZONE", "").strip() or None)

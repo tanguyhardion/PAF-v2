@@ -97,6 +97,7 @@ def run_tests():
 
     # 10. Prospects: one open draft per company, follow-up, CSV, citations, languages, exclusions, tenders
     test_prospect_followup(cfg, test_db)
+    test_settings_cleanup()
 
     # 11. Deployment hardening
     test_security(dummy_item)
@@ -916,6 +917,23 @@ def test_dates_and_sources(cfg, test_db):
     signal = get_signals(company_key="beta")[0]
     assert signal["source_url"].endswith("beta-new") and signal["date_source"] == "search"
     delete_company("beta")
+    # Each source keeps articles up to its own max age: 7 days by default, here 10 for the first source
+    assert ncfg.max_age_days == 7 and ncfg.sources.rss[0].max_age_days is None
+    longer = ncfg.model_copy(deep=True)
+    longer.sources.rss = longer.sources.rss[:1]
+    longer.sources.rss[0].max_age_days = 10
+    longer.sources.search_queries = []
+    saved = ingest.extract_article
+    try:
+        ingest.extract_article = lambda url, fallback_snippet="": ("Old text " * 20, None)
+        again = ingest.IngestionPipeline(longer, db_path=test_db, llm=FakeLLM())
+        again.fetch_rss_items = fake_rss
+        assert again.run_pipeline(triggered_by="test")["items_ingested"] == 1   # the 9-day-old article
+    finally:
+        ingest.extract_article = saved
+    from aidwatch.config import tier_label
+    assert tier_label("tier_1") == "Primary" and tier_label("tier_9") == "Tier 9"
+
     print("✔ Dates and sources verified (article date wins, publishers credited, caps, taxonomy, failures logged).")
 
 
@@ -1078,7 +1096,7 @@ def test_proposal_usefulness(cfg, test_db):
     # Through the web app: the Brief button posts the feed's filters and opens the brief
     saved_client = topic_brief.LLMClient
     try:
-        topic_brief.LLMClient = lambda: BriefLLM({**answer, "title": "Web brief"})
+        topic_brief.LLMClient = lambda **kw: BriefLLM({**answer, "title": "Web brief"})
         made = client.post("/briefs", data={"query": "Zephyrquant", "period": "7d", "theme": "all", "min_score": "50"},
                            headers=same_site, follow_redirects=False)
         assert made.status_code == 303 and made.headers["location"].startswith("/briefs/"), made.headers
@@ -1351,6 +1369,80 @@ def test_prospect_followup(cfg, test_db):
     delete_company("lux-bank")
     assert get_company_followup("lux-bank") is None and not get_proposals(company_key="lux-bank")
     print("✔ Prospects verified (one open draft, follow-up, not a fit, CSV, citations, languages, exclusions, tenders).")
+
+
+
+def test_settings_cleanup():
+    """Max age per source, output language, readable tiers, the schedule's time zone."""
+    from starlette.datastructures import FormData
+    from aidwatch.llm import LLMClient
+    from aidwatch.llm.base import language_note
+    from aidwatch.scheduler import schedule_timezone
+    from aidwatch.web.routes.settings import config_from_form
+
+    form = FormData([("schedule_time", "07:00"), ("max_age_days", "10"), ("output_language", "French"),
+                     ("rss_name[]", "CSSF"), ("rss_url[]", "https://cssf.example/feed"), ("rss_tier[]", "tier_1"),
+                     ("rss_max_age[]", "30"),
+                     ("rss_name[]", "Blog"), ("rss_url[]", "https://blog.example/feed"), ("rss_tier[]", "tier_3"),
+                     ("rss_max_age[]", ""),
+                     ("query_name[]", "Q"), ("query_string[]", "AI Act"), ("query_tier[]", "tier_3"),
+                     ("query_max[]", "5"), ("query_max_age[]", "3")])
+    built = config_from_form(form)
+    assert built.max_age_days == 10 and built.output_language == "French"
+    assert [r.max_age_days for r in built.sources.rss] == [30, None]
+    assert built.sources.search_queries[0].max_age_days == 3
+    assert config_from_form(FormData([("schedule_time", "07:00"), ("output_language", "Klingon")])).output_language == "English"
+    assert config_from_form(FormData([("schedule_time", "07:00")])).max_age_days == 7
+
+    # The chosen language reaches every prompt through its reminder; English adds nothing
+    class Capture:
+        name = "fake"
+
+        def is_configured(self):
+            return True
+
+        def analyze(self, inputs, **task):
+            self.inputs = inputs
+            return {"ok": True}
+
+    provider = Capture()
+    LLMClient([provider], output_language="German").structured(None, None, {"x": "1"})
+    assert "in German" in provider.inputs["reminder"] and "exactly as listed" in provider.inputs["reminder"]
+    LLMClient([provider]).analyze_item("T", "body", "S", "profile", ["A"], ["B"])
+    assert provider.inputs["reminder"] == "" and language_note("English") == ""
+
+    tz = schedule_timezone()
+    assert tz
+    saved = os.environ.get("SCHEDULE_TIMEZONE")
+    os.environ["SCHEDULE_TIMEZONE"] = "Europe/Luxembourg"
+    try:
+        assert schedule_timezone() == "Europe/Luxembourg"
+    finally:
+        os.environ.pop("SCHEDULE_TIMEZONE")
+        if saved is not None:
+            os.environ["SCHEDULE_TIMEZONE"] = saved
+
+    # The Settings page shows them
+    from fastapi.testclient import TestClient
+    from aidwatch import main
+    saved_env = {k: os.environ.get(k) for k in ("SESSION_SECRET", "ADMIN_PASSWORD")}
+    os.environ.update(SESSION_SECRET="s" * 40, ADMIN_PASSWORD="a-much-longer-passphrase")
+    try:
+        client = TestClient(main.app, base_url="http://testserver")
+        same_site = {"origin": "http://testserver"}
+        client.post("/login", data={"username": "admin", "password": "a-much-longer-passphrase"}, headers=same_site)
+        page = client.get("/settings").text
+        for text in ("Default max article age (days)", "Freshness window (hours)", 'name="rss_max_age[]"',
+                     'name="query_max_age[]"', "Language the AI writes in", f"24-hour time, {tz}", ">Primary<",
+                     "Reputable media and firms"):
+            assert text in page, text
+    finally:
+        for key, value in saved_env.items():
+            os.environ.pop(key, None)
+            if value is not None:
+                os.environ[key] = value
+    print("✔ Settings cleanup verified (max age per source, output language, tier names, time zone).")
+
 
 
 if __name__ == "__main__":

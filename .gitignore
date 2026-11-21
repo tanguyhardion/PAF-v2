@@ -224,3 +224,4 @@ __marimo__/
 *.db-wal
 *.db-shm
 config.yaml.bak
+_site/

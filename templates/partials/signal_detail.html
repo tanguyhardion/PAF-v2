@@ -4,7 +4,7 @@
   Needs `item` and `breakdown` (its parsed score breakdown); admins also get the review controls.
 #}
 {% from "partials/score.html" import ring, band %}
-{% from "macros/dates.html" import published, provenance_chips %}
+{% from "macros/dates.html" import published, provenance_chips with context %}
 {% from "macros/share.html" import copy_button %}
 {% set permalink = (request.base_url|string).rstrip('/') ~ signal_path(item.id) %}
 {% set mentions = item.entities|entities %}

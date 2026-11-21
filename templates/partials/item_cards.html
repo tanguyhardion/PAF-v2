@@ -4,11 +4,20 @@
   Needs `items`, `sort`, `offset`, `prev_day` (the day heading the previous page ended on) and `more_url`.
 #}
 {% from "partials/score.html" import ring %}
-{% from "macros/dates.html" import published, provenance_chips %}
+{% from "macros/dates.html" import published, provenance_chips with context %}
 {% from "macros/signal.html" import rationale %}
 {% macro source_mark(name) -%}
   {% set idx = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'.find((name or '?')[0]|upper) %}
   <span class="source-mark" style="--h: {{ ((idx if idx >= 0 else 7) * 37 + (name or '')|length * 53) % 360 }}" aria-hidden="true">{{ (name or '?')[0]|upper }}</span>
+{%- endmacro %}
+
+{# What a card does when clicked: open the detail view (htmx), or on the static site (static_site.py), the signal's
+   own page. The data-* values let static/js/static-site.js filter and sort the cards without a server. #}
+{% macro card_attrs(item) -%}
+  {% if static_export %}data-href="{{ signal_path(item.id) }}"{% else %}hx-get="/items/{{ item.id }}" hx-target="#modal-container" hx-swap="innerHTML"{% endif %}
+  data-card data-theme="{{ item.theme }}" data-industry="{{ item.industry }}" data-score="{{ item.total_score|round|int }}"
+  data-day="{{ item.ingested_date }}" data-published="{{ item.published_at if item.date_source != 'unknown' }}"
+  data-text="{{ [item.title, item.summary, item.source_name, item.theme, item.industry, item.entities or '']|join(' ')|lower }}"
 {%- endmacro %}
 
 {# Review status, shown to admins only (rejected signals never reach the feed) #}
@@ -38,7 +47,7 @@
       {# Featured: top-scoring signal #}
       <div class="card-enter card-featured p-6 rounded-3xl card card-interactive cursor-pointer"
            style="animation-delay: {{ delay }}ms"
-           hx-get="/items/{{ item.id }}" hx-target="#modal-container" hx-swap="innerHTML">
+           {{ card_attrs(item) }}>
         <div class="flex items-start gap-5">
           <div class="flex flex-col items-center gap-1 pt-0.5">
             {{ ring(item.total_score, size='lg', title='Overall score out of 100: a weighted mix of AI relevance, source tier and freshness. Click for the breakdown.') }}
@@ -67,7 +76,7 @@
       {# Standard #}
       <div class="card-enter p-5 rounded-2xl card card-interactive cursor-pointer"
            style="animation-delay: {{ delay }}ms"
-           hx-get="/items/{{ item.id }}" hx-target="#modal-container" hx-swap="innerHTML">
+           {{ card_attrs(item) }}>
         <div class="flex items-start gap-4">
           <div class="pt-0.5">
             {{ ring(item.total_score, title='Overall score out of 100: a weighted mix of AI relevance, source tier and freshness. Click for the breakdown.') }}
@@ -95,7 +104,7 @@
       {# Compact: low-scoring signal #}
       <div class="card-enter px-5 py-3 rounded-2xl card card-interactive cursor-pointer"
            style="animation-delay: {{ delay }}ms"
-           hx-get="/items/{{ item.id }}" hx-target="#modal-container" hx-swap="innerHTML">
+           {{ card_attrs(item) }}>
         <div class="flex items-center gap-3.5">
           {{ ring(item.total_score, title='Overall score out of 100. Click for the breakdown.') }}
           <div class="flex-1 min-w-0">

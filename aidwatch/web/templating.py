@@ -224,6 +224,10 @@ templates.env.globals.update({
     "signal_path": signal_path,
     # Why a signal was rejected: key -> label (the menu leaves out the bulk action's "low_score")
     "reject_reasons": REJECT_REASONS,
+    # True only while static_site.py renders the read-only site: no server behind the pages, so no htmx calls
+    "static_export": False,
+    "static_note": "",   # shown in the static site's footer: what the data is
+    "static_built": "",  # when the static site was built, e.g. "21 Nov 2026"
     # Source tiers as shown in the app: key -> name, key -> what it is for
     "tier_labels": TIER_LABELS,
     "tier_hints": TIER_HINTS,

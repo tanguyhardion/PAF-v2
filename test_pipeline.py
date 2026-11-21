@@ -102,6 +102,9 @@ def run_tests():
     # 11. Deployment hardening
     test_security(dummy_item)
 
+    # 12. Static copy of the visitor pages (GitHub Pages), last: it switches the app to its own database
+    test_static_site()
+
     # Clean up test db
     for suffix in ("", "-wal", "-shm"):
         if os.path.exists(test_db + suffix):
@@ -1442,6 +1445,49 @@ def test_settings_cleanup():
             if value is not None:
                 os.environ[key] = value
     print("✔ Settings cleanup verified (max age per source, output language, tier names, time zone).")
+
+
+
+
+def test_static_site():
+    """The read-only static site: visitor pages saved as files, links under the site's path, no server calls."""
+    import tempfile
+    from pathlib import Path
+    from aidwatch import static_site
+    from aidwatch.web.templating import templates
+
+    assert static_site.page_file("/") == "index.html" and static_site.page_file("/feed?period=all") == "feed/index.html"
+    assert static_site.page_file("/?id=4") == "overview/4/index.html"
+    assert static_site.page_file("/signal/7") == "signal/7/index.html"
+    assert static_site.site_link("/feed?query=AI+Act&period=all", "/PAF-v2/") == "/PAF-v2/feed/?query=AI+Act&period=all"
+    assert static_site.site_link("/static/css/base.css?v=1", "/PAF-v2/") == "/PAF-v2/static/css/base.css?v=1"
+    assert static_site.site_link("/signal/3", "/x/") == "/x/signal/3/" and static_site.site_link("https://a.b/c", "/x/") == "https://a.b/c"
+
+    out = Path(tempfile.mkdtemp()) / "site"
+    counts = static_site.build(str(out), "/PAF-v2/", "https://example.github.io/PAF-v2/")
+    assert counts["signals"] == len(static_site.DEMO_SIGNALS) and counts["overviews"] == 1
+    home, feed_page = (out / "index.html").read_text(), (out / "feed" / "index.html").read_text()
+    signal = (out / "signal" / "1" / "index.html").read_text()
+    assert (out / ".nojekyll").exists() and (out / "static" / "js" / "static-site.js").exists()
+    assert "Supervisors turn to AI inventories" in home and "css/prose.css" in home and 'class="cite"' in home
+    assert 'href="/PAF-v2/feed/"' in home and 'href="/PAF-v2/signal/1/"' in home
+    # No server behind the pages: no htmx calls, no Brief, no login; cards carry what the browser filters on
+    for page in (home, feed_page, signal):
+        assert "hx-get=" not in page and "hx-post=" not in page and "Log in" not in page and "/login" not in page
+        assert "js/static-site.js" in page, "script"
+        assert "fictional demo data" in page, "note"
+        assert "ago</span>" not in page, "age"
+    assert feed_page.count("data-card ") == len(static_site.DEMO_SIGNALS) and 'data-href="/PAF-v2/signal/' in feed_page
+    assert "Writing brief" not in feed_page and 'data-count-label' in feed_page
+    assert 'data-copy="https://example.github.io/PAF-v2/signal/1"' in signal
+    # The app is left as it was, and an unrelated folder is never wiped
+    assert templates.env.globals["static_export"] is False
+    try:
+        static_site.build(str(Path(__file__).parent))
+        raise AssertionError("must refuse to replace a folder that is not an earlier build")
+    except RuntimeError as e:
+        assert "not an earlier build" in str(e)
+    print("✔ Static site verified (pages, links under the site path, no server calls, demo data).")
 
 
 

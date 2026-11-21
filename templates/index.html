@@ -20,7 +20,9 @@
   <!-- Intelligence Feed -->
   <div class="space-y-4">
     <!-- Filter Bar -->
-    <form id="filter-form" action="/feed" method="get" hx-get="/items" hx-target="#items-container" hx-indicator="#items-skeleton" hx-trigger="change, keyup delay:300ms from:#search-input, review-changed from:body"
+    {# On the static site (static_site.py) there is no server: static/js/static-site.js filters the cards instead #}
+    <form id="filter-form" action="/feed" method="get"
+          {% if not static_export %}hx-get="/items" hx-target="#items-container" hx-indicator="#items-skeleton" hx-trigger="change, keyup delay:300ms from:#search-input, review-changed from:body"{% endif %}
           class="flex flex-col md:flex-row md:items-center gap-2">
       <!-- Full-Text Search -->
       {# Enter in the search box submits with this first button (a plain reload of /feed with the filters),
@@ -39,11 +41,13 @@
         {{ dropdown("min_score", score_thresholds, filters.min_score, label="Score") }}
         {{ dropdown("sort", sorts, filters.sort, label="Sort") }}
         {# Writes a cited brief from the signals these filters show (topic_brief.py); a plain post, as it takes a while #}
+        {% if not static_export %}
         <button type="submit" formaction="/briefs" formmethod="post" data-busy-label="Writing brief…"
                 class="inline-flex items-center gap-2 h-9 px-4 text-[13px] font-semibold rounded-full bg-brand hover:bg-brand-hover text-black transition-colors disabled:opacity-60 disabled:cursor-wait"
                 title="Write a brief from the signals shown: summary, key facts and talking points, each with its sources">
           <i data-lucide="file-text" class="w-4 h-4"></i><span>Brief</span>
         </button>
+        {% endif %}
       </div>
     </form>
 
@@ -64,6 +68,12 @@
     <div id="items-container" class="animate-pulse-on-load">
       {% include "partials/item_list.html" %}
     </div>
+    {% if static_export %}
+    <div id="static-empty" hidden class="py-16 px-6 text-center rounded-3xl card">
+      <p class="text-base font-semibold text-fg">No items match your filters</p>
+      <p class="text-sm text-fg-3 mt-1 max-w-sm mx-auto">Try other keywords, a different theme or industry, or a lower minimum score.</p>
+    </div>
+    {% endif %}
   </div>
 </div>
 {% endblock %}

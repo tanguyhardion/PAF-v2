@@ -4,6 +4,10 @@
 #}
 {% if items %}
   <div class="flex flex-wrap items-center gap-2 mb-3 px-1 text-[13px] text-fg-3 animate-fade-in">
+    {% if static_export %}
+    {# Filled in by static/js/static-site.js as the filters change #}
+    <span data-count-label><span class="font-mono font-medium text-fg-2">{{ stats.total }}</span> signals</span>
+    {% else %}
     <span class="font-mono font-medium text-fg-2">{{ stats.total }}</span> signal{{ 's' if stats.total != 1 }}
     {% if stats.top %}
       <span class="text-fg-4">·</span>
@@ -12,6 +16,7 @@
     {% if stats.first_published %}
     <span class="text-fg-4">·</span>
     <span>published <span class="font-mono">{{ stats.first_published|pub_date }}</span> → <span class="font-mono">{{ stats.last_published|pub_date }}</span></span>
+    {% endif %}
     {% endif %}
   </div>
   {% include "partials/item_cards.html" %}

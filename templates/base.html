@@ -20,6 +20,7 @@
   <link rel="stylesheet" href="{{ static("css/base.css") }}">
   <link rel="stylesheet" href="{{ static("css/components.css") }}">
   <link rel="stylesheet" href="{{ static("css/controls.css") }}">
+  <link rel="stylesheet" href="{{ static("css/prose.css") }}">
   <link rel="stylesheet" href="{{ static("css/pages.css") }}">
   <script src="{{ static("js/htmx.min.js") }}"></script>
   <script src="{{ static("js/lucide.min.js") }}"></script>
@@ -114,7 +115,7 @@
              hx-trigger="every 2s, run-status-refresh">
           {% with status = run_status() %}{% include "partials/run_button.html" %}{% endwith %}
         </div>
-        {% elif active_page != 'login' %}
+        {% elif active_page != 'login' and not static_export %}
         <a href="/login?next={{ request.url.path | urlencode }}"
            class="inline-flex items-center gap-2 h-9 px-4 whitespace-nowrap text-[13px] font-medium rounded-full text-fg-2 bg-ink/5 hover:bg-ink/10 hover:text-fg transition-colors">
           <i data-lucide="log-in" class="w-4 h-4"></i>
@@ -130,10 +131,12 @@
     {% block content %}{% endblock %}
   </main>
   {% if not is_admin(request) %}{% include "partials/last_updated.html" %}{% endif %}
+  {% if static_export %}<p class="pb-6 -mt-2 text-center text-xs text-fg-4">{{ static_note }}</p>{% endif %}
 
   <!-- Modal Target -->
   <div id="modal-container"></div>
 
+  {% if static_export %}<script src="{{ static("js/static-site.js") }}"></script>{% endif %}
   <script src="{{ static("js/app.js") }}"></script>
   {% block scripts %}{% endblock %}
 </body>

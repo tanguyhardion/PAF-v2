@@ -1,7 +1,10 @@
 {# Visitors' view of the pipeline (the Runs page is admin only): when the feed last got new signals #}
 {% set updated = last_feed_update() %}
 <footer class="py-4 text-center text-xs text-fg-4">
-  {% if updated %}
+  {% if static_export %}
+    {# A static copy (static_site.py): its date, as an age would go stale #}
+    Snapshot of {{ static_built }}
+  {% elif updated %}
     Last updated <span title="{{ updated | datetime }}">{{ updated | age }}</span>
   {% else %}
     Not updated yet

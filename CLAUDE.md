@@ -80,6 +80,13 @@ The goal is to give the team current, sourced facts for eminence and proposals, 
   - **Time zone:** the schedule's time zone is shown on Settings and Runs (`scheduler.schedule_timezone`).
   - **Output language:** `output_language` (`config.OUTPUT_LANGUAGES`) reaches every prompt through `{reminder}` (`llm.base.language_note`). Tags stay as configured.
 
+**Static preview on GitHub Pages** (21 Nov 2026)
+- **Build:** `aidwatch/static_site.py` renders the visitor pages through the app (TestClient) with the `static_export` template flag, then saves them as files under `--base`. Templates check `static_export` to drop htmx calls, the Brief button, the login link and relative ages.
+- **Browser side:** `static/js/static-site.js` filters and sorts the Feed's cards (`data-*` attributes from `item_cards.html`) and makes cards link to `signal/<id>/`.
+- **Deploy:** `.github/workflows/pages.yml` publishes demo data on each push to `main`. Pages must be set to "GitHub Actions" in the repository settings.
+- **Macros:** templates that import `macros/dates.html` do so `with context`, so the flag is seen.
+- **Fix:** `static/css/prose.css` restores the Overview and brief text styles. They had lived in `digest.css` and were lost when the Digest was removed in Batch 5.
+
 ## Waiting for the user's decision
 
 These drafts were presented to the user on 20 Nov 2026 and have not been applied yet. (The interest profile was applied on 20 Nov 2026, with the markets Luxembourg, France, Belgium and Germany; the UK was dropped later that day.)

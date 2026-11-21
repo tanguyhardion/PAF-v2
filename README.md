@@ -143,6 +143,14 @@ uv pip compile requirements.txt -o requirements.lock --python-version 3.13
 
 ---
 
+## Static preview on GitHub Pages
+
+`.github/workflows/pages.yml` publishes a read-only copy of the visitor pages on every push to `main`: the Overview, the Feed and each signal's page. It runs without the Python backend, so there is no login, no runs, no review, no briefs and no prospects. The Feed's filters still work, in the browser (`static/js/static-site.js`), and cards open the signal's page instead of the detail view.
+
+- **One-time setup:** in the repository, Settings > Pages > Build and deployment > Source: **GitHub Actions**.
+- **Data:** fictional demo signals and one overview (`aidwatch/static_site.py`), so nothing from the real database is made public.
+- **Build it yourself:** `python -m aidwatch.static_site --out _site --base /PAF-v2/`. Add `--db copy-of-aidwatch.db` to publish a snapshot of real data instead. Only signals that were not rejected and published overviews are included. Use a copy of the database, as the build adds any missing columns.
+
 ## Changing the UI styles
 
 Styles and scripts are plain files, loaded by `templates/base.html`:
@@ -152,7 +160,7 @@ Styles and scripts are plain files, loaded by `templates/base.html`:
 | `static/css/base.css` | Fonts, theme tokens (light/dark colors), page chrome, shared animations |
 | `static/css/components.css` | Cards, chips, score visuals, tabs and sliding pills, text fields, the sticky action bar |
 | `static/css/controls.css` | Form controls: the dropdown, date and time pickers, number steppers, sliders, checkboxes |
-| `static/css/pages.css` | Page-specific rules |
+| `static/css/prose.css`, `static/css/pages.css` | Overview and brief text with citations; page-specific rules |
 | `static/js/app.js` | App-wide behavior: pills, theme toggle, icons, Run now refresh, `data-autosubmit` |
 | `static/js/controls.js` | Upgrades native form controls into the styled ones (see `templates/macros/controls.html`) |
 | `static/js/pages/*.js` | One script per page that needs one |

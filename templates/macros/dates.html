@@ -1,8 +1,8 @@
 {#
   Publication date of a signal, the one way every page shows it. Import with:
-    {% from "macros/dates.html" import published, provenance_chips %}
+    {% from "macros/dates.html" import published, provenance_chips with context %}
 
-  published(item, admin)         "2026-11-18 · 2d ago", or "Date unknown". Admins see in the tooltip where the
+  published(item, admin)         "2026-11-18 · 2d ago" (no age on the static site, where it would go stale), or "Date unknown". Admins see in the tooltip where the
                                  date came from (the article, the feed or a search engine) and when it was found.
   provenance_chips(item)         "Resurfaced" when the article is much older than when it was found,
                                  "Discovered" when web search found it on a site that is not a configured source.
@@ -12,7 +12,7 @@
   {%- if item.date_source == 'unknown' -%}
     <span class="font-mono whitespace-nowrap" title="The article gives no publication date{% if admin and item.found_at %} · found {{ item.found_at | pub_date }}{% endif %}">Date unknown</span>
   {%- else -%}
-    <span class="font-mono whitespace-nowrap" title="Published {{ item.published_at | pub_date }}{% if admin %}{{ item | date_origin }}{% endif %}">{{ item.published_at | pub_date }} · {{ item.published_at | age }}</span>
+    <span class="font-mono whitespace-nowrap" title="Published {{ item.published_at | pub_date }}{% if admin %}{{ item | date_origin }}{% endif %}">{{ item.published_at | pub_date }}{% if not static_export %} · {{ item.published_at | age }}{% endif %}</span>
   {%- endif -%}
 {%- endmacro %}
 

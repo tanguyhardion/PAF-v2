@@ -189,6 +189,18 @@ def test_newsletter(item_id, other_id, today):
     assert issue["status"] == "final" and markdown.startswith("# Weekly watch #1")
     assert "Hello team." in markdown and "Edited summary." in markdown
     assert "(https://example.com/other)" in markdown and "Autonomous Agent" not in markdown
+
+    # Exports group signals by theme, in the issue's order, numbered through the whole issue
+    from aidwatch.newsletter import group_by_theme, overview_intro
+    rows = [{"title": t, "theme": th} for t, th in (("a", "Cloud"), ("b", "AI"), ("c", "Cloud"))]
+    assert [(th, [(n, i["title"]) for n, i in e]) for th, e in group_by_theme(rows)] == \
+        [("Cloud", [(1, "a"), (2, "c")]), ("AI", [(3, "b")])]
+    theme = get_item_by_id(other_id)["theme"]
+    assert f"## {theme}\n\n### 1. [" in markdown
+    # An introduction drafted from an overview drops its citation numbers
+    assert overview_intro({"overview": "Banks adopt AI [1][2], and supervisors react [3]."}) == \
+        "Banks adopt AI, and supervisors react."
+    assert overview_intro(None) == ""
     # The signal itself is untouched by edits made in the issue
     assert get_item_by_id(other_id)["summary"] != "Edited summary."
 
@@ -637,6 +649,28 @@ def test_security(dummy_item):
         assert "Secret draft title" in client.get("/").text   # the waiting draft is pointed out to admins
         tested = client.post("/settings/sources/test", data={"kind": "feed", "rss_url[]": ""}, headers=same_site)
         assert tested.status_code == 200 and "Enter an address" in tested.text
+        # A new newsletter issue starts with an introduction drafted from the published Overview of its period
+        from aidwatch.db import delete_newsletter, get_newsletter, get_newsletters
+        assert client.post("/newsletters", data={"date_from": today, "date_to": today}, headers=same_site,
+                           follow_redirects=False).status_code == 303
+        issue = get_newsletter(get_newsletters()[0]["id"])
+        assert issue["intro"] == "Agents moved fast."
+        edit_page = client.get(f"/newsletters/{issue['id']}").text
+        assert "Draft from the Overview" in edit_page and "grouped by theme" in edit_page
+        from aidwatch.db import update_newsletter
+        update_newsletter(issue["id"], issue["title"], "Old intro", issue["items_json"])
+        client.post(f"/newsletters/{issue['id']}/intro", headers=same_site)
+        assert get_newsletter(issue["id"])["intro"] == "Agents moved fast."
+        # No overview for the period: the draft is left as it was, with a message
+        update_newsletter(issue["id"], issue["title"], "Old intro", issue["items_json"])
+        client.post("/newsletters", data={"date_from": "2001-01-01", "date_to": "2001-01-02"}, headers=same_site)
+        old = get_newsletters()[0]
+        assert old["id"] != issue["id"] and get_newsletter(old["id"])["intro"] == ""
+        msg = client.post(f"/newsletters/{old['id']}/intro", headers=same_site).text
+        assert "No published Overview covers this period" in msg
+        assert "Nothing is emailed until you press Send" in client.get("/newsletters").text
+        delete_newsletter(issue["id"])
+        delete_newsletter(old["id"])
         admin_home = client.get("/").text
         assert 'href="/prospects"' in admin_home and 'href="/runs"' in admin_home and "Last updated" not in admin_home
     finally:

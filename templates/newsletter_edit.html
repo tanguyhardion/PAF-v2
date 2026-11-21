@@ -102,13 +102,23 @@
           <input type="text" name="title" value="{{ issue.title }}" required class="field text-[15px] font-medium">
         </label>
         <label class="block text-xs text-fg-4 space-y-1.5">
-          <span>Introduction (optional, Markdown allowed)</span>
+          <span class="flex flex-wrap items-center justify-between gap-2">
+            <span>Introduction (optional, Markdown allowed)</span>
+            {% if editable %}
+            {# Its own form (below, outside this one), so the textarea's unsaved text is not posted with it #}
+            <button type="submit" form="nl-intro-form" data-confirm="Replace the introduction with one drafted from the Overview? Unsaved changes are lost."
+                    class="inline-flex items-center gap-1 text-xs font-medium text-fg-3 hover:text-fg">
+              <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>Draft from the Overview
+            </button>
+            {% endif %}
+          </span>
           <textarea name="intro" rows="4" class="field" placeholder="A few lines on what matters in this issue.">{{ issue.intro }}</textarea>
         </label>
       </div>
 
       <div class="space-y-2.5">
-        <h2 class="text-[13px] font-medium text-fg-3 px-1">In this issue · <span id="nl-count" class="font-mono">{{ items|length }}</span></h2>
+        <h2 class="text-[13px] font-medium text-fg-3 px-1">In this issue · <span id="nl-count" class="font-mono">{{ items|length }}</span>
+          <span class="font-normal text-fg-4">· grouped by theme in the email and exports, in this order</span></h2>
         <ol id="nl-included" class="space-y-2.5">
           {% for item in items %}{{ block(item) }}{% endfor %}
         </ol>
@@ -127,6 +137,7 @@
   </form>
 
   {% if editable %}
+  <form id="nl-intro-form" method="post" action="/newsletters/{{ issue.id }}/intro" class="hidden"></form>
   <!-- Approved signals of the period that are not in the issue (outside the form, so not submitted) -->
   <div class="space-y-2.5">
     <h2 class="text-[13px] font-medium text-fg-3 px-1">Approved, not included · <span id="nl-available-count" class="font-mono">{{ available|length }}</span></h2>

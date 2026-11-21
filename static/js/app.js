@@ -1,6 +1,6 @@
 /*
  * App-wide behavior, loaded on every page (templates/base.html):
- * sliding pill thumbs, the light/dark toggle, the modal, copy buttons, icon rendering after htmx swaps, and the Run now button refresh.
+ * sliding pill thumbs, the light/dark toggle, the modal, copy buttons, confirmations, icon rendering after htmx swaps, and the Run now button refresh.
  * Page-specific scripts live in static/js/pages/; form controls in static/js/controls.js.
  * (The theme is applied before first paint by a tiny inline script in base.html's <head>.)
  */
@@ -130,6 +130,13 @@
   window.addEventListener('pageshow', () => {
     document.querySelectorAll('[data-busy-label][disabled]').forEach((btn) => { btn.disabled = false; });
   });
+
+  /* ── Confirmation: a button with data-confirm asks before it submits ── */
+
+  document.addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-confirm]');
+    if (btn && !window.confirm(btn.dataset.confirm)) e.preventDefault();
+  }, true);
 
   /* ── Icons: render Lucide icons on load and in content swapped in by htmx ── */
 

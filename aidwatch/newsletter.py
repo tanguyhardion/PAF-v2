@@ -1,5 +1,8 @@
 """Newsletter issues: composed by an admin from approved signals, then exported as Markdown or HTML.
 
+Signals are grouped by theme in the exports, in the order the admin set: a theme comes where its first signal is.
+The introduction can be drafted from the published Overview that covers the issue's period.
+
 An issue stores a snapshot of each signal (title, summary, link, tags), so a later edit to the
 signal or to the issue's wording never changes what an issue said.
 
@@ -11,7 +14,9 @@ import re
 import smtplib
 from email.message import EmailMessage
 from email.utils import formatdate, make_msgid, parseaddr
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
+
+from aidwatch.citations import CITE_RE
 
 # draft: editable. final: read-only, can be sent or reopened. sent: emailed, kept as a record.
 ISSUE_STATUSES = ("draft", "final", "sent")
@@ -41,18 +46,43 @@ def issue_items(issue: Dict[str, Any]) -> List[Dict[str, Any]]:
     return items if isinstance(items, list) else []
 
 
+def group_by_theme(items: List[Dict[str, Any]]) -> List[Tuple[str, List[Tuple[int, Dict[str, Any]]]]]:
+    """[(theme, [(number, item)])]: themes in the order their first signal appears, signals keeping their order
+    inside a theme, numbered 1, 2, 3... through the whole issue."""
+    groups: Dict[str, List[Dict[str, Any]]] = {}
+    for item in items:
+        groups.setdefault(item.get("theme") or "Other", []).append(item)
+    numbered, n = [], 0
+    for theme, members in groups.items():
+        entries = []
+        for item in members:
+            n += 1
+            entries.append((n, item))
+        numbered.append((theme, entries))
+    return numbered
+
+
+def overview_intro(overview: Optional[Dict[str, Any]]) -> str:
+    """An introduction drafted from an overview: its summary paragraph, without the citation numbers (the issue
+    does not list the overview's sources)."""
+    text = (overview or {}).get("overview") or ""
+    return " ".join(CITE_RE.sub("", text).split()).replace(" .", ".").replace(" ,", ",")
+
+
 def render_markdown(issue: Dict[str, Any]) -> str:
     lines = [f"# {issue['title']}", ""]
     if issue.get("intro", "").strip():
         lines += [issue["intro"].strip(), ""]
-    for n, item in enumerate(issue_items(issue), start=1):
-        lines += [
-            f"## {n}. [{item['title']}]({item['url']})",
-            f"*{item['source']} · {item['theme']} · {item['industry']}*",
-            "",
-            item["summary"],
-            "",
-        ]
+    for theme, entries in group_by_theme(issue_items(issue)):
+        lines += [f"## {theme}", ""]
+        for n, item in entries:
+            lines += [
+                f"### {n}. [{item['title']}]({item['url']})",
+                f"*{item['source']} · {item['industry']}*",
+                "",
+                item["summary"],
+                "",
+            ]
     lines.append(f"_Signals from {issue['date_from']} to {issue['date_to']}, reviewed before publication._")
     return "\n".join(lines) + "\n"
 

@@ -1,6 +1,6 @@
 # AI & Data Watch (AI&D Watch)
 
-Turn market and tech intelligence into searchable knowledge and a daily digest ready for review.
+Turn market and tech intelligence into searchable knowledge ready for review.
 
 ## Features
 - **Deterministic Pre-Parsing:** Canonical URL normalization (stripping UTM tracking params), 48h recency drop window, and boilerplate-free body text extraction via `trafilatura`.
@@ -11,13 +11,12 @@ Turn market and tech intelligence into searchable knowledge and a daily digest r
 - **Structured Output Synthesis:** LangChain `with_structured_output` against a Pydantic schema for title, summary, theme, industry, and relevance scoring (0-100) with 1 retry on malformed output. For proposals, each signal also gets why it is relevant, what it means for clients, an eminence angle (a point of view to publish), its kind (news, regulation, report, deal…) and the organisations it mentions. A signal's detail view shows them; each mentioned organisation links to every signal about it.
 - **Weighted 0-100 Scoring:** Source Tier + LLM Relevance + Recency with transparent breakdown display in the UI.
 - **SQLite + FTS5:** High-performance local search engine.
-- **Daily Markdown Digest:** Aggregates top 10 items grouped by theme with direct links and executive summaries.
-- **Overview (home page):** The home page (`/`) is one AI-written article that sums up everything collected over the latest day, the last 7 or the last 30 days. Signals are grouped by theme (at most 8 per source, so one prolific source cannot fill it), the model writes a paragraph per theme, and every fact carries a numbered citation that opens the original article; the cited sources are listed beside the text. One is written after each run that brings new signals, and admins can write one for any period. Overviews are kept, so earlier ones stay readable. The full signal feed and the daily digest are on **Feed & Digest** (`/feed`).
+- **Overview (home page):** The home page (`/`) is one AI-written article that sums up everything collected over the latest day, the last 7 or the last 30 days. Signals are grouped by theme (at most 8 per source, so one prolific source cannot fill it), the model writes a paragraph per theme, and every fact carries a numbered citation that opens the original article; the cited sources are listed beside the text. One is written after each run that brings new signals, and admins can write one for any period. Overviews are kept, so earlier ones stay readable. The full signal feed is on **Feed** (`/feed`).
 - **Minimal UI:** HTMX + Tailwind CSS interface with live filters (Theme, Industry, Score, Keywords) and manual "Run Now" trigger. Filters are kept in the address, so a filtered view can be bookmarked or sent; the list loads 50 signals at a time (**Load more**).
 - **Sharing:** every signal has its own page (`/signal/<id>`). **Copy citation** copies "Title. Publisher, 18 Nov 2026. URL" for a proposal or slide; **Copy link** copies the signal's address.
 - **Topic briefs:** on the feed, search or filter, then hit **Brief**. The AI writes a summary, key facts and talking points from the best signals shown (at most 3 per source), each citing its numbered sources; a key fact without a source is dropped. Briefs are kept at `/briefs/<id>`, can be copied or downloaded as Markdown with their citations, and the same filters over the same signals reuse the stored brief. Anyone who can read the feed can write one; visitors share a limit of 10 new briefs an hour.
-- **Visitor & Admin Roles:** Anyone can browse the feed, digest and run history without logging in. Logging in as admin (`ADMIN_USERNAME` / `ADMIN_PASSWORD`, default `admin` / `admin`) unlocks "Run Now" and Settings. Set `SESSION_SECRET` so admin sessions survive restarts.
-- **Review Workflow (admin only):** Every new signal starts as *pending*. On the **Review** page (or in a signal's detail view) an admin approves or rejects it and can correct its theme and industry; the AI's original tags are kept and shown next to a manual change. A bulk action rejects pending signals below a score or approves those at or above it. Rejected signals leave the feed, and the digest of that day is rebuilt without them. The header shows how many signals are waiting, and admins see each signal's status on the feed.
+- **Visitor & Admin Roles:** Anyone can browse the feed and the overview without logging in. Logging in as admin (`ADMIN_USERNAME` / `ADMIN_PASSWORD`, default `admin` / `admin`) unlocks "Run Now" and Settings. Set `SESSION_SECRET` so admin sessions survive restarts.
+- **Review Workflow (admin only):** Every new signal starts as *pending*. On the **Review** page (or in a signal's detail view) an admin approves or rejects it and can correct its theme and industry; the AI's original tags are kept and shown next to a manual change. A bulk action rejects pending signals below a score or approves those at or above it. Rejected signals leave the feed. The header shows how many signals are waiting, and admins see each signal's status on the feed.
 - **Newsletter (admin only):** On the **Newsletter** page, create an issue for a date range. It starts with every approved signal of the period; reorder, remove or re-add signals, reword titles and summaries, add an introduction, and save it as a draft. Preview it, export it as Markdown or email-ready HTML, and mark it as final. A final issue can be emailed to the recipients listed in Settings over SMTP (`SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURITY`, `SMTP_USER`, `SMTP_PASSWORD`, `MAIL_FROM` in `.env`): send yourself a test first, then send it once. Each recipient gets their own message, and a sent issue is kept as a read-only record of who received it. Nothing is sent automatically.
 - **No external assets:** Tailwind CSS, htmx, Lucide and the Geist fonts are served from `static/`, so the UI works without internet access.
 
@@ -131,7 +130,7 @@ What to know:
 - **One instance only.** The scheduler and the "one run at a time" lock are in the app's memory. Do not run several workers or replicas, or the daily run happens once per copy.
 - **Health check:** `GET /healthz` returns 200 when the app and its database answer.
 - **Outbound access needed:** the configured news sources, DuckDuckGo, `generativelanguage.googleapis.com` (Gemini) and the SMTP relay. Set `HTTPS_PROXY` / `NO_PROXY` if traffic goes through a company proxy.
-- **Protections built in:** form posts from other sites are refused, five wrong passwords block that address for 15 minutes, article text shown in the digest cannot inject markup, and pages carry a content security policy.
+- **Protections built in:** form posts from other sites are refused, five wrong passwords block that address for 15 minutes, article text shown on pages cannot inject markup, and pages carry a content security policy.
 - **The proxy must send `X-Forwarded-For`.** Wrong passwords are counted per visitor address, taken from the entry the proxy adds. Without that header every visitor counts as the proxy, and five wrong passwords from anyone block all logins for 15 minutes. If the proxy's address is fixed, set `FORWARDED_ALLOW_IPS` to it.
 - **Article links stay on the public internet.** Links found in feeds and search results are not read when they point to an internal address, so a feed cannot make the server publish a page from the company network. Set `ALLOW_INTERNAL_URLS=1` to watch an intranet source. Every download has a time limit, so a source that stops answering cannot block the daily run.
 - **Not included:** company single sign-on (there is one shared admin account) and multi-user roles.
@@ -153,7 +152,7 @@ Styles and scripts are plain files, loaded by `templates/base.html`:
 | `static/css/base.css` | Fonts, theme tokens (light/dark colors), page chrome, shared animations |
 | `static/css/components.css` | Cards, chips, score visuals, tabs and sliding pills, text fields, the sticky action bar |
 | `static/css/controls.css` | Form controls: the dropdown, date and time pickers, number steppers, sliders, checkboxes |
-| `static/css/digest.css`, `static/css/pages.css` | Digest typography; page-specific rules |
+| `static/css/pages.css` | Page-specific rules |
 | `static/js/app.js` | App-wide behavior: pills, theme toggle, icons, Run now refresh, `data-autosubmit` |
 | `static/js/controls.js` | Upgrades native form controls into the styled ones (see `templates/macros/controls.html`) |
 | `static/js/pages/*.js` | One script per page that needs one |

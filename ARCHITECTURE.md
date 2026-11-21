@@ -1,6 +1,6 @@
 # Architecture
 
-AI & Data Watch collects market and tech news, has an LLM summarize, classify and score each item, stores the results, and serves a searchable feed plus a daily top-10 digest.
+AI & Data Watch collects market and tech news, has an LLM summarize, classify and score each item, stores the results, and serves a searchable feed, a reviewed overview and on-demand briefs.
 
 ## Current: single Python app
 
@@ -12,17 +12,15 @@ flowchart LR
     Admin(["Admin (logged in)"]) --> UI
 
     subgraph App["FastAPI app (Python)"]
-        UI["Web UI<br/>Jinja + HTMX + Tailwind<br/>Feed, Digest, Runs, Settings"]
+        UI["Web UI<br/>Jinja + HTMX + Tailwind<br/>Feed, Overview, Runs, Settings"]
         Auth["Session auth<br/>admin vs visitor"]
         Sched["APScheduler<br/>daily cron + Run now"]
         Pipe["Ingestion pipeline"]
         LLM["LLM client<br/>provider fallback"]
-        Digest["Digest generator"]
         UI --> Auth
         UI -- "Run now" --> Sched
         Sched --> Pipe
         Pipe --> LLM
-        Pipe --> Digest
     end
 
     Pipe -- "fetch" --> Sources["RSS feeds<br/>DuckDuckGo search<br/>article pages"]
@@ -30,20 +28,18 @@ flowchart LR
     LLM -- "fallback" --> Ollama["Ollama<br/>local models"]
     UI --> DB
     Pipe --> DB
-    Digest --> DB
-    DB[("SQLite + FTS5<br/>or Postgres / Supabase<br/>items, digests, ingestion_runs")]
+    DB[("SQLite + FTS5<br/>or Postgres / Supabase<br/>items, ingestion_runs")]
     UI -- "read / write" --> Cfg["config.yaml<br/>schedule, weights, sources,<br/>themes, interest profile"]
 ```
 
 | Part | Where | What it does |
 |---|---|---|
-| Web UI | `aidwatch/web/` (app, one router per area in `routes/`), `templates/`, `static/` | Feed with filters and full-text search, digest, Runs page (live progress, next run, history), Settings |
+| Web UI | `aidwatch/web/` (app, one router per area in `routes/`), `templates/`, `static/` | Feed with filters and full-text search, Runs page (live progress, next run, history), Settings |
 | Auth | `aidwatch/auth.py` | Signed session cookie. Visitors read; the admin can also run and configure |
 | Scheduler | `aidwatch/scheduler.py` | Daily cron and manual runs, one at a time, with live progress |
 | Pipeline | `aidwatch/ingest.py`, `parser.py` | Collect, clean URLs, drop items older than 48h, dedupe, extract text, analyze with the LLM, score, store |
 | LLM | `aidwatch/llm/` | Gemini first, Ollama if Gemini fails. Structured output: title, summary, theme, industry, relevance and its rationale, client implication, eminence angle, content type, entities |
 | Scoring | `aidwatch/scorer.py` | Weighted 0–100: source tier + LLM relevance + recency |
-| Digest | `aidwatch/digest.py` | Top 10 of the day grouped by theme, as Markdown |
 | Topic briefs | `aidwatch/topic_brief.py`, `templates/brief.html` | On-demand cited brief (summary, key facts, talking points) from the feed's current filters, stored in `topic_briefs`, Markdown export |
 | Sharing | `aidwatch/share.py`, `aidwatch/citations.py` | Citation lines and signal permalinks; numbered citations shared by the overview and briefs |
 | Prospect Watch | `aidwatch/prospects.py`, `aidwatch/tenders.py`, `templates/prospects.html` | Company news search (keywords per language) and feeds, public tenders (TED, BOAMP), robots.txt/TDM-aware fetching, LLM need signals, one open proposal draft per company, team follow-up and CSV export (admin only) |
@@ -61,15 +57,13 @@ flowchart LR
     UI["Web UI<br/>same pages as today<br/>static site or thin server"]
 
     subgraph N8N["n8n (backend)"]
-        API["Webhook workflows<br/>items, search, digest, runs,<br/>run now, settings"]
+        API["Webhook workflows<br/>items, search, runs,<br/>run now, settings"]
         Cron["Schedule Trigger<br/>daily"]
         Ingest["Ingestion workflow<br/>RSS Read, HTTP Request,<br/>HTML / Code nodes"]
         AI["LLM chain + structured output parser<br/>Gemini model, Ollama on error"]
-        Dig["Digest workflow"]
         API -- "run now" --> Ingest
         Cron --> Ingest
         Ingest --> AI
-        Ingest --> Dig
     end
 
     UI -- "HTTPS + auth header" --> API
@@ -78,8 +72,7 @@ flowchart LR
     AI -. "fallback" .-> Ollama["Ollama"]
     API --> PG
     Ingest --> PG
-    Dig --> PG
-    PG[("Postgres / Supabase<br/>items, digests, ingestion_runs,<br/>settings")]
+    PG[("Postgres / Supabase<br/>items, ingestion_runs,<br/>settings")]
 ```
 
 ### What moves where
@@ -90,7 +83,6 @@ flowchart LR
 | `ingest.py` collect, filter, dedupe | RSS Read and HTTP Request nodes, Code node for URL cleanup, 48h filter and scoring, Postgres lookup for dedupe |
 | `trafilatura` text extraction | HTML node or Code node (simpler extraction; quality to check) |
 | `aidwatch/llm/` provider fallback | LLM chain with a Gemini chat model; on error, a second branch with an Ollama chat model |
-| `digest.py` | Workflow that runs after ingestion: top 10 query, Markdown build, insert |
 | `db.py` (SQLite or Postgres) | Postgres only (the Postgres schema and full-text search already exist in `aidwatch/db/postgres.py`) |
 | `config.yaml` | `settings` table, edited through a Settings webhook |
 | Live run progress (in memory) | `ingestion_runs` row updated by the workflow, plus n8n's own execution log |

@@ -151,8 +151,7 @@ def test_review(dummy_item, item_id, test_db):
     print("✔ Review workflow verified (approve, reject, undo, manual tags).")
 
     # Bulk review only touches pending signals in the score range
-    from aidwatch.db import bulk_review_pending, get_digest
-    from aidwatch.digest import generate_daily_digest, refresh_digest
+    from aidwatch.db import bulk_review_pending
     low_id = insert_item({**dummy_item, "canonical_url": "https://example.com/low", "title": "Minor note", "total_score": 20.0}, test_db)
     assert bulk_review_pending("rejected", below=40) == [today]
     assert get_item_by_id(low_id)["review_status"] == "rejected"
@@ -160,19 +159,7 @@ def test_review(dummy_item, item_id, test_db):
     assert bulk_review_pending("approved", at_least=40) == [today]
     assert get_review_counts() == {"pending": 0, "approved": 2, "rejected": 1}
 
-    # A digest is rebuilt when one of its signals is rejected, and removed when none is left
-    generate_daily_digest(today)
-    assert "Cloud pricing update" in get_digest(today)["markdown_content"]
-    set_item_review(other_id, "rejected")
-    refresh_digest(today)
-    digest = get_digest(today)
-    assert digest["item_count"] == 1 and "Cloud pricing update" not in digest["markdown_content"]
-    set_item_review(item_id, "rejected")
-    refresh_digest(today)
-    assert get_digest(today) is None
-    set_item_review(item_id, "approved")
-    set_item_review(other_id, "approved")
-    print("✔ Bulk review and digest refresh verified.")
+    print("✔ Bulk review verified.")
 
     test_newsletter(item_id, other_id, today)
 
@@ -529,7 +516,7 @@ def test_security(dummy_item):
     from aidwatch.parser import canonicalize_url
     from aidwatch.security import LoginThrottle, is_same_origin, production_problems, safe_markdown
 
-    # Untrusted text in a digest cannot inject markup or script links
+    # Untrusted text rendered as Markdown cannot inject markup or script links
     html = safe_markdown("### [<script>alert(1)</script>](javascript:alert(1))\n\n> A <img src=x onerror=alert(1)> & co\n\n[ok](https://example.com/a?b=1&c=2)")
     assert "<script" not in html and "<img" not in html and "javascript:" not in html
     assert "&lt;script&gt;" in html and "<blockquote>" in html
@@ -588,22 +575,21 @@ def test_security(dummy_item):
         from aidwatch import main
         from aidwatch.web.routes import auth as auth_routes
         from aidwatch.db import insert_item
-        from aidwatch.digest import generate_daily_digest
 
         today = dummy_item["ingested_date"]
-        insert_item({**dummy_item, "canonical_url": "https://example.com/xss",
-                     "title": "<script>alert('x')</script> Breaking", "summary": "<img src=x onerror=alert(1)>"})
-        generate_daily_digest(today)
+        xss_id = insert_item({**dummy_item, "canonical_url": "https://example.com/xss",
+                              "title": "<script>alert('x')</script> Breaking", "summary": "<img src=x onerror=alert(1)>"})
         client = TestClient(main.app, base_url="http://testserver")
         same_site = {"origin": "http://testserver"}
 
         assert client.get("/healthz").json() == {"status": "ok"}
-        page = client.get(f"/digest/{today}")
+        page = client.get(f"/signal/{xss_id}")
         assert page.status_code == 200 and "<script>alert" not in page.text and "<img src=x" not in page.text
         assert page.headers["x-frame-options"] == "DENY" and "content-security-policy" in page.headers
         assert client.get("/docs").status_code == 404
-        missing = client.get("/digest/%3Cimg%20src%3Dx%20onerror%3Dalert(1)%3E")
-        assert "<img" not in missing.text and "&lt;img" in missing.text
+        # The Digest tab is gone
+        assert client.get("/digest/2026-11-20").status_code == 404
+        assert "Digest" not in client.get("/feed").text
 
         login = {"username": "admin", "password": "a-much-longer-passphrase"}
         assert client.post("/login", data=login, headers={"origin": "https://evil.example.com"}).status_code == 403
@@ -658,7 +644,7 @@ def test_security(dummy_item):
             os.environ.pop(key, None)
             if value is not None:
                 os.environ[key] = value
-    print("✔ Web hardening verified (digest escaping, cross-site posts refused, login lockout, login-only mode).")
+    print("✔ Web hardening verified (signal escaping, cross-site posts refused, login lockout, login-only mode).")
 
 
 def test_dates_and_sources(cfg, test_db):
@@ -955,6 +941,8 @@ def test_proposal_usefulness(cfg, test_db):
     shared = client.get("/feed", params={"query": "expectations", "period": "all", "sort": "newest"}).text
     assert 'value="expectations"' in shared and '<option value="all" selected>' in shared
     assert '<option value="newest" selected>' in shared and "Supervisor sets AI expectations" in shared
+    # Feed cards show why the signal is relevant instead of score bars
+    assert "Supervisory AI rules." in listed.text and "signal-bar" not in listed.text
 
     # More than a page: "Load more" fetches the next one, and the header counts the whole filter
     day = now - timedelta(hours=1)

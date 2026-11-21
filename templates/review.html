@@ -1,13 +1,14 @@
 {% extends "base.html" %}
 {% from "macros/controls.html" import dropdown %}
 {% from "partials/score.html" import ring %}
+{% from "macros/signal.html" import rationale %}
 
 {% block content %}
 <div class="space-y-8">
   <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-5">
     <div>
       <h1 class="text-3xl sm:text-4xl font-semibold tracking-[-0.035em] text-fg">Review</h1>
-      <p class="text-[15px] text-fg-3 mt-2">Approve or reject signals and correct their tags. Rejected signals leave the feed and the digest.</p>
+      <p class="text-[15px] text-fg-3 mt-2">Approve or reject signals and correct their tags. Rejected signals leave the feed.</p>
     </div>
     <div class="segmented self-start sm:self-auto" data-pills="review-tabs">
       {% for status in ['pending', 'approved', 'rejected'] %}
@@ -51,11 +52,7 @@
                   <a href="{{ item.canonical_url }}" target="_blank" rel="noopener noreferrer" class="hover:underline underline-offset-4">{{ item.title }}</a>
                 </h3>
                 <p class="mt-1.5 text-sm text-fg-3 leading-relaxed">{{ item.summary }}</p>
-                {% if item.relevance_rationale %}
-                <p class="mt-1.5 text-xs text-fg-4 leading-relaxed flex items-start gap-1.5" title="Why the AI scored it {{ item.relevance_score|round|int }} for relevance">
-                  <i data-lucide="target" class="w-3.5 h-3.5 mt-px shrink-0"></i><span>{{ item.relevance_rationale }}</span>
-                </p>
-                {% endif %}
+                {{ rationale(item) }}
               </div>
               <div class="flex flex-wrap items-center justify-between gap-3">
                 {% include "partials/review_tags.html" %}

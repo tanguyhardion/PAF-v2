@@ -1,7 +1,6 @@
-"""Feed and digest: the filtered item list (its filters kept in the address, so a view can be shared), a signal's
-detail view and its own page, and past digests."""
+"""Feed: the filtered item list (its filters kept in the address, so a view can be shared), a signal's detail view
+and its own page."""
 
-import html
 from datetime import datetime, timedelta
 from typing import Any, Dict, Optional
 from urllib.parse import urlencode
@@ -11,9 +10,8 @@ from fastapi.responses import HTMLResponse
 
 from aidwatch.auth import is_admin
 from aidwatch.db import (
-    get_all_digests, get_digest, get_item_by_id, get_item_stats, get_items, get_latest_item_date,
+    get_item_by_id, get_item_stats, get_items, get_latest_item_date,
 )
-from aidwatch.security import safe_markdown
 from aidwatch.web.context import tag_options
 from aidwatch.web.templating import item_day_label, parse_json, templates
 
@@ -22,7 +20,6 @@ router = APIRouter()
 PERIODS = {"latest": "Latest day", "7d": "Last 7 days", "all": "All time"}
 SCORE_THRESHOLDS = {"0": "Any", "50": "50+", "70": "70+", "85": "85+"}
 SORTS = {"score": "Best score", "newest": "Newest first", "oldest": "Oldest first"}
-DIGEST_EXTENSIONS = ["tables", "fenced_code"]
 # Why the Brief button came back to the feed instead of opening a brief (see routes/briefs.py)
 BRIEF_ERRORS = ("empty", "failed", "busy", "limit")
 PAGE_SIZE = 50          # signals per page; "Load more" fetches the next page
@@ -121,11 +118,6 @@ async def index(
 ):
     filters = feed_filters(query, theme, industry, period, min_score, sort, date)
     tags = tag_options()
-    digests = get_all_digests(limit=10)
-    # Today's digest if there is one, otherwise the most recent
-    current = get_digest(datetime.now().strftime("%Y-%m-%d"))
-    if not current and digests:
-        current = get_digest(digests[0]["date"])
     return templates.TemplateResponse(
         request=request,
         name="index.html",
@@ -139,9 +131,6 @@ async def index(
             "periods": PERIODS,
             "score_thresholds": SCORE_THRESHOLDS,
             "sorts": SORTS,
-            "digests": digests,
-            "current_digest": current,
-            "current_digest_html": safe_markdown(current["markdown_content"], DIGEST_EXTENSIONS) if current else "",
             "active_page": "feed",
         },
     )
@@ -210,17 +199,3 @@ async def signal_page(request: Request, item_id: int):
         status_code=200 if item else 404,
     )
 
-
-@router.get("/digest/{target_date}", response_class=HTMLResponse)
-async def view_digest(request: Request, target_date: str):
-    digest = get_digest(target_date)
-    if not digest:
-        # The date comes from the address bar: escape it before putting it in the page
-        return HTMLResponse(
-            f"<div class='text-gray-400 p-8 text-center italic'>No digest generated for {html.escape(target_date)}.</div>"
-        )
-    return templates.TemplateResponse(
-        request=request,
-        name="partials/digest_content.html",
-        context={"digest": digest, "html_content": safe_markdown(digest["markdown_content"], DIGEST_EXTENSIONS)},
-    )

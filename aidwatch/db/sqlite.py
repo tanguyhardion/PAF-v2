@@ -1,7 +1,6 @@
 """SQLite backend: the default, a local file (DATABASE_PATH), with FTS5 full-text search."""
 
 import sqlite3
-from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 from aidwatch.db.base import ITEM_SORTS, ITEM_STATS_COLUMNS, _Backend
@@ -232,40 +231,6 @@ class SQLiteBackend(_Backend):
         c.execute(
             "SELECT * FROM items WHERE ingested_date = ? AND review_status != 'rejected' ORDER BY total_score DESC LIMIT ?",
             (target_date, limit),
-        )
-        rows = c.fetchall()
-        conn.close()
-        return [dict(r) for r in rows]
-
-    def save_digest(self, date: str, markdown_content: str, item_count: int) -> None:
-        conn = self._connect()
-        c = conn.cursor()
-        now = datetime.now().isoformat()
-        c.execute("""
-            INSERT INTO digests (date, markdown_content, item_count, created_at)
-            VALUES (?, ?, ?, ?)
-            ON CONFLICT(date) DO UPDATE SET
-                markdown_content = excluded.markdown_content,
-                item_count       = excluded.item_count,
-                created_at       = excluded.created_at
-        """, (date, markdown_content, item_count, now))
-        conn.commit()
-        conn.close()
-
-    def get_digest(self, date: str) -> Optional[Dict[str, Any]]:
-        conn = self._connect()
-        c = conn.cursor()
-        c.execute("SELECT * FROM digests WHERE date = ?", (date,))
-        row = c.fetchone()
-        conn.close()
-        return dict(row) if row else None
-
-    def get_all_digests(self, limit: int = 30) -> List[Dict[str, Any]]:
-        conn = self._connect()
-        c = conn.cursor()
-        c.execute(
-            "SELECT date, item_count, created_at FROM digests ORDER BY date DESC LIMIT ?",
-            (limit,),
         )
         rows = c.fetchall()
         conn.close()

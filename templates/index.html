@@ -13,20 +13,12 @@
   <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-5">
     <div>
       <h1 class="text-3xl sm:text-4xl font-semibold tracking-[-0.035em] text-fg">Intelligence</h1>
-      <p class="text-[15px] text-fg-3 mt-2">Scored market &amp; tech signals, plus a daily top-10 digest.</p>
-    </div>
-    <div class="segmented self-start sm:self-auto" role="tablist" data-pills="tabs">
-      <button id="tab-feed-btn" class="pill" type="button" role="tab" aria-selected="true" onclick="switchTab('feed')">
-        <span class="pill-thumb"></span><span class="pill-label"><i data-lucide="rss" class="w-4 h-4"></i>Feed</span>
-      </button>
-      <button id="tab-digest-btn" class="pill" type="button" role="tab" aria-selected="false" onclick="switchTab('digest')">
-        <span class="pill-label"><i data-lucide="newspaper" class="w-4 h-4"></i>Digest</span>
-      </button>
+      <p class="text-[15px] text-fg-3 mt-2">Scored market &amp; tech signals.</p>
     </div>
   </div>
 
-  <!-- TAB 1: Intelligence Feed -->
-  <div id="feed-tab-content" class="space-y-4">
+  <!-- Intelligence Feed -->
+  <div class="space-y-4">
     <!-- Filter Bar -->
     <form id="filter-form" action="/feed" method="get" hx-get="/items" hx-target="#items-container" hx-indicator="#items-skeleton" hx-trigger="change, keyup delay:300ms from:#search-input, review-changed from:body"
           class="flex flex-col md:flex-row md:items-center gap-2">
@@ -73,61 +65,5 @@
       {% include "partials/item_list.html" %}
     </div>
   </div>
-
-  <!-- TAB 2: Daily Digest -->
-  <div id="digest-tab-content" class="hidden">
-    <div class="grid grid-cols-1 md:grid-cols-[15rem_1fr] gap-6">
-      <!-- Digest Archive Sidebar -->
-      <div class="digest-sidebar h-fit md:sticky md:top-24 md:max-h-[calc(100vh-7rem)] md:overflow-y-auto">
-        <h3 class="text-[13px] font-medium text-fg-3 mb-2 px-3">History</h3>
-        {% if digests %}
-          <div class="space-y-0.5">
-            {% for d in digests %}
-              <button
-                hx-get="/digest/{{ d.date }}"
-                hx-target="#digest-viewer"
-                onclick="markDigest(this)"
-                aria-current="{{ 'true' if current_digest and d.date == current_digest.date else 'false' }}"
-                class="digest-link w-full text-left px-3 py-2 rounded-xl text-[13px] font-medium text-fg-2 hover:text-fg hover:bg-ink/[0.04] flex items-center justify-between transition-colors aria-[current=true]:bg-surface aria-[current=true]:text-fg">
-                <span class="font-mono">{{ d.date }}</span>
-                <span class="text-xs text-fg-4">{{ d.item_count }} items</span>
-              </button>
-            {% endfor %}
-          </div>
-        {% else %}
-          <p class="text-[13px] text-fg-4 px-3 py-2">No digests yet.</p>
-        {% endif %}
-
-        <!-- Table of contents for the open digest (built from its headings) -->
-        <nav id="digest-toc" class="hidden md:block mt-6" aria-label="Digest contents"></nav>
-      </div>
-
-      <!-- Digest Main View -->
-      <div class="p-6 sm:p-10 rounded-3xl card" id="digest-viewer">
-        {% if current_digest %}
-          <div class="digest-prose max-w-2xl">
-            {{ current_digest_html | safe }}
-          </div>
-        {% else %}
-          <div class="text-center py-16">
-            <div class="w-12 h-12 rounded-2xl bg-brand/15 text-brand-fg grid place-items-center mx-auto mb-4">
-              <i data-lucide="newspaper" class="w-5 h-5"></i>
-            </div>
-            <p class="text-base font-semibold text-fg">No digest yet</p>
-            {% if is_admin(request) %}
-            <p class="text-sm text-fg-3 mt-1 max-w-xs mx-auto">Hit <span class="font-medium text-fg-2">Run now</span> to ingest sources and generate today's top-10 digest.</p>
-            {% else %}
-            <p class="text-sm text-fg-3 mt-1 max-w-xs mx-auto">Today's top-10 digest will appear here after the next scheduled run.</p>
-            {% endif %}
-          </div>
-        {% endif %}
-      </div>
-    </div>
-  </div>
 </div>
-
-{% endblock %}
-
-{% block scripts %}
-<script src="{{ static("js/pages/feed.js") }}" defer></script>
 {% endblock %}

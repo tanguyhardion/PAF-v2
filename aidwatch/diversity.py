@@ -1,4 +1,4 @@
-"""Keep one source from filling a selection (the daily digest, an overview)."""
+"""Keep one source from filling a selection (an overview, a brief)."""
 from collections import defaultdict
 from typing import Any, Dict, Iterable, List
 

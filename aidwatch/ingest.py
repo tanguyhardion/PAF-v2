@@ -28,7 +28,6 @@ from aidwatch.search import host_of, news_search, same_site
 from aidwatch.scorer import compute_item_score
 from aidwatch.llm import LLMClient
 from aidwatch.llm.base import CONTENT_TYPES, fit_to_taxonomy
-from aidwatch.digest import generate_daily_digest
 from aidwatch.net import fetch_feed, fetch_page
 from aidwatch.health import empty_source_stats, rss_source_id, search_source_id
 
@@ -207,7 +206,7 @@ class IngestionPipeline:
         2. Pre-parses (canonical URL, 48h check, dedupe against DB).
         3. LLM analysis (with provider/model fallback).
         4. Scoring & DB storage.
-        5. Generates daily digest (the overview is written after review, from approved signals).
+        The overview is written later, after review, from approved signals.
 
         `progress`, if given, is called with partial state updates as the run advances.
         """
@@ -230,15 +229,6 @@ class IngestionPipeline:
         try:
             candidates = self._collect_candidates(report, log_error, stats)
             items_ingested = self._process_candidates(candidates, report, log_error, llm_usage, stats)
-
-            # 6. Generate Daily Digest
-            report({"stage": "Generating digest", "current_item": None})
-            try:
-                generate_daily_digest(target_date=datetime.now().strftime("%Y-%m-%d"), db_path=self.db_path)
-            except Exception as e:
-                msg = f"Failed to generate daily digest: {e}"
-                logger.error(msg)
-                log_error(msg)
 
             # No overview here: a run's new signals are still pending review. An admin writes one from approved
             # signals and publishes it (see aidwatch/briefing.py)

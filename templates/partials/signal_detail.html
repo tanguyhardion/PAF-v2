@@ -27,7 +27,7 @@
         {# (label, origin, origin icon, description, raw score, weight) #}
         {% set parts = [
           ('AI relevance', 'Judged by AI', 'sparkles',
-            'How closely the article matches your interest profile.',
+            item.relevance_rationale or 'How closely the article matches your interest profile.',
             breakdown.relevance.raw_score|default(item.relevance_score), breakdown.relevance.weight|default(0.5)),
           ('Source tier', 'Set by you', 'user-round',
             (tier_label ~ ': the tier' if tier_label else 'The tier') ~ ' you assigned to this source, valued in Settings.',

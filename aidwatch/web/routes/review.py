@@ -14,7 +14,6 @@ from aidwatch.db import (
     set_item_tags,
 )
 from aidwatch.briefing import withdraw_briefings_citing
-from aidwatch.digest import refresh_digest
 from aidwatch.web.context import tag_options
 from aidwatch.web.templating import templates
 
@@ -53,9 +52,6 @@ async def item_review(request: Request, item_id: int, status: str = Form(...), c
     if status not in REVIEW_STATUSES or not item:
         return HTMLResponse("Invalid item or status.", status_code=400)
     set_item_review(item_id, status)
-    # A rejection (or its undo) changes which signals belong in that day's digest
-    if "rejected" in (status, item["review_status"]):
-        refresh_digest(item["ingested_date"])
     # Published overviews only cite approved signals
     if item["review_status"] == "approved" and status != "approved":
         withdraw_briefings_citing(item_id)
@@ -73,9 +69,7 @@ async def item_review(request: Request, item_id: int, status: str = Form(...), c
 async def review_bulk(action: str = Form(...), threshold: float = Form(...)):
     """Reject pending signals below a score, or approve those at or above it."""
     if action == "reject_below":
-        # Rejections change which signals belong in those days' digests
-        for date in bulk_review_pending("rejected", below=threshold):
-            refresh_digest(date)
+        bulk_review_pending("rejected", below=threshold)
     elif action == "approve_from":
         bulk_review_pending("approved", at_least=threshold)
     else:
@@ -95,7 +89,6 @@ async def item_tags(request: Request, item_id: int, theme: str = Form(...), indu
     ):
         return HTMLResponse("Invalid item or tag.", status_code=400)
     set_item_tags(item_id, theme, industry)
-    refresh_digest(item["ingested_date"])  # the digest groups signals by theme
     response = templates.TemplateResponse(
         request=request,
         name="partials/review_tags.html",

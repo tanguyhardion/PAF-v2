@@ -88,15 +88,6 @@ class _Backend(ABC):
     def get_top_items_by_date(self, target_date: str, limit: int) -> List[Dict[str, Any]]: ...
 
     @abstractmethod
-    def save_digest(self, date: str, markdown_content: str, item_count: int) -> None: ...
-
-    @abstractmethod
-    def get_digest(self, date: str) -> Optional[Dict[str, Any]]: ...
-
-    @abstractmethod
-    def get_all_digests(self, limit: int) -> List[Dict[str, Any]]: ...
-
-    @abstractmethod
     def start_ingestion_run(self, started_at: str, trigger: str) -> int: ...
 
     @abstractmethod
@@ -168,9 +159,6 @@ class _Backend(ABC):
             "ORDER BY total_score DESC, id DESC",
             (date_from, date_to),
         )
-
-    def delete_digest(self, date: str) -> None:
-        self._query("DELETE FROM digests WHERE date = ?", (date,), "none")
 
     def get_review_counts(self) -> Dict[str, int]:
         rows = self._query("SELECT review_status, COUNT(*) AS n FROM items GROUP BY review_status")

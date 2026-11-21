@@ -149,7 +149,7 @@ _CATCH_ALL_WORDS = ("other", "cross", "general", "misc")
 
 
 def fit_to_taxonomy(value: str, allowed: List[str]) -> str:
-    """The allowed entry the model meant, so filters and the digest only see configured tags.
+    """The allowed entry the model meant, so filters and overviews only see configured tags.
 
     An exact match (ignoring case and spaces) is kept; anything else goes to the list's catch-all entry,
     or to "Other" when the list has none. With no list configured, the model's answer is kept.

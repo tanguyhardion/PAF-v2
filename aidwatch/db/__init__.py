@@ -217,10 +217,6 @@ def get_approved_items(date_from: str, date_to: str) -> List[Dict[str, Any]]:
     return get_backend().get_approved_items(date_from, date_to)
 
 
-def delete_digest(date: str) -> None:
-    get_backend().delete_digest(date)
-
-
 # ── Newsletter issues ───────────────────────────────────────────────────────
 
 def create_newsletter(title: str, date_from: str, date_to: str, items_json: str) -> int:
@@ -270,20 +266,6 @@ def get_top_items_by_date(
     target_date: str, limit: int = 10, db_path: Optional[str] = None
 ) -> List[Dict[str, Any]]:
     return get_backend(db_path).get_top_items_by_date(target_date, limit)
-
-
-def save_digest(
-    date: str, markdown_content: str, item_count: int, db_path: Optional[str] = None
-) -> None:
-    get_backend(db_path).save_digest(date, markdown_content, item_count)
-
-
-def get_digest(date: str, db_path: Optional[str] = None) -> Optional[Dict[str, Any]]:
-    return get_backend(db_path).get_digest(date)
-
-
-def get_all_digests(limit: int = 30, db_path: Optional[str] = None) -> List[Dict[str, Any]]:
-    return get_backend(db_path).get_all_digests(limit)
 
 
 def start_ingestion_run(started_at: str, trigger: str = "manual") -> int:

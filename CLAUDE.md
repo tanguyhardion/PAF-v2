@@ -87,6 +87,20 @@ The goal is to give the team current, sourced facts for eminence and proposals, 
 - **Macros:** templates that import `macros/dates.html` do so `with context`, so the flag is seen.
 - **Fix:** `static/css/prose.css` restores the Overview and brief text styles. They had lived in `digest.css` and were lost when the Digest was removed in Batch 5.
 
+**Duplicate stories** (22 Nov 2026, `aidwatch/stories.py`)
+- **Storage:** the added column `items.story_id` (a random key; NULL for a signal standing alone).
+- **Matching at ingest**, after the analysis, against signals published within 7 days:
+  - **Shortlist without AI:** titles share 3+ words making up 60% of the shorter title, or 2+ `entities` within 3 days. Accents and case are ignored, so one story in two languages matches.
+  - **AI check:** at most 3 per signal (`SAME_STORY_PROMPT`). No answer or an error never groups.
+  - The run's stats count `grouped`, shown on the Runs page.
+- **Lead:** best tier, then score, then earliest date (`db.base.STORY_LEAD_ORDER`), among the signals a filter keeps. A rejected lead hands over to the next one.
+- **Shown once:** `get_items(one_per_story=True)` is used by the Feed and its header counts, topic briefs and overviews. New newsletter issues use `stories.one_per_story`. Review and the static site's signal pages still list every signal.
+- **UI:**
+  - **Cards:** a "Covered by N sources" chip (`macros/signal.html` `coverage_chip`).
+  - **Detail:** an "Also covered by" list (`partials/story_coverage.html`).
+  - **Admins:** they can split a signal out, or group it with another by number or link (`/items/<id>/story/merge|split`). A story left with one signal dissolves.
+- **Older signals:** `python -m aidwatch.stories --db <copy>` groups them once. It uses the AI, so run it on a backup copy first. It has not been run on real data yet.
+
 ## Waiting for the user's decision
 
 These drafts were presented to the user on 20 Nov 2026 and have not been applied yet. (The interest profile was applied on 20 Nov 2026, with the markets Luxembourg, France, Belgium and Germany; the UK was dropped later that day.)
@@ -119,14 +133,17 @@ These drafts were presented to the user on 20 Nov 2026 and have not been applied
 
    Option: remap the 32 existing signals to these themes.
 
+**Housekeeping** (22 Nov 2026)
+- **DuckDuckGo package:** `ddgs` (9.16.1) replaces `duckduckgo_search` in `requirements.txt` and `requirements.lock`. The lock was recompiled with `uv`, which is now installed in `.venv`. `search.py` still falls back to the old package name.
+- **Removed:** `project-status-oct-2026.txt`.
+- **README:** the `config.yaml` link is now relative.
+
+## On hold
+
+- **Moving the backend to n8n:** put on hold by the user on 22 Nov 2026. The assessment slide is `docs/n8n-migration-risks.pptx`.
+
 ## Next
 
 - **Larger features:**
   - a competitor view, using the source category;
-  - grouping duplicate stories ("covered by N sources");
   - links from watch signals to prospects.
-- **Housekeeping:**
-  - Pin `ddgs` in `requirements.lock`. This needs `uv`; the code accepts either package.
-  - Remove `project-status-oct-2026.txt`.
-  - Fix the `file:///` link in the README.
-  - Decide whether to move to n8n.

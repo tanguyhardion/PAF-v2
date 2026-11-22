@@ -9,9 +9,9 @@ from typing import Any, Dict, List, Optional
 from urllib.parse import urlsplit
 
 try:
-    from ddgs import DDGS  # the package's current name
-except ImportError:  # pragma: no cover - depends on the installed package
-    from duckduckgo_search import DDGS  # its former name, still in requirements.lock
+    from ddgs import DDGS  # the package's current name, pinned in requirements.lock
+except ImportError:  # pragma: no cover - an older environment installed before the switch
+    from duckduckgo_search import DDGS  # its former name
 
 from aidwatch.parser import parse_date_to_utc
 

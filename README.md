@@ -49,7 +49,7 @@ DATABASE_PATH=aidwatch.db
 CONFIG_PATH=config.yaml
 ```
 
-Customize [config.yaml](file:///d:/dev/Projects/PAF-v2/config.yaml) to configure:
+Customize [config.yaml](config.yaml) to configure:
 - Your personal **Interest Profile**
 - RSS feeds and search queries
 - Scoring weights

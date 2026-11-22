@@ -68,8 +68,8 @@ BRIEF_PROMPT = ChatPromptTemplate.from_messages([
 
 
 def pick_signals(item_args: Dict[str, Any]) -> List[Dict[str, Any]]:
-    """The best signals the feed shows for these filters, at most PER_SOURCE per source."""
-    args = {**item_args, "hide_rejected": True}
+    """The best signals the feed shows for these filters, one per story, at most PER_SOURCE per source."""
+    args = {**item_args, "hide_rejected": True, "one_per_story": True}
     args.pop("review_status", None)
     return cap_per_source(get_items(limit=MAX_SIGNALS * 4, sort="score", **args), MAX_SIGNALS, PER_SOURCE)
 

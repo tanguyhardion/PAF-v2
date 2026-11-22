@@ -7,3 +7,15 @@
   </p>
   {% endif %}
 {%- endmacro %}
+
+{# "Covered by 3 sources" on a feed card, when other sources reported the same story (stories.py). The card shows
+   the story's lead; the others are listed in its detail view. Needs `item.coverage` (stories.attach_coverage). #}
+{% macro coverage_chip(item) -%}
+  {% if item.coverage %}
+  {% set others = item.coverage|map(attribute='source_name')|unique|reject('equalto', item.source_name)|list %}
+  {% set sources = others|length + 1 %}
+  <span class="chip !py-0.5" title="{{ 'Also covered by ' ~ others|join(', ') if others else 'Several articles from this source' }}">
+    <i data-lucide="layers" class="w-3 h-3"></i>{% if sources > 1 %}Covered by {{ sources }} sources{% else %}{{ item.coverage|length + 1 }} articles{% endif %}
+  </span>
+  {% endif %}
+{%- endmacro %}

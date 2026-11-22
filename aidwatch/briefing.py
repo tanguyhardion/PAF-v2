@@ -88,8 +88,10 @@ def resolve_window(period: str) -> Dict[str, Any]:
 
 
 def _pick_signals(filters: Dict[str, Any]) -> List[Dict[str, Any]]:
-    """Best approved signals of the window, at most PER_SOURCE per source (all web-search finds count as one)."""
-    return cap_per_source(get_items(limit=MAX_SOURCES * 4, review_status="approved", sort="score", **filters),
+    """Best approved signals of the window, one per story, at most PER_SOURCE per source (all web-search finds count
+    as one)."""
+    return cap_per_source(get_items(limit=MAX_SOURCES * 4, review_status="approved", sort="score", one_per_story=True,
+                                    **filters),
                           MAX_SOURCES, PER_SOURCE)
 
 

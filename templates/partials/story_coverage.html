@@ -1,0 +1,49 @@
+{#
+  The other sources that reported the same story (stories.py), in a signal's detail view. Admins can also take a
+  signal out of the story, or group this signal with another one by its number or link; the block swaps in place.
+  Needs `item` with `coverage` (stories.attach_coverage); `story_error` when a merge could not be done.
+#}
+{% from "macros/dates.html" import published with context %}
+{% set admin = is_admin(request) %}
+{% if item.coverage or admin %}
+<div id="story-coverage-{{ item.id }}" class="space-y-2.5">
+  {% if item.coverage %}
+  <h4 class="text-[13px] font-medium text-fg-3">Also covered by</h4>
+  <ul class="divide-y divide-ink/[0.06] rounded-2xl bg-elevated">
+    {% for other in item.coverage %}
+    <li class="flex items-center gap-3 px-4 py-2.5">
+      <div class="flex-1 min-w-0">
+        <div class="flex items-center gap-2 text-xs text-fg-4">
+          <span class="font-semibold text-fg-2 truncate">{{ other.source_name }}</span>
+          <span>·</span>
+          <span class="whitespace-nowrap">{{ published(other, admin) }}</span>
+          {% if other.review_status == 'rejected' %}<span class="chip chip-danger !py-0">Rejected</span>{% endif %}
+        </div>
+        <a href="{{ signal_path(other.id) }}" class="block mt-0.5 text-sm text-fg-2 hover:text-fg truncate">{{ other.title }}</a>
+      </div>
+      <a href="{{ other.canonical_url }}" target="_blank" rel="noopener noreferrer" class="copy-btn !px-2.5"
+         title="Read the original article" aria-label="Read the original article from {{ other.source_name }}">
+        <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
+      </a>
+      {% if admin %}
+      <button type="button" class="copy-btn !px-2.5" hx-post="/items/{{ item.id }}/story/split" hx-vals='{"member": "{{ other.id }}"}'
+              hx-target="#story-coverage-{{ item.id }}" hx-swap="outerHTML" title="Not the same story: take it out of this group"
+              aria-label="Take {{ other.source_name }} out of this story">
+        <i data-lucide="unlink" class="w-3.5 h-3.5"></i>
+      </button>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  {% if admin %}
+  <form hx-post="/items/{{ item.id }}/story/merge" hx-target="#story-coverage-{{ item.id }}" hx-swap="outerHTML"
+        class="flex flex-wrap items-center gap-2">
+    <label for="story-into-{{ item.id }}" class="text-xs text-fg-4">Same story as signal</label>
+    <input id="story-into-{{ item.id }}" type="text" name="into" required placeholder="Number or link" class="field field-sm w-44">
+    <button type="submit" class="copy-btn"><i data-lucide="link" class="w-3.5 h-3.5"></i><span>Group</span></button>
+    {% if story_error %}<span class="text-xs text-red-500">{{ story_error }}</span>{% endif %}
+  </form>
+  {% endif %}
+</div>
+{% endif %}

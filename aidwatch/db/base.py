@@ -39,6 +39,24 @@ ITEM_STATS_COLUMNS = (
     f"MAX(CASE WHEN {_DATED} THEN published_at END) AS last_published"
 )
 
+# One signal per story: among the rows a filter keeps, the story's lead (best tier, then best score, then the
+# earliest publication). A signal outside any story is its own story. Same SQL on SQLite and PostgreSQL.
+STORY_LEAD_ORDER = "tier_score DESC, total_score DESC, published_at ASC, id ASC"
+_STORY_KEY = "COALESCE(story_id, 'i' || CAST(id AS TEXT))"
+
+
+def items_source(where: str, one_per_story: bool = False) -> str:
+    """What follows FROM in a feed query: the items `where` keeps, or only each story's lead among them."""
+    if not one_per_story:
+        return f"items {where}"
+    return (f"(SELECT items.*, ROW_NUMBER() OVER (PARTITION BY {_STORY_KEY} ORDER BY {STORY_LEAD_ORDER}) AS story_rank "
+            f"FROM items {where}) leads WHERE story_rank = 1")
+
+
+# Fields read to match a new signal against recent ones (stories.py) and to list a story's coverage
+STORY_FIELDS = ("id, title, summary, entities, source_name, canonical_url, published_at, date_source, found_via, "
+                "review_status, story_id, tier_score, total_score")
+
 # Analysis fields added for proposals; older items have NULL
 ITEM_ANALYSIS_FIELDS = ("relevance_rationale", "client_implication", "eminence_angle", "content_type", "entities")
 
@@ -47,8 +65,9 @@ ADDED_COLUMNS = {
     # Where the publication date came from (parser.DATE_SOURCES), when the item was found, the search that found it;
     # then the analysis for proposals: why it scored as it did, what it means for clients, a point of view to
     # publish, the kind of item (llm.base.CONTENT_TYPES) and the organisations it is about (JSON list);
-    # last, why a reviewer rejected it (REJECT_REASONS key, NULL when not rejected)
-    "items": ("date_source", "found_at", "found_via", *ITEM_ANALYSIS_FIELDS, "reject_reason"),
+    # then why a reviewer rejected it (REJECT_REASONS key, NULL when not rejected); last, the story it belongs to
+    # when other sources covered the same news (stories.py; NULL when it stands alone)
+    "items": ("date_source", "found_at", "found_via", *ITEM_ANALYSIS_FIELDS, "reject_reason", "story_id"),
     # Where a signal's date came from; for a public tender, its response deadline (ISO)
     "prospect_signals": ("date_source", "deadline"),
     # Counts of what a run collected and why items were skipped (JSON)
@@ -85,11 +104,12 @@ class _Backend(ABC):
         review_status: Optional[str] = None,
         hide_rejected: bool = False,
         sort: str = "score",
+        one_per_story: bool = False,
     ) -> List[Dict[str, Any]]: ...
 
     @abstractmethod
     def get_item_stats(self, query, theme, industry, date, min_score, date_from, review_status,
-                       hide_rejected) -> Dict[str, Any]: ...
+                       hide_rejected, one_per_story=False) -> Dict[str, Any]: ...
 
     @abstractmethod
     def get_latest_item_date(self) -> Optional[str]: ...
@@ -173,6 +193,27 @@ class _Backend(ABC):
             "ORDER BY total_score DESC, id DESC",
             (date_from, date_to),
         )
+
+    # ── Stories (the same news covered by several sources) ──────────────────
+    def get_story_candidates(self, published_from: str, published_to: str, exclude_id: int) -> List[Dict[str, Any]]:
+        return self._query(
+            f"SELECT {STORY_FIELDS} FROM items WHERE published_at >= ? AND published_at <= ? AND id <> ? ORDER BY id",
+            (published_from, published_to, exclude_id))
+
+    def get_story_members(self, story_ids: List[str]) -> List[Dict[str, Any]]:
+        if not story_ids:
+            return []
+        return self._query(
+            f"SELECT {STORY_FIELDS} FROM items WHERE story_id IN ({', '.join('?' for _ in story_ids)}) "
+            f"ORDER BY {STORY_LEAD_ORDER}", tuple(story_ids))
+
+    def set_story(self, item_ids: List[int], story_id: Optional[str]) -> None:
+        if item_ids:
+            self._query(f"UPDATE items SET story_id = ? WHERE id IN ({', '.join('?' for _ in item_ids)})",
+                        (story_id, *item_ids), "none")
+
+    def get_items_for_grouping(self) -> List[Dict[str, Any]]:
+        return self._query(f"SELECT {STORY_FIELDS} FROM items ORDER BY id")
 
     def get_review_counts(self) -> Dict[str, int]:
         rows = self._query("SELECT review_status, COUNT(*) AS n FROM items GROUP BY review_status")

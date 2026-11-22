@@ -12,6 +12,7 @@ from aidwatch.auth import is_admin
 from aidwatch.db import (
     get_item_by_id, get_item_stats, get_items, get_latest_item_date,
 )
+from aidwatch.stories import attach_coverage
 from aidwatch.web.context import tag_options
 from aidwatch.web.templating import item_day_label, parse_json, templates
 
@@ -71,6 +72,7 @@ def item_filters(filters: Dict[str, str]) -> Dict[str, Any]:
         "industry": filters["industry"],
         "min_score": float(filters["min_score"]),
         "hide_rejected": True,
+        "one_per_story": True,   # a story several sources covered shows once, as its lead
         **window,
     }
 
@@ -89,7 +91,7 @@ def _page(filters: Dict[str, str], offset: int) -> Dict[str, Any]:
     """One page of the filtered list, plus what the template needs to offer the next one."""
     args = item_filters(filters)
     rows = get_items(limit=PAGE_SIZE + 1, offset=offset, sort=filters["sort"], **args)
-    items, has_more = rows[:PAGE_SIZE], len(rows) > PAGE_SIZE
+    items, has_more = attach_coverage(rows[:PAGE_SIZE]), len(rows) > PAGE_SIZE
     # On a timeline, a page continuing the previous one does not repeat the day heading it ended on
     prev_day = None
     if offset and filters["sort"] in DATE_SORTS:
@@ -168,7 +170,8 @@ def _visible_item(request: Request, item_id: int) -> Optional[dict]:
     # Rejected signals stay visible to admins only
     if not item or (item["review_status"] == "rejected" and not is_admin(request)):
         return None
-    return item
+    # The other sources that covered the same story (admins also see the rejected ones, to split them out)
+    return attach_coverage([item], include_rejected=is_admin(request))[0]
 
 
 @router.get("/items/{item_id}", response_class=HTMLResponse)

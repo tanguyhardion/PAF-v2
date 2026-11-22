@@ -1,4 +1,7 @@
-"""Review workflow (admin only): approve or reject signals and correct their tags."""
+"""Review workflow (admin only): approve or reject signals, correct their tags and their story grouping."""
+
+import re
+from typing import Optional
 
 from fastapi import APIRouter, Depends, Form, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -14,6 +17,7 @@ from aidwatch.db import (
     set_item_tags,
 )
 from aidwatch.briefing import withdraw_briefings_citing
+from aidwatch.stories import attach_coverage, merge, split
 from aidwatch.web.context import tag_options
 from aidwatch.web.templating import templates
 
@@ -76,6 +80,48 @@ async def review_bulk(action: str = Form(...), threshold: float = Form(...)):
     else:
         return HTMLResponse("Unknown bulk action.", status_code=400)
     return RedirectResponse("/review", status_code=303)
+
+
+def _story_block(request: Request, item_id: int, error: str = "") -> HTMLResponse:
+    """The detail view's "Also covered by" block, after a merge or split; the feed behind it reloads."""
+    item = get_item_by_id(item_id)
+    if not item:
+        return HTMLResponse("Invalid item.", status_code=400)
+    response = templates.TemplateResponse(
+        request=request,
+        name="partials/story_coverage.html",
+        context={"item": attach_coverage([item], include_rejected=True)[0], "story_error": error},
+    )
+    response.headers["HX-Trigger"] = "review-changed"
+    return response
+
+
+def parse_signal_ref(text: str) -> Optional[int]:
+    """A signal given by its number or its link ("42", "https://…/signal/42"), or None."""
+    match = re.search(r"(?:^|/signal/)(\d+)/?$", (text or "").strip())
+    return int(match.group(1)) if match else None
+
+
+@router.post("/items/{item_id}/story/merge", response_class=HTMLResponse, dependencies=[Depends(require_admin)])
+async def story_merge(request: Request, item_id: int, into: str = Form("")):
+    """Group this signal with another one the matching missed."""
+    other = parse_signal_ref(into)
+    if other is None:
+        return _story_block(request, item_id, "Give a signal number or its link.")
+    if other == item_id or not get_item_by_id(other):
+        return _story_block(request, item_id, f"No other signal #{other}.")
+    merge(item_id, other)
+    return _story_block(request, item_id)
+
+
+@router.post("/items/{item_id}/story/split", response_class=HTMLResponse, dependencies=[Depends(require_admin)])
+async def story_split(request: Request, item_id: int, member: int = Form(...)):
+    """Take a signal out of this signal's story (it was not the same news)."""
+    item = get_item_by_id(item_id)
+    target = get_item_by_id(member)
+    if item and target and target.get("story_id") and target["story_id"] == item.get("story_id"):
+        split(member)
+    return _story_block(request, item_id)
 
 
 @router.post("/items/{item_id}/tags", response_class=HTMLResponse, dependencies=[Depends(require_admin)])

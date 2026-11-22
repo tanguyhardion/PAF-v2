@@ -5,7 +5,7 @@
 #}
 {% from "partials/score.html" import ring %}
 {% from "macros/dates.html" import published, provenance_chips with context %}
-{% from "macros/signal.html" import rationale %}
+{% from "macros/signal.html" import rationale, coverage_chip %}
 {% macro source_mark(name) -%}
   {% set idx = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'.find((name or '?')[0]|upper) %}
   <span class="source-mark" style="--h: {{ ((idx if idx >= 0 else 7) * 37 + (name or '')|length * 53) % 360 }}" aria-hidden="true">{{ (name or '?')[0]|upper }}</span>
@@ -67,6 +67,7 @@
             <div class="flex flex-wrap items-center gap-2 mt-4">
               <span class="chip chip-brand">{{ item.theme }}</span>
               <span class="chip">{{ item.industry }}</span>
+              {{ coverage_chip(item) }}
               {{ review_chip(item) }}
             </div>
           </div>
@@ -95,6 +96,7 @@
             <div class="flex flex-wrap items-center gap-2 mt-3">
               <span class="chip chip-brand">{{ item.theme }}</span>
               <span class="chip">{{ item.industry }}</span>
+              {{ coverage_chip(item) }}
               {{ review_chip(item) }}
             </div>
           </div>
@@ -114,6 +116,7 @@
               <span>·</span>
               {{ published(item, is_admin(request)) }}
               {{ provenance_chips(item) }}
+              {{ coverage_chip(item) }}
             </div>
           </div>
           <span class="chip hidden sm:inline-flex">{{ item.theme }}</span>

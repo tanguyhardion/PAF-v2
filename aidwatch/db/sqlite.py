@@ -3,7 +3,7 @@
 import sqlite3
 from typing import Any, Dict, List, Optional
 
-from aidwatch.db.base import ITEM_SORTS, ITEM_STATS_COLUMNS, _Backend
+from aidwatch.db.base import ITEM_SORTS, ITEM_STATS_COLUMNS, _Backend, items_source
 
 
 class SQLiteBackend(_Backend):
@@ -195,19 +195,20 @@ class SQLiteBackend(_Backend):
         review_status: Optional[str] = None,
         hide_rejected: bool = False,
         sort: str = "score",
+        one_per_story: bool = False,
     ) -> List[Dict[str, Any]]:
         where, params = self._item_where(query, theme, industry, date, min_score, date_from, review_status, hide_rejected)
         sql = f"""
-            SELECT items.* FROM items
-            {where}
+            SELECT * FROM {items_source(where, one_per_story)}
             ORDER BY {ITEM_SORTS.get(sort, ITEM_SORTS["score"])}
             LIMIT ? OFFSET ?
         """
         return self._query(sql, (*params, limit, offset))
 
-    def get_item_stats(self, query, theme, industry, date, min_score, date_from, review_status, hide_rejected) -> Dict[str, Any]:
+    def get_item_stats(self, query, theme, industry, date, min_score, date_from, review_status, hide_rejected,
+                       one_per_story=False) -> Dict[str, Any]:
         where, params = self._item_where(query, theme, industry, date, min_score, date_from, review_status, hide_rejected)
-        return self._query(f"SELECT {ITEM_STATS_COLUMNS} FROM items {where}", tuple(params), "one")
+        return self._query(f"SELECT {ITEM_STATS_COLUMNS} FROM {items_source(where, one_per_story)}", tuple(params), "one")
 
     def get_latest_item_date(self) -> Optional[str]:
         conn = self._connect()

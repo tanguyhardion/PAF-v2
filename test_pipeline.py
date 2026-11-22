@@ -99,7 +99,10 @@ def run_tests():
     test_prospect_followup(cfg, test_db)
     test_settings_cleanup()
 
-    # 11. Deployment hardening
+    # 11. Stories: the same news from several sources grouped, shown and counted once
+    test_stories(cfg, test_db)
+
+    # 12. Deployment hardening
     test_security(dummy_item)
 
     # 12. Static copy of the visitor pages (GitHub Pages), last: it switches the app to its own database
@@ -1372,6 +1375,145 @@ def test_prospect_followup(cfg, test_db):
     delete_company("lux-bank")
     assert get_company_followup("lux-bank") is None and not get_proposals(company_key="lux-bank")
     print("✔ Prospects verified (one open draft, follow-up, not a fit, CSV, citations, languages, exclusions, tenders).")
+
+
+def test_stories(cfg, test_db):
+    """The same news from several sources is grouped into one story, shown and counted once."""
+    import json
+    from fastapi.testclient import TestClient
+    from aidwatch import ingest, main, stories
+    from aidwatch.db import (get_item_by_id, get_item_stats, get_items, get_story_members, insert_item, set_item_review,
+                             set_story)
+    from aidwatch.web.routes.review import parse_signal_ref
+
+    now = datetime.now(timezone.utc)
+
+    def item(slug, title, entities, tier=60.0, score=70.0, when=now, summary="Summary."):
+        data = {
+            "canonical_url": f"https://{slug}.example/story", "title": title, "source_name": slug.title(),
+            "published_at": when.isoformat(), "ingested_date": when.strftime("%Y-%m-%d"), "summary": summary,
+            "theme": "Other", "industry": "Banking", "tier_score": tier, "relevance_score": 70.0, "recency_score": 90.0,
+            "total_score": score, "raw_text": "", "created_at": now.isoformat(),
+            "score_breakdown_json": '{"tier": {"contribution": 18.0}, "relevance": {"contribution": 35.0}, '
+                                    '"recency": {"contribution": 18.0}}',
+            "entities": json.dumps(entities),
+        }
+        return {**data, "id": insert_item(data, test_db), "story_id": None}
+
+    # Matching without AI: accents and case do not matter; titles share most words, or two organisations
+    assert stories.fold("Société Générale") == "societe generale"
+    assert stories.title_words("The Bank's new AI plan for 2026") == {"bank", "plan", "2026"}
+    deal = item("ledger", "Quillbank signs AI deal with Vornix", ["Quillbank", "Vornix"], tier=100.0, score=70.0,
+                summary="Quillbank and Vornix sign a deal.")
+    accord = item("gazette", "Quillbank signe un accord avec Vornix", ["QUILLBANK", "Vornix"], score=85.0)
+    other = item("wire", "Quillbank opens a data centre with Vornix chips", ["Quillbank", "Vornix"], score=60.0)
+    alone = item("daily", "Central banks discuss stablecoins", ["ECB"], score=65.0)
+    stale = item("archive", "Quillbank signs AI deal with Vornix", ["Quillbank", "Vornix"], when=now - timedelta(days=12))
+    assert stories.match_strength(accord, deal) > 0           # same story in two languages, by organisations
+    assert stories.match_strength(alone, deal) == 0
+    assert stories.match_strength(stale, deal) == 0           # published too far apart
+
+    class StoryLLM:
+        """Says two articles are the same story only for the Quillbank deal, in English and French."""
+        def __init__(self):
+            self.calls = 0
+
+        def structured(self, prompt, schema, inputs):
+            self.calls += 1
+            titles = {inputs["a_title"], inputs["b_title"]}
+            return {"same_story": titles == {deal["title"], accord["title"]}}
+
+        def analyze_item(self, **kwargs):
+            return None
+
+    llm = StoryLLM()
+    # The first signal of a story has nothing to join; the French article joins it; the other Quillbank news,
+    # shortlisted on the same organisations, is kept apart by the AI check
+    assert stories.group_item(deal, llm, pool=[]) is None
+    story = stories.group_item(accord, llm)
+    assert story and get_item_by_id(deal["id"])["story_id"] == story == get_item_by_id(accord["id"])["story_id"]
+    assert stories.group_item(other, llm) is None and get_item_by_id(other["id"])["story_id"] is None
+    assert stories.group_item(alone, llm) is None
+    assert llm.calls <= 1 + 2 * stories.MAX_CHECKS
+    # No answer from the AI never groups
+    class SilentLLM:
+        def structured(self, prompt, schema, inputs):
+            return None
+    assert stories.group_item({**accord, "id": other["id"], "story_id": None}, SilentLLM(), pool=[deal]) is None
+
+    # The feed shows the story once, as its lead (best tier first), with the other source listed
+    shown = get_items(query="Quillbank", hide_rejected=True, one_per_story=True, limit=50)
+    ids = [i["id"] for i in shown]
+    assert deal["id"] in ids and accord["id"] not in ids and other["id"] in ids, ids
+    assert len(get_items(query="Quillbank", hide_rejected=True, limit=50)) == len(ids) + 1
+    assert get_item_stats(query="Quillbank", hide_rejected=True, one_per_story=True)["total"] == len(ids)
+    lead = stories.attach_coverage([get_item_by_id(deal["id"])])[0]
+    assert [m["id"] for m in lead["coverage"]] == [accord["id"]]
+    # A rejected lead hands over to the next signal of the story; visitors no longer see it in the coverage
+    set_item_review(deal["id"], "rejected", "duplicate")
+    shown = [i["id"] for i in get_items(query="Quillbank", hide_rejected=True, one_per_story=True, limit=50)]
+    assert accord["id"] in shown and deal["id"] not in shown
+    assert stories.attach_coverage([get_item_by_id(accord["id"])])[0]["coverage"] == []
+    assert len(stories.attach_coverage([get_item_by_id(accord["id"])], include_rejected=True)[0]["coverage"]) == 1
+    set_item_review(deal["id"], "pending")
+    # Briefs and new newsletter issues count a story once
+    assert [i["id"] for i in stories.one_per_story([get_item_by_id(accord["id"]), get_item_by_id(deal["id"]), alone])] \
+        == [deal["id"], alone["id"]]
+
+    # Admins fix mistakes: merge a missed duplicate, split a wrong one; a story left with one signal dissolves
+    assert stories.merge(alone["id"], deal["id"]) == story
+    assert {m["id"] for m in get_story_members([story])} == {deal["id"], accord["id"], alone["id"]}
+    stories.split(alone["id"])
+    stories.split(accord["id"])
+    assert get_item_by_id(deal["id"])["story_id"] is None and get_item_by_id(accord["id"])["story_id"] is None
+    assert parse_signal_ref("42") == 42 and parse_signal_ref("https://watch.example/signal/42/") == 42
+    assert parse_signal_ref("signal 4x") is None
+
+    # A run groups what it stores; older signals are grouped once by the backfill
+    pipeline = ingest.IngestionPipeline(cfg, db_path=test_db, llm=llm)
+    assert pipeline._group_story(get_item_by_id(accord["id"])) is True
+    set_story([deal["id"], accord["id"]], None)
+    assert stories.group_existing(llm) == 1
+    assert get_item_by_id(accord["id"])["story_id"] == get_item_by_id(deal["id"])["story_id"] is not None
+    # A model that fails does not stop the run
+    class BrokenLLM:
+        def structured(self, prompt, schema, inputs):
+            raise RuntimeError("model down")
+    assert ingest.IngestionPipeline(cfg, db_path=test_db, llm=BrokenLLM())._group_story(dict(other)) is False
+
+    # In the app: the card says how many sources covered it, the detail lists them; admins merge and split
+    client = TestClient(main.app, base_url="http://testserver")
+    same_site = {"origin": "http://testserver"}
+    cards = client.get("/items", params={"query": "Quillbank", "period": "all"}).text
+    assert "Covered by 2 sources" in cards and "Also covered by Gazette" in cards
+    assert accord["title"] not in cards
+    detail = client.get(f"/signal/{deal['id']}").text
+    assert "Also covered by" in detail and f'href="/signal/{accord["id"]}"' in detail and "/story/merge" not in detail
+    assert client.post(f"/items/{deal['id']}/story/split", data={"member": accord["id"]}, headers=same_site).status_code == 403
+    saved_env = {k: os.environ.get(k) for k in ("ADMIN_USERNAME", "ADMIN_PASSWORD")}
+    os.environ.update(ADMIN_USERNAME="admin", ADMIN_PASSWORD="stories-test-passphrase")
+    try:
+        assert client.post("/login", data={"username": "admin", "password": "stories-test-passphrase"},
+                           headers=same_site, follow_redirects=False).status_code == 303
+        assert "/story/merge" in client.get(f"/signal/{deal['id']}").text
+        merged = client.post(f"/items/{deal['id']}/story/merge", data={"into": f"http://testserver/signal/{other['id']}"},
+                             headers=same_site)
+        assert merged.status_code == 200 and merged.headers["hx-trigger"] == "review-changed"
+        assert get_item_by_id(deal["id"])["story_id"] == get_item_by_id(other["id"])["story_id"] is not None
+        assert "Wire" in merged.text
+        assert "No other signal" in client.post(f"/items/{deal['id']}/story/merge", data={"into": "999999"},
+                                                headers=same_site).text
+        split_out = client.post(f"/items/{deal['id']}/story/split", data={"member": other["id"]}, headers=same_site)
+        assert split_out.status_code == 200 and get_item_by_id(other["id"])["story_id"] is None
+        assert "Also covered by" not in split_out.text and "/story/merge" in split_out.text
+        # Moving the lead out left the French article alone: its story dissolved
+        assert get_item_by_id(accord["id"])["story_id"] is None
+    finally:
+        for key, value in saved_env.items():
+            os.environ.pop(key, None)
+            if value is not None:
+                os.environ[key] = value
+    print("✔ Stories verified (matching, AI check, one lead per story, coverage, merge and split, backfill).")
 
 
 

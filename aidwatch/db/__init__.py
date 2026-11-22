@@ -160,12 +160,14 @@ def get_items(
     review_status: Optional[str] = None,
     hide_rejected: bool = False,
     sort: str = "score",
+    one_per_story: bool = False,
 ) -> List[Dict[str, Any]]:
     """review_status keeps one status; hide_rejected drops rejected signals (the public feed).
-    sort is one of ITEM_SORTS: best score first (default), newest or oldest publication first."""
+    sort is one of ITEM_SORTS: best score first (default), newest or oldest publication first.
+    one_per_story keeps only the lead of each story among the signals the filters keep (stories.py)."""
     return get_backend(db_path).get_items(
         query, theme, industry, date, min_score, limit, offset, date_from, review_status, hide_rejected,
-        sort if sort in ITEM_SORTS else "score",
+        sort if sort in ITEM_SORTS else "score", one_per_story,
     )
 
 
@@ -178,11 +180,13 @@ def get_item_stats(
     date_from: Optional[str] = None,
     review_status: Optional[str] = None,
     hide_rejected: bool = False,
+    one_per_story: bool = False,
     **_ignored: Any,
 ) -> Dict[str, Any]:
     """For the same filters as get_items: {"total", "top" (scoring 80+), "first_published", "last_published"}.
     Paging and sort arguments are accepted and ignored, so callers can pass one set of filters to both."""
-    stats = get_backend().get_item_stats(query, theme, industry, date, min_score, date_from, review_status, hide_rejected)
+    stats = get_backend().get_item_stats(query, theme, industry, date, min_score, date_from, review_status, hide_rejected,
+                                         one_per_story)
     stats = dict(stats or {})
     return {**stats, "total": int(stats.get("total") or 0), "top": int(stats.get("top") or 0)}
 
@@ -220,6 +224,28 @@ def bulk_review_pending(status: str, below: Optional[float] = None, at_least: Op
 def get_approved_items(date_from: str, date_to: str) -> List[Dict[str, Any]]:
     """Approved signals ingested in a date range (inclusive), best score first."""
     return get_backend().get_approved_items(date_from, date_to)
+
+
+# ── Stories (the same news covered by several sources, see stories.py) ──────
+
+def get_story_candidates(published_from: str, published_to: str, exclude_id: int) -> List[Dict[str, Any]]:
+    """Signals published in a window (ISO strings), to match a signal against."""
+    return get_backend().get_story_candidates(published_from, published_to, exclude_id)
+
+
+def get_story_members(story_ids: List[str]) -> List[Dict[str, Any]]:
+    """Every signal of these stories, each story's lead first."""
+    return get_backend().get_story_members([str(s) for s in story_ids if s])
+
+
+def set_story(item_ids: List[int], story_id: Optional[str]) -> None:
+    """Put signals in a story, or take them out of any (None)."""
+    get_backend().set_story([int(i) for i in item_ids], story_id)
+
+
+def get_items_for_grouping() -> List[Dict[str, Any]]:
+    """Every signal, oldest first, with the fields matching needs (for the one-off grouping of older signals)."""
+    return get_backend().get_items_for_grouping()
 
 
 # ── Newsletter issues ───────────────────────────────────────────────────────

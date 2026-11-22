@@ -2,7 +2,7 @@
 
 from typing import Any, Dict, List, Optional
 
-from aidwatch.db.base import ITEM_SORTS, ITEM_STATS_COLUMNS, _Backend
+from aidwatch.db.base import ITEM_SORTS, ITEM_STATS_COLUMNS, _Backend, items_source
 
 
 class PostgresBackend(_Backend):
@@ -226,14 +226,14 @@ class PostgresBackend(_Backend):
         review_status: Optional[str] = None,
         hide_rejected: bool = False,
         sort: str = "score",
+        one_per_story: bool = False,
     ) -> List[Dict[str, Any]]:
         where, params = self._item_where(query, theme, industry, date, min_score, date_from, review_status, hide_rejected)
         conn = self._get_conn()
         try:
             c = conn.cursor()
             sql = f"""
-                SELECT * FROM items
-                {where}
+                SELECT * FROM {items_source(where, one_per_story)}
                 ORDER BY {ITEM_SORTS.get(sort, ITEM_SORTS["score"])}
                 LIMIT %s OFFSET %s
             """
@@ -242,12 +242,13 @@ class PostgresBackend(_Backend):
         finally:
             self._put_conn(conn)
 
-    def get_item_stats(self, query, theme, industry, date, min_score, date_from, review_status, hide_rejected) -> Dict[str, Any]:
+    def get_item_stats(self, query, theme, industry, date, min_score, date_from, review_status, hide_rejected,
+                       one_per_story=False) -> Dict[str, Any]:
         where, params = self._item_where(query, theme, industry, date, min_score, date_from, review_status, hide_rejected)
         conn = self._get_conn()
         try:
             c = conn.cursor()
-            c.execute(f"SELECT {ITEM_STATS_COLUMNS} FROM items {where}", params)
+            c.execute(f"SELECT {ITEM_STATS_COLUMNS} FROM {items_source(where, one_per_story)}", params)
             row = c.fetchone()
             return self._row_to_dict(c, row) if row else {}
         finally:

@@ -39,6 +39,7 @@ from aidwatch.newsletter import (
     snapshot_item,
 )
 from aidwatch.security import safe_markdown
+from aidwatch.stories import one_per_story
 from aidwatch.web.templating import templates
 
 logger = logging.getLogger("aidwatch.web")
@@ -109,8 +110,8 @@ async def newsletter_create(title: str = Form(""), date_from: str = Form(...), d
     if not (_valid_date(date_from) and _valid_date(date_to)) or date_from > date_to:
         return HTMLResponse("Invalid date range.", status_code=400)
     title = title.strip() or f"AI & Data Watch · {date_from} to {date_to}"
-    # A new issue starts with every approved signal of the period, best score first
-    items = [snapshot_item(i) for i in get_approved_items(date_from, date_to)]
+    # A new issue starts with every approved signal of the period, best score first, one per story
+    items = [snapshot_item(i) for i in one_per_story(get_approved_items(date_from, date_to))]
     issue_id = create_newsletter(title, date_from, date_to, json.dumps(items))
     # The introduction starts from the Overview of the period, when one is published
     intro = overview_intro(_period_overview(date_from, date_to))

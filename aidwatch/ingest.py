@@ -30,6 +30,7 @@ from aidwatch.llm import LLMClient
 from aidwatch.llm.base import CONTENT_TYPES, fit_to_taxonomy
 from aidwatch.net import fetch_feed, fetch_page
 from aidwatch.health import empty_source_stats, rss_source_id, search_source_id
+from aidwatch.stories import group_item
 
 logger = logging.getLogger("aidwatch.ingest")
 
@@ -433,7 +434,17 @@ class IngestionPipeline:
                 stats["stored"] += 1
                 count(item, "added")
                 stats[f"dated_by_{date_source}"] += 1
+                if self._group_story({**db_item, "id": inserted_id}):
+                    stats["grouped"] += 1
                 report({"items_ingested": items_ingested})
 
         report({"processed": len(candidates)})
         return items_ingested
+
+    def _group_story(self, item: Dict[str, Any]) -> bool:
+        """Join the stored signal to a story other sources already covered (stories.py). A failure only logs."""
+        try:
+            return group_item(item, self.llm) is not None
+        except Exception as e:
+            logger.warning(f"Story grouping failed for {item.get('canonical_url')}: {e}")
+            return False

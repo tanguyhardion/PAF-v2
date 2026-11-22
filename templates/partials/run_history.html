@@ -51,7 +51,8 @@
             <p class="text-xs text-fg-4 mb-1.5">What the run found</p>
             <p class="text-fg-3">
               <span class="font-mono text-fg-2">{{ stats.collected or 0 }}</span> articles from {{ stats.sources or 0 }} sources{% if stats.sources_failed %} ({{ stats.sources_failed }} failed){% endif %}:
-              <span class="font-mono text-fg-2">{{ stats.stored or 0 }}</span> added,
+              <span class="font-mono text-fg-2">{{ stats.stored or 0 }}</span> added{% if stats.grouped %}
+              (<span class="font-mono text-fg-2">{{ stats.grouped }}</span> joined a story other sources covered){% endif %},
               <span class="font-mono text-fg-2">{{ stats.already_known or 0 }}</span> already in the feed,
               <span class="font-mono text-fg-2">{{ stats.too_old or 0 }}</span> too old{% if stats.too_old_by_article_date %}
               (<span class="font-mono text-fg-2">{{ stats.too_old_by_article_date }}</span> only by the article's own date){% endif %}{% if stats.invalid %},

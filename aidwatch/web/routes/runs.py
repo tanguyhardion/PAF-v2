@@ -1,14 +1,14 @@
 """Runs: start an ingestion run, the header's Run now button, and the Runs page (live progress and history).
 The Runs page is admin only; visitors see when the feed was last updated in the page footer."""
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
 
 from aidwatch.auth import is_admin, login_redirect, require_admin
 from aidwatch.config import load_config
 from aidwatch.db import get_ingestion_runs
 from aidwatch.health import HISTORY_RUNS, health_summary, source_health
-from aidwatch.scheduler import get_current_run, get_next_run_time, get_scheduler_status, start_run
+from aidwatch.scheduler import RUN_CHOICES, get_current_run, get_next_run_time, get_scheduler_status, start_run
 from aidwatch.web.templating import templates
 
 router = APIRouter()
@@ -32,8 +32,11 @@ def _live_run_context() -> dict:
 
 
 @router.post("/run", response_class=HTMLResponse, dependencies=[Depends(require_admin)])
-async def trigger_run(request: Request):
-    start_run(triggered_by="manual")
+async def trigger_run(request: Request, jobs: str = Form("both")):
+    """Run now: `jobs` is the run menu's choice, "both", "news" or "prospects" (both when left out)."""
+    if jobs not in RUN_CHOICES:
+        raise HTTPException(status_code=400, detail="Unknown run choice")
+    start_run(triggered_by="manual", jobs=RUN_CHOICES[jobs])
     return _run_button(request)
 
 

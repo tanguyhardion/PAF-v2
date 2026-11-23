@@ -152,6 +152,19 @@
     const box = document.getElementById('run-button-container');
     if (box && window.htmx) window.htmx.trigger(box, 'run-status-refresh');
   }
+  /* ── Anchored popovers ([popover][data-anchor="#id"], e.g. the run menu): opened just under the element,
+     right edges aligned ── */
+
+  document.addEventListener('beforetoggle', (e) => {
+    const pop = e.target;
+    if (e.newState !== 'open' || !(pop instanceof HTMLElement) || !pop.dataset.anchor) return;
+    const anchor = document.querySelector(pop.dataset.anchor);
+    if (!anchor) return;
+    const box = anchor.getBoundingClientRect();
+    pop.style.top = `${Math.round(box.bottom + 8)}px`;
+    pop.style.right = `${Math.max(12, Math.round(window.innerWidth - box.right))}px`;
+  }, true);
+
   window.addEventListener('pageshow', (e) => { if (e.persisted) refreshRunStatus(); });
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') refreshRunStatus();

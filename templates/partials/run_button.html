@@ -1,15 +1,16 @@
+{# The header's Run now button. It opens the run menu (partials/run_menu.html), which lives outside the polled
+   #run-button-container so the 2-second refresh never closes it #}
 {% if status and status.is_running %}
   <button disabled class="inline-flex items-center gap-2 h-9 px-3.5 sm:px-4 whitespace-nowrap text-[13px] font-medium rounded-full bg-brand/15 text-brand-fg cursor-not-allowed">
     <i data-lucide="loader-2" class="w-4 h-4 animate-spin"></i>
     <span class="hidden sm:inline">Ingesting…</span>
   </button>
 {% else %}
-  <button
-    hx-post="/run"
-    hx-target="#run-button-container"
+  <button type="button" popovertarget="run-menu"
     aria-label="Run now" title="Run now"
     class="inline-flex items-center gap-2 h-9 px-3.5 sm:px-4 whitespace-nowrap text-[13px] font-semibold rounded-full bg-brand hover:bg-brand-hover text-black focus:outline-none focus-visible:ring-4 focus-visible:ring-brand/30 transition-colors">
     <i data-lucide="play" class="w-3.5 h-3.5 fill-current"></i>
     <span class="hidden sm:inline">Run now</span>
+    <i data-lucide="chevron-down" class="w-3.5 h-3.5 -ml-0.5"></i>
   </button>
 {% endif %}

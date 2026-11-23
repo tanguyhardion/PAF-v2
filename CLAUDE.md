@@ -143,6 +143,11 @@ These drafts were presented to the user on 20 Nov 2026 and have not been applied
 
    Option: remap the 32 existing signals to these themes.
 
+**Run menu** (23 Nov 2026)
+- **Run now** opens a menu (`partials/run_menu.html`): News and Prospect Watch, News only, or Prospect Watch only. `POST /run` takes `jobs` (`scheduler.RUN_CHOICES`; "both" when left out, 400 otherwise).
+- **The Prospect Watch switch** in Settings now only covers the daily scheduled run (`run_ingestion_job`). A manual choice always runs, including the Prospects page's own button.
+- **Placement:** the menu sits outside the polled `#run-button-container`, so the 2-second refresh never closes it. `app.js` places any `[popover][data-anchor]` under its anchor.
+
 **Housekeeping** (22 Nov 2026)
 - **DuckDuckGo package:** `ddgs` (9.16.1) replaces `duckduckgo_search` in `requirements.txt` and `requirements.lock`. The lock was recompiled with `uv`, which is now installed in `.venv`. `search.py` still falls back to the old package name.
 - **Removed:** `project-status-oct-2026.txt`.

@@ -99,6 +99,7 @@ def run_tests():
     test_prospect_followup(cfg, test_db)
     test_settings_cleanup()
     test_navigation()
+    test_run_choices()
     test_setup_check()
 
     # 11. Stories: the same news from several sources grouped, shown and counted once
@@ -1651,6 +1652,79 @@ def test_navigation():
     badge = templates.env.from_string('{% from "macros/nav.html" import review_badge %}{{ review_badge(4, oob=true) }}').render()
     assert 'hx-swap-oob="outerHTML:.nav-review-count"' in badge and ">4<" in badge and "hidden" not in badge
     print("✔ Navigation verified (header pills, side menu, bottom bar with More, shared Review badge).")
+
+
+def test_run_choices():
+    """Run now offers news, Prospect Watch or both. A manual choice always runs; the Prospect Watch switch only
+    covers the daily scheduled run."""
+    from types import SimpleNamespace
+    from fastapi.testclient import TestClient
+    from aidwatch import main, scheduler
+    from aidwatch.web.routes import runs as runs_routes
+
+    ran = []
+
+    class FakePipeline:
+        def __init__(self, name):
+            self.name = name
+
+        def run_pipeline(self, triggered_by="manual", progress=None):
+            ran.append((self.name, triggered_by))
+            return {"status": "SUCCESS", "items_ingested": 0}
+
+    enabled = {"on": False}
+    saved = (scheduler.IngestionPipeline, scheduler.ProspectPipeline, scheduler.load_config)
+    scheduler.IngestionPipeline = lambda: FakePipeline("news")
+    scheduler.ProspectPipeline = lambda config: FakePipeline("prospects")
+    scheduler.load_config = lambda: SimpleNamespace(prospects=SimpleNamespace(enabled=enabled["on"]))
+    try:
+        # Daily run: Prospect Watch only when switched on
+        scheduler.run_ingestion_job()
+        assert ran == [("news", "scheduled")]
+        ran.clear(); enabled["on"] = True
+        scheduler.run_ingestion_job()
+        assert ran == [("news", "scheduled"), ("prospects", "scheduled")]
+        # Manual: each choice runs as asked, even with Prospect Watch switched off
+        enabled["on"] = False
+        for choice, expected in [("news", ["news"]), ("prospects", ["prospects"]), ("both", ["news", "prospects"])]:
+            ran.clear()
+            assert scheduler.start_run("manual", scheduler.RUN_CHOICES[choice])
+            for _ in range(200):
+                if not scheduler._run_lock.locked():
+                    break
+                time.sleep(0.01)
+            assert [name for name, _ in ran] == expected, (choice, ran)
+    finally:
+        scheduler.IngestionPipeline, scheduler.ProspectPipeline, scheduler.load_config = saved
+
+    # The route passes the menu's choice on, defaults to both, and refuses anything else
+    started = []
+    saved_start = runs_routes.start_run
+    saved_env = {k: os.environ.get(k) for k in ("SESSION_SECRET", "ADMIN_PASSWORD")}
+    os.environ.update(SESSION_SECRET="s" * 40, ADMIN_PASSWORD="a-much-longer-passphrase")
+    runs_routes.start_run = lambda triggered_by="manual", jobs=(): started.append(jobs) or True
+    try:
+        client = TestClient(main.app, base_url="http://testserver")
+        same_site = {"origin": "http://testserver"}
+        client.post("/login", data={"username": "admin", "password": "a-much-longer-passphrase"}, headers=same_site)
+        for choice in ("news", "prospects", "both"):
+            assert client.post("/run", data={"jobs": choice}, headers=same_site).status_code == 200
+        assert client.post("/run", headers=same_site).status_code == 200
+        assert started == [("news",), ("prospects",), ("news", "prospects"), ("news", "prospects")]
+        assert client.post("/run", data={"jobs": "everything"}, headers=same_site).status_code == 400
+        # The menu sits outside the polled button container, so the 2-second refresh never closes it
+        page = client.get("/runs").text
+        box = page.index('id="run-button-container"')
+        assert page.index('id="run-menu"') > page.index("</div>", box)
+        assert 'popovertarget="run-menu"' in page
+        assert all(f'name="jobs" value="{v}"' in page for v in ("both", "news", "prospects"))
+    finally:
+        runs_routes.start_run = saved_start
+        for key, value in saved_env.items():
+            os.environ.pop(key, None)
+            if value is not None:
+                os.environ[key] = value
+    print("✔ Run choices verified (news, Prospect Watch or both; the switch only covers the daily run).")
 
 
 def test_setup_check():

@@ -70,6 +70,7 @@
              hx-trigger="every 2s, run-status-refresh">
           {% with status = run_status() %}{% include "partials/run_button.html" %}{% endwith %}
         </div>
+        {% include "partials/run_menu.html" %}
         {% elif active_page != 'login' and not static_export %}
         <a href="/login?next={{ request.url.path | urlencode }}"
            class="inline-flex items-center gap-2 h-9 px-4 whitespace-nowrap text-[13px] font-medium rounded-full text-fg-2 bg-ink/5 hover:bg-ink/10 hover:text-fg transition-colors">

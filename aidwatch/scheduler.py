@@ -21,6 +21,9 @@ _state_lock = threading.Lock()
 _current_run: Optional[Dict[str, Any]] = None
 _last_run_info: dict = {"status": "IDLE", "duration_seconds": None, "items": 0}
 
+# What Run now can start (the header's run menu): the news pipeline, Prospect Watch, or both one after the other
+RUN_CHOICES = {"both": ("news", "prospects"), "news": ("news",), "prospects": ("prospects",)}
+
 
 def get_scheduler_status() -> dict:
     return {
@@ -74,6 +77,7 @@ def start_run(triggered_by: str = "manual", jobs: tuple = ("news", "prospects"))
     """
     Start a run on a background thread. The run lock is taken before returning, so every page
     rendered from now on sees the run as in progress (no gap while the thread spins up).
+    Every job asked for runs: a manual choice wins over the Prospect Watch switch in Settings.
     Returns False when a run is already in progress.
     """
     if not _run_lock.acquire(blocking=False):
@@ -92,9 +96,13 @@ def start_run(triggered_by: str = "manual", jobs: tuple = ("news", "prospects"))
 
 def run_ingestion_job(triggered_by: str = "scheduled", jobs: tuple = ("news", "prospects")):
     """
-    Runs the news pipeline and/or Prospect Watch, one after the other, under a single lock.
-    Prospect Watch only runs when enabled in config. Blocks until done (used by the scheduler).
+    The daily scheduled run: the news pipeline, then Prospect Watch when it is enabled in Settings, under a
+    single lock. Blocks until done.
     """
+    if "prospects" in jobs and not load_config().prospects.enabled:
+        jobs = tuple(j for j in jobs if j != "prospects")
+    if not jobs:
+        return
     if not _run_lock.acquire(blocking=False):
         logger.warning("Ingestion job is already running.")
         return
@@ -123,10 +131,8 @@ def _run_locked(triggered_by: str, jobs: tuple) -> None:
             _start_progress(triggered_by, "news")
             result = IngestionPipeline().run_pipeline(triggered_by=triggered_by, progress=_update_progress)
         if "prospects" in jobs:
-            config = load_config()
-            if config.prospects.enabled:
-                _start_progress(triggered_by, "prospects")
-                result = ProspectPipeline(config).run_pipeline(triggered_by=triggered_by, progress=_update_progress)
+            _start_progress(triggered_by, "prospects")
+            result = ProspectPipeline(load_config()).run_pipeline(triggered_by=triggered_by, progress=_update_progress)
         _last_run_info = {
             "status": result.get("status", "COMPLETED"),
             "duration_seconds": result.get("duration_seconds"),

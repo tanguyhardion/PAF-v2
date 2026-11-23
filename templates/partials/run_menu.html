@@ -1,0 +1,22 @@
+{# What Run now starts: news, Prospect Watch, or both (aidwatch.scheduler.RUN_CHOICES). A choice made here runs
+   even when Prospect Watch is off in Settings; that switch only covers the daily scheduled run.
+   Placed under the button by app.js (data-anchor); styles in components.css ("Run menu"). #}
+{% set choices = [
+  ('both', 'play', 'News and Prospect Watch', 'One after the other'),
+  ('news', 'newspaper', 'News only', 'Sources and searches, for Review'),
+  ('prospects', 'telescope', 'Prospect Watch only', 'Company searches and tenders'),
+] %}
+<div id="run-menu" popover class="run-menu" data-anchor="#run-button-container" aria-label="Run now">
+  {% for value, icon, label, hint in choices %}
+  <button type="button" name="jobs" value="{{ value }}"
+          hx-post="/run" hx-target="#run-button-container"
+          popovertarget="run-menu" popovertargetaction="hide"
+          class="flex items-center gap-3 w-full px-3 py-2 rounded-2xl text-left text-fg-2 hover:text-fg hover:bg-ink/5 transition-colors">
+    <i data-lucide="{{ icon }}" class="w-[18px] h-[18px] shrink-0"></i>
+    <span class="flex flex-col min-w-0">
+      <span class="text-sm font-medium">{{ label }}</span>
+      <span class="text-xs text-fg-3">{{ hint }}</span>
+    </span>
+  </button>
+  {% endfor %}
+</div>

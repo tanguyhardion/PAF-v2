@@ -98,6 +98,7 @@ def run_tests():
     # 10. Prospects: one open draft per company, follow-up, CSV, citations, languages, exclusions, tenders
     test_prospect_followup(cfg, test_db)
     test_settings_cleanup()
+    test_navigation()
 
     # 11. Stories: the same news from several sources grouped, shown and counted once
     test_stories(cfg, test_db)
@@ -1589,6 +1590,55 @@ def test_settings_cleanup():
     print("✔ Settings cleanup verified (max age per source, output language, tier names, time zone).")
 
 
+
+
+def test_navigation():
+    """Header pills with icon + text, side menu, phone bottom bar with a "More" list, shared Review badge."""
+    import re
+    from fastapi.testclient import TestClient
+    from aidwatch import main
+    from aidwatch.web.templating import templates
+
+    def links(html, start, end):
+        part = html[html.index(start):]
+        part = part[:part.index(end)]
+        return re.findall(r'<a href="([^"]+)"', part)
+
+    saved_env = {k: os.environ.get(k) for k in ("SESSION_SECRET", "ADMIN_PASSWORD")}
+    os.environ.update(SESSION_SECRET="s" * 40, ADMIN_PASSWORD="a-much-longer-passphrase")
+    try:
+        client = TestClient(main.app, base_url="http://testserver")
+        visitor = client.get("/feed").text
+        # Visitors: two pages, which always fit; no "More"
+        assert links(visitor, "data-nav-inline", "</nav>") == ["/", "/feed"]
+        assert links(visitor, 'class="bottom-nav', "</nav>") == ["/", "/feed"]
+        assert 'id="nav-more"' not in visitor and "/logout" not in visitor
+        assert 'data-lucide="newspaper" class="w-4 h-4 shrink-0"></i>Feed' in visitor
+
+        client.post("/login", data={"username": "admin", "password": "a-much-longer-passphrase"},
+                    headers={"origin": "http://testserver"})
+        page = client.get("/runs").text
+        every = ["/", "/feed", "/prospects", "/review", "/newsletters", "/runs", "/settings"]
+        assert links(page, "data-nav-inline", "</nav>") == every
+        assert links(page, 'id="nav-drawer"', "</nav>") == every
+        # Phone: four pages and "More", which holds the rest and Log out, and shows as current on Runs
+        assert links(page, 'class="bottom-nav', "</nav>") == every[:4]
+        assert links(page, 'id="nav-more"', "</nav>") == every[4:]
+        assert 'action="/logout"' in page[page.index('id="nav-more"'):]
+        assert re.search(r'popovertarget="nav-more" class="pill bottom-nav-item text-fg"', page)
+        assert page.count('aria-current="page"') == 3  # header pill, side menu, "More" list
+        assert page.count('class="nav-review-count') == 3
+        assert "js/nav.js" in page
+    finally:
+        for key, value in saved_env.items():
+            os.environ.pop(key, None)
+            if value is not None:
+                os.environ[key] = value
+
+    # A status change on Review refreshes every copy of the badge at once
+    badge = templates.env.from_string('{% from "macros/nav.html" import review_badge %}{{ review_badge(4, oob=true) }}').render()
+    assert 'hx-swap-oob="outerHTML:.nav-review-count"' in badge and ">4<" in badge and "hidden" not in badge
+    print("✔ Navigation verified (header pills, side menu, bottom bar with More, shared Review badge).")
 
 
 def test_static_site():

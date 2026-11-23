@@ -36,6 +36,24 @@
     window.addEventListener('resize', update);
   }
 
+  // Bottom bar: while the "More" list is open, the highlight moves to its button, then back to the current page
+  // (The bar comes after this script in the page, so this waits for it)
+  document.addEventListener('DOMContentLoaded', () => {
+    const more = document.getElementById('nav-more');
+    const bottom = document.querySelector('.bottom-nav');
+    if (!more || !bottom) return;
+    const moreButton = bottom.querySelector('[popovertarget="nav-more"]');
+    const thumb = bottom.querySelector('.pill-thumb');
+    const home = thumb && thumb.parentElement;
+    const move = (pill) => (window.movePillThumb ? window.movePillThumb(pill) : pill.prepend(thumb));
+    more.addEventListener('toggle', (e) => {
+      const open = e.newState === 'open';
+      bottom.classList.toggle('is-more-open', open);
+      moreButton.setAttribute('aria-expanded', String(open));
+      if (thumb && home !== moreButton) move(open ? moreButton : home);
+    });
+  });
+
   // Following a link in a popover menu closes it, so it is not open on return via the back button
   document.addEventListener('click', (e) => {
     const link = e.target instanceof Element && e.target.closest('[popover] a[href]');

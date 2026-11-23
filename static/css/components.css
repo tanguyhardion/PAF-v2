@@ -364,6 +364,9 @@ textarea.field { line-height: 1.6; }
 .bottom-nav-item .pill-label { flex-direction: column; width: 100%; gap: 0.125rem; }
 .bottom-nav .pill-thumb { border-radius: 0.875rem; background-color: rgb(var(--ink) / 0.07); }
 .bottom-nav-item:active { transform: scale(0.96); }
+/* "More" list open (nav.js): its button reads as the selected one */
+.bottom-nav.is-more-open .bottom-nav-item { color: rgb(var(--fg-3)); }
+.bottom-nav.is-more-open .bottom-nav-item[popovertarget] { color: rgb(var(--fg)); }
 .bottom-nav .nav-review-count { position: absolute; top: -0.375rem; left: 0.875rem; padding: 0 0.3rem; font-size: 10px; }
 
 .nav-more {

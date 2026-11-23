@@ -279,3 +279,21 @@ textarea.field { line-height: 1.6; }
 @media (prefers-reduced-motion: reduce) {
   .logo-ring, .logo-handle, .logo-spark, .logo-link:hover .logo-lens { animation: none; }
 }
+
+/* ── Static preview notice (static/js/static-site.js): shown when an action needs the server ── */
+.static-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 1.5rem;
+  z-index: 60;
+  max-width: calc(100vw - 2rem);
+  padding: 0.6rem 1.1rem;
+  border-radius: 9999px;
+  font-size: 0.8125rem;
+  color: rgb(var(--fg));
+  background-color: rgb(var(--elevated) / 0.95);
+  box-shadow: 0 12px 30px -12px rgb(0 0 0 / 0.35);
+  transform: translateX(-50%);
+  transition: opacity 0.2s ease;
+}
+.static-toast[hidden] { display: block; opacity: 0; pointer-events: none; }

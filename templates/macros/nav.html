@@ -28,8 +28,8 @@
 <nav class="nav-inline hidden sm:flex items-center gap-1 w-max" data-nav-inline data-pills="nav" aria-label="Main">
   {% for item in items %}
   {% set on = item.key == active %}
-  <a href="{{ item.href }}" class="pill gap-1.5 px-3 py-1.5 rounded-full text-[13px] font-medium whitespace-nowrap transition-colors {{ 'text-canvas' if on else 'text-fg-3 hover:text-fg hover:bg-ink/5' }}"{{ _current(item, active) }}>
-    {% if on %}<span class="pill-thumb bg-fg"></span>{% endif %}<span class="pill-label"><i data-lucide="{{ item.icon }}" class="w-4 h-4 shrink-0"></i>{{ item.label }}{% if item.badge %}{{ review_badge(pending_n) }}{% endif %}</span>
+  <a href="{{ item.href }}" class="pill inline-flex items-center gap-1.5 px-3 py-2 rounded-full text-[13px] font-medium whitespace-nowrap transition-colors {{ 'text-canvas' if on else 'text-fg-3 hover:text-fg hover:bg-ink/5' }}"{{ _current(item, active) }}>
+    {% if on %}<span class="pill-thumb bg-fg"></span>{% endif %}<span class="pill-label"><i data-lucide="{{ item.icon }}" class="w-4 h-4 shrink-0"></i><span class="nav-pill-text">{{ item.label }}</span>{% if item.badge %}{{ review_badge(pending_n) }}{% endif %}</span>
   </a>
   {% endfor %}
 </nav>

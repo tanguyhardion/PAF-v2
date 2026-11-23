@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import HTMLResponse
 from starlette.datastructures import FormData
 
+from aidwatch import demo_db
 from aidwatch.auth import is_admin, login_redirect, require_admin
 from aidwatch.config import (
     DEFAULT_MAX_AGE_DAYS,
@@ -122,6 +123,7 @@ def config_from_form(form: FormData) -> AppConfig:
             retention_days=int(form.get("prospects_retention", 365)),
         ),
         newsletter=NewsletterConfig(recipients=parse_recipients(form.get("newsletter_recipients", ""))),
+        demo_database=form.get("demo_database") == "1",
     )
 
 
@@ -151,12 +153,17 @@ async def save_settings(request: Request):
     except Exception as e:
         logger.error(f"Failed to save settings: {e}")
         return _settings_page(request, error_message=str(e))
+    # Switching the demo on starts from a fresh copy of the sample data; pages from the next one on use it
+    was_on = demo_db.enabled()
+    demo_on = demo_db.set_enabled(config.demo_database, fresh=config.demo_database and not was_on)
     s = config.schedule
-    return _settings_page(
-        request,
-        success_message=f"Configuration saved. Daily ingestion rescheduled to {s.hour:02d}:{s.minute:02d}. "
-                        "Backup written to config.yaml.bak.",
-    )
+    message = (f"Configuration saved. Daily ingestion rescheduled to {s.hour:02d}:{s.minute:02d}. "
+               "Backup written to config.yaml.bak.")
+    if demo_on != was_on:
+        message += " Pages now show the demo database." if demo_on else " Pages now show the real database."
+    elif config.demo_database and not demo_on:
+        message += f" The demo database ({demo_db.DEMO_DB_PATH}) is missing, so pages still show the real database."
+    return _settings_page(request, success_message=message)
 
 
 @router.post("/settings/sources/test", response_class=HTMLResponse, dependencies=[Depends(require_admin)])

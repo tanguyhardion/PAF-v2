@@ -86,6 +86,7 @@
 
   <!-- Main Container -->
   <main class="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 pt-10 pb-16">
+    {% if demo_database() %}{% include "partials/demo_notice.html" %}{% endif %}
     {% block content %}{% endblock %}
   </main>
   {% if not admin %}{% include "partials/last_updated.html" %}{% endif %}

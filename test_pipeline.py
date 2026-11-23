@@ -1,4 +1,5 @@
 import os
+import sqlite3
 import time
 from datetime import datetime, timezone, timedelta
 
@@ -100,6 +101,7 @@ def run_tests():
     test_settings_cleanup()
     test_navigation()
     test_run_choices()
+    test_demo_database()
     test_setup_check()
 
     # 11. Stories: the same news from several sources grouped, shown and counted once
@@ -1615,7 +1617,7 @@ def test_navigation():
         assert links(visitor, "data-nav-inline", "</nav>") == ["/", "/feed"]
         assert links(visitor, 'class="bottom-nav', "</nav>") == ["/", "/feed"]
         assert 'id="nav-more"' not in visitor and "/logout" not in visitor
-        assert 'data-lucide="newspaper" class="w-4 h-4 shrink-0"></i>Feed' in visitor
+        assert 'data-lucide="newspaper" class="w-4 h-4 shrink-0"></i><span class="nav-pill-text">Feed</span>' in visitor
 
         client.post("/login", data={"username": "admin", "password": "a-much-longer-passphrase"},
                     headers={"origin": "http://testserver"})
@@ -1725,6 +1727,117 @@ def test_run_choices():
             if value is not None:
                 os.environ[key] = value
     print("✔ Run choices verified (news, Prospect Watch or both; the switch only covers the daily run).")
+
+
+def test_demo_database():
+    """Settings' "Demo database": web requests read and write a copy of demo/demo.db instead of the real database,
+    with a notice; runs keep the real one; switching it on again starts from a fresh copy."""
+    import shutil
+    import tempfile
+    from pathlib import Path
+    from fastapi.testclient import TestClient
+    from starlette.datastructures import FormData
+    from aidwatch import db, demo_db, main, scheduler
+    from aidwatch.db.sqlite import SQLiteBackend
+    from aidwatch.web.routes import settings as settings_routes
+    from aidwatch.web.routes.settings import config_from_form
+
+    assert config_from_form(FormData([("schedule_time", "07:00")])).demo_database is False
+    assert config_from_form(FormData([("schedule_time", "07:00"), ("demo_database", "1")])).demo_database is True
+
+    work = Path(tempfile.mkdtemp())
+    now = datetime.now(timezone.utc)
+
+    def item(url, title):
+        return {"canonical_url": url, "title": title, "source_name": "Test", "published_at": now.isoformat(),
+                "ingested_date": now.strftime("%Y-%m-%d"), "summary": "Summary.", "theme": "Other",
+                "industry": "Other", "tier_score": 70.0, "relevance_score": 80.0, "recency_score": 90.0,
+                "total_score": 80.0, "score_breakdown_json": "{}", "raw_text": "", "created_at": now.isoformat()}
+
+    def make(path, url, title):
+        backend = SQLiteBackend(str(path))
+        db._init_tables(backend)
+        backend.insert_item({**db._ITEM_OPTIONAL_FIELDS, **item(url, title)})
+        return backend
+
+    real = make(work / "real.db", "https://real.example/a", "Live signal only in the real database")
+    make(work / "demo-source.db", "https://demo.example/a", "Sample signal from the demo database")
+    saved = (db._backend, demo_db.DEMO_DB_PATH, demo_db._enabled, settings_routes.save_config, settings_routes.reschedule_job)
+    saved_env = {k: os.environ.get(k) for k in ("SESSION_SECRET", "ADMIN_PASSWORD", "DEMO_WORKING_PATH")}
+    os.environ.update(SESSION_SECRET="s" * 40, ADMIN_PASSWORD="a-much-longer-passphrase",
+                      DEMO_WORKING_PATH=str(work / "demo-working.db"))
+    db._backend, demo_db.DEMO_DB_PATH = real, work / "demo-source.db"
+    settings_routes.save_config = lambda config: None
+    settings_routes.reschedule_job = lambda config: None
+    db.forget_demo_backend()
+    demo_db._enabled = False
+    try:
+        client = TestClient(main.app, base_url="http://testserver")
+        same_site = {"origin": "http://testserver"}
+        feed = client.get("/feed?period=all").text
+        assert "Live signal only" in feed and "Sample signal" not in feed and "demo-notice" not in feed
+
+        # Switched on from Settings: every page shows the demo, with a notice; the real database is untouched
+        client.post("/login", data={"username": "admin", "password": "a-much-longer-passphrase"}, headers=same_site)
+        form = {"schedule_time": "07:00", "demo_database": "1"}
+        saved_page = client.post("/settings", data=form, headers=same_site).text
+        assert "Pages now show the demo database" in saved_page
+        assert demo_db.enabled() and (work / "demo-working.db").is_file()
+        feed = client.get("/feed?period=all").text
+        assert "Sample signal" in feed and "Live signal only" not in feed
+        assert 'class="demo-notice"' in feed and "Runs still write to the live database" in feed
+        assert 'name="demo_database" value="1"' in client.get("/settings").text   # (config.yaml is not written here)
+        visitor = TestClient(main.app, base_url="http://testserver").get("/feed?period=all").text
+        assert "Sample signal" in visitor and 'class="demo-notice"' in visitor and "Runs still" not in visitor
+
+        # Changes made during the demo go to the working copy, never to the committed file or the real database
+        demo_id = next(i["id"] for i in SQLiteBackend(str(work / "demo-working.db")).get_items(
+            None, None, None, None, None, 10, 0, None, None, False, "score", False))
+        assert client.post(f"/items/{demo_id}/review", data={"status": "approved"}, headers=same_site).status_code < 500
+        status = lambda path: sqlite3.connect(path).execute("select review_status from items").fetchone()[0]
+        assert status(str(work / "demo-working.db")) == "approved" and status(str(work / "demo-source.db")) != "approved"
+        assert real.get_items(None, None, None, None, None, 10, 0, None, None, False, "score", False)[0]["review_status"] != "approved"
+
+        # Outside a request (a run's thread) the real database is used
+        assert db.get_backend() is real
+        seen = []
+        token = demo_db._in_demo.set(True)
+        try:
+            saved_run = scheduler._run_locked
+            scheduler._run_locked = lambda *a: (seen.append(db.get_backend()), scheduler._finish())
+            assert scheduler.start_run("manual", ("news",))
+            for _ in range(200):
+                if seen:
+                    break
+                time.sleep(0.01)
+        finally:
+            scheduler._run_locked = saved_run
+            demo_db._in_demo.reset(token)
+        assert seen == [real], "a run started from a demo page writes to the real database"
+
+        # Off again: the real database; on again: a fresh copy, so the demo approval is gone
+        client.post("/settings", data={"schedule_time": "07:00"}, headers=same_site)
+        assert "Live signal only" in client.get("/feed?period=all").text and not demo_db.enabled()
+        client.post("/settings", data=form, headers=same_site)
+        assert status(str(work / "demo-working.db")) != "approved"
+
+        # No committed file: the switch stays off and says why
+        demo_db.set_enabled(False)
+        demo_db.DEMO_DB_PATH = work / "missing.db"
+        page = client.post("/settings", data=form, headers=same_site).text
+        assert "is missing" in page and not demo_db.enabled()
+    finally:
+        (db._backend, demo_db.DEMO_DB_PATH, demo_db._enabled, settings_routes.save_config,
+         settings_routes.reschedule_job) = saved
+        db.forget_demo_backend()
+        for key, value in saved_env.items():
+            os.environ.pop(key, None)
+            if value is not None:
+                os.environ[key] = value
+        shutil.rmtree(work, ignore_errors=True)
+    assert demo_db.DEMO_DB_PATH.is_file(), "demo/demo.db is committed"
+    assert sqlite3.connect(str(demo_db.DEMO_DB_PATH)).execute("select count(*) from items").fetchone()[0] > 0
+    print("✔ Demo database verified (pages show the sample data with a notice, runs keep the real database).")
 
 
 def test_setup_check():

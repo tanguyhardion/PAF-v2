@@ -1,0 +1,9 @@
+{# Shown on every page while the demo database is on (Settings, "Demo database"; aidwatch/demo_db.py) #}
+<div class="demo-notice" role="status">
+  <i data-lucide="flask-conical" class="w-4 h-4 shrink-0"></i>
+  <p>
+    <span class="font-medium text-fg">Demo data.</span>
+    These pages show a sample database, not the live one.
+    {% if admin %}Runs still write to the live database. Turn it off in <a href="/settings#demo-database" class="underline underline-offset-2 hover:text-fg">Settings</a>.{% endif %}
+  </p>
+</div>

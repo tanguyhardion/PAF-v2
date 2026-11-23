@@ -8,7 +8,9 @@ from fastapi.responses import PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
 
+from aidwatch import demo_db
 from aidwatch.auth import is_admin, login_redirect, session_secret
+from aidwatch.config import load_config
 from aidwatch.db import init_db, mark_interrupted_runs
 from aidwatch.scheduler import init_scheduler
 from aidwatch.security import (
@@ -37,6 +39,10 @@ async def lifespan(app: FastAPI):
     if interrupted:
         logger.warning(f"Marked {interrupted} unfinished ingestion run(s) as INTERRUPTED.")
     try:
+        demo_db.set_enabled(load_config().demo_database)
+    except Exception as e:
+        logger.warning(f"Could not read the demo database setting: {e}")
+    try:
         init_scheduler()
     except Exception as e:
         logger.warning(f"Could not start background scheduler: {e}")
@@ -59,7 +65,12 @@ def create_app() -> FastAPI:
             if request.headers.get("hx-request"):
                 return PlainTextResponse("Login required.", status_code=401, headers={"HX-Redirect": "/login"})
             return login_redirect(request)
-        response = await call_next(request)
+        # With the demo database on, this request reads and writes the sample data (demo_db.py)
+        demo_token = demo_db.use_for_request()
+        try:
+            response = await call_next(request)
+        finally:
+            demo_db.end_request(demo_token)
         for name, value in SECURITY_HEADERS.items():
             response.headers.setdefault(name, value)
         return response

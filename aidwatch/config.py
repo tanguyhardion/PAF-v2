@@ -138,6 +138,8 @@ class AppConfig(BaseModel):
     sources: SourcesConfig = Field(default_factory=SourcesConfig)
     prospects: ProspectsConfig = Field(default_factory=ProspectsConfig)
     newsletter: NewsletterConfig = Field(default_factory=NewsletterConfig)
+    # Show the committed sample database (demo/demo.db) instead of the real one; runs keep using the real one
+    demo_database: bool = False
 
 def load_config(config_path: Optional[str] = None) -> AppConfig:
     if not config_path:

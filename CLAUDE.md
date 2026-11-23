@@ -148,6 +148,18 @@ These drafts were presented to the user on 20 Nov 2026 and have not been applied
 - **The Prospect Watch switch** in Settings now only covers the daily scheduled run (`run_ingestion_job`). A manual choice always runs, including the Prospects page's own button.
 - **Placement:** the menu sits outside the polled `#run-button-container`, so the 2-second refresh never closes it. `app.js` places any `[popover][data-anchor]` under its anchor.
 
+**Demo database** (23 Nov 2026, `aidwatch/demo_db.py`)
+- **Switch:** Settings, "Demo database" (`config.demo_database`, off by default). When on, every page, for visitors too, reads and writes a working copy of the committed `demo/demo.db` (`DEMO_WORKING_PATH`, default `demo/demo-working.db`, ignored by git) and shows a notice (`partials/demo_notice.html`).
+- **How:** the request guard in `web/app.py` sets a ContextVar per request; `db.get_backend()` returns the demo backend while it is set. Runs start in a fresh context (`scheduler.start_run`), and the scheduler's own thread has none, so runs always write to the live database.
+- **Fresh copy:** switching it on copies `demo/demo.db` again, so changes made during a demo are dropped. If the file is missing, the switch stays off and Settings says so.
+- **Data (built 24 Nov 2026):** all real articles and company news.
+  - 26 signals come from a real News run into a fresh SQLite file. Gemini was overloaded, so the run was stopped part way, and these signals are all from OpenAI's blog and Deloitte.
+  - A Claude subagent read and analysed 23 more articles (published 10–23 Nov) and 7 Prospect Watch companies with 8 signals, 4 proposals and 2 tenders. Their `llm_model` is `claude/demo`.
+  - The Overview text was written by Claude from the approved signals.
+- **Rebuilding:** `demo/build_demo_db.py` loads and curates it all in two steps (its docstring has the commands). Signals scoring 60+ are approved and those under 35 relevance rejected; the script then publishes the Overview, makes a newsletter draft and adds two follow-ups. It drops the articles' full text.
+- **Static site:** the GitHub Pages build still uses `static_demo.py`'s fictional data.
+- **Browser pane:** saving Settings from the in-app browser pane got a 403 from the cross-site check, so the switch was checked on a separate instance with the demo on in a config copy.
+
 **Housekeeping** (22 Nov 2026)
 - **DuckDuckGo package:** `ddgs` (9.16.1) replaces `duckduckgo_search` in `requirements.txt` and `requirements.lock`. The lock was recompiled with `uv`, which is now installed in `.venv`. `search.py` still falls back to the old package name.
 - **Removed:** `project-status-oct-2026.txt`.

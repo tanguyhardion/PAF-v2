@@ -40,10 +40,34 @@
   backdrop-filter: blur(24px);
   box-shadow: 0 0 0 1px rgb(var(--ink) / 0.08), 0 12px 32px -12px rgb(0 0 0 / 0.3);
 }
+/* Phones: rest just above the floating bottom bar (52px tall, see .bottom-nav) instead of behind it */
+@media (max-width: 639.98px) {
+  .action-bar {
+    bottom: calc(max(0.75rem, env(safe-area-inset-bottom)) + 52px + 0.5rem);
+    margin-inline: 0;
+  }
+}
 :root.dark .action-bar {
   background-color: rgb(var(--elevated) / 0.94);
   box-shadow: 0 0 0 1px rgb(var(--ink) / 0.1), 0 14px 36px -10px rgb(0 0 0 / 0.9);
 }
+
+/* ── Demo database notice (partials/demo_notice.html), above every page's content ── */
+.demo-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.625rem;
+  margin: -1.5rem 0 1.75rem;
+  padding: 0.625rem 1rem;
+  border-radius: 1rem;
+  font-size: 0.8125rem;
+  line-height: 1.25rem;
+  color: rgb(var(--fg-2));
+  background-color: rgb(245 158 11 / 0.1);
+  box-shadow: inset 0 0 0 1px rgb(245 158 11 / 0.25);
+}
+.demo-notice > i, .demo-notice > svg { margin-top: 0.125rem; color: rgb(217 119 6); }
+:root.dark .demo-notice > i, :root.dark .demo-notice > svg { color: rgb(251 191 36); }
 
 /* ── Chips ── */
 .chip {
@@ -321,6 +345,10 @@ textarea.field { line-height: 1.6; }
 [data-nav].is-collapsed .nav-slot { overflow: hidden; }
 [data-nav].is-collapsed .nav-inline { position: absolute; left: 0; visibility: hidden; pointer-events: none; }
 .nav-inline .nav-review-count { margin-left: 0.125rem; }
+/* The label's box is trimmed to its capital letters, so the letters (not the font's ascent and descent) are
+   centred on the icon */
+.nav-pill-text { text-box: trim-both cap alphabetic; }
+.nav-inline .pill-label { min-height: 1.5em; }   /* the pill keeps the height of a full line of text */
 
 /* Popovers (side menu, "More" list): the browser's default popover box is reset, then placed */
 .nav-drawer, .nav-more {

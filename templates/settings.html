@@ -538,19 +538,34 @@
       </label>
     </div>
 
+    <!-- Section 9: Demo database (aidwatch/demo_db.py) -->
+    <div id="demo-database" class="card rounded-3xl p-6 sm:p-7 space-y-5 scroll-mt-24">
+      <div class="flex items-center justify-between gap-3 pb-1">
+        <div class="flex items-center gap-3">
+          <span class="grid place-items-center w-8 h-8 rounded-xl bg-brand/15 text-brand-fg"><i data-lucide="flask-conical" class="w-4 h-4"></i></span>
+          <h2 class="text-base font-semibold text-fg tracking-[-0.01em]">Demo database</h2>
+        </div>
+        <label class="inline-flex items-center gap-2 text-[13px] text-fg-2 cursor-pointer">
+          <input type="checkbox" name="demo_database" value="1" {{ 'checked' if config.demo_database }}>
+          Show demo data
+        </label>
+      </div>
+      <p class="text-[13px] text-fg-3">Every page, for visitors too, shows a sample database instead of the live one, with a notice saying so. The sample comes from a real News and Prospect Watch run (<code class="text-fg-2">demo/demo.db</code>). Changes made during a demo go to a copy and are dropped the next time it is switched on. Runs, manual or scheduled, still write to the live database.</p>
+    </div>
+
     <!-- Submit Bar -->
     <div class="action-bar justify-between">
       <div class="hidden sm:flex items-center gap-2 text-[13px] text-fg-3">
         <i data-lucide="shield-check" class="w-4 h-4 text-emerald-400"></i>
         <span>Changes will be safely validated and backed up to <code class="text-fg-2">config.yaml.bak</code></span>
       </div>
-      <div class="flex items-center gap-2 ml-auto">
+      <div class="flex items-center gap-2 w-full sm:w-auto sm:ml-auto">
         <a href="/settings" class="h-9 px-4 grid place-items-center rounded-full text-[13px] font-medium text-fg-3 hover:text-fg hover:bg-ink/5 transition-colors">
           Reset
         </a>
-        <button 
-          type="submit" 
-          class="h-9 px-5 rounded-full text-[13px] font-semibold bg-brand text-black hover:bg-brand-hover transition-colors flex items-center gap-2"
+        <button
+          type="submit"
+          class="h-9 px-5 flex-1 sm:flex-none justify-center rounded-full text-[13px] font-semibold bg-brand text-black hover:bg-brand-hover transition-colors flex items-center gap-2"
         >
           <i data-lucide="save" class="w-4 h-4"></i>
           Save Configuration

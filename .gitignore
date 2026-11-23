@@ -223,5 +223,7 @@ __marimo__/
 *.db
 *.db-wal
 *.db-shm
+# The demo database is committed (Settings, "Demo database"); its working copy is not
+!demo/demo.db
 config.yaml.bak
 _site/

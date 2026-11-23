@@ -1,3 +1,4 @@
+import contextvars
 import logging
 import os
 import threading
@@ -85,8 +86,9 @@ def start_run(triggered_by: str = "manual", jobs: tuple = ("news", "prospects"))
         return False
     try:
         _mark_started(triggered_by, jobs)
+        # A fresh context: a run started from a page shown with the demo database still writes to the real one
         threading.Thread(
-            target=_run_locked, args=(triggered_by, jobs), name="aidwatch-run", daemon=True
+            target=contextvars.Context().run, args=(_run_locked, triggered_by, jobs), name="aidwatch-run", daemon=True
         ).start()
     except Exception:
         _finish()

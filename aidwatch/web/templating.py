@@ -7,6 +7,7 @@ from typing import Any, Optional
 
 from fastapi.templating import Jinja2Templates
 
+from aidwatch import demo_db
 from aidwatch.auth import is_admin
 from aidwatch.config import TIER_HINTS, TIER_LABELS, format_language_keywords, format_offers, format_targets, tier_label
 from aidwatch.llm.base import parse_entities
@@ -233,4 +234,6 @@ templates.env.globals.update({
     "tier_hints": TIER_HINTS,
     # The zone the daily run time is read in, e.g. "Europe/Luxembourg"
     "schedule_timezone": schedule_timezone,
+    # True while this request shows the demo database instead of the real one (demo_db.py)
+    "demo_database": demo_db.active,
 })

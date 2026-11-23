@@ -6,6 +6,7 @@ Backend selection (resolved once at init_db()):
   - Otherwise                    ->  SQLite (local file, default), see sqlite.py
   - If PostgreSQL is unreachable ->  falls back to SQLite with a warning on a laptop;
                                      with APP_ENV=production it is an error (no silent switch of database)
+  - Demo database on (Settings)  ->  web requests use a copy of demo/demo.db instead; runs do not (demo_db.py)
 
 The rest of the app only uses the functions below. The optional `db_path` parameter is honoured by the
 SQLite backend and ignored by Postgres. Shared SQL lives in base.py.
@@ -17,6 +18,7 @@ import os
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
+from aidwatch import demo_db
 from aidwatch.db.base import ITEM_ANALYSIS_FIELDS, ITEM_SORTS, REJECT_REASONS, REVIEW_STATUSES, _Backend
 from aidwatch.db.postgres import PostgresBackend
 from aidwatch.db.sqlite import SQLiteBackend
@@ -51,8 +53,29 @@ def _make_backend(db_path: Optional[str] = None) -> _Backend:
     return _make_sqlite(db_path)
 
 
+_demo_backend: Optional[_Backend] = None
+
+
+def _get_demo_backend() -> _Backend:
+    """The demo database's working copy (demo_db.py), with every table and added column in place."""
+    global _demo_backend
+    if _demo_backend is None:
+        backend = SQLiteBackend(str(demo_db.working_path()))
+        _init_tables(backend)
+        _demo_backend = backend
+    return _demo_backend
+
+
+def forget_demo_backend() -> None:
+    """Called when the working copy is replaced, so the next request sets it up again."""
+    global _demo_backend
+    _demo_backend = None
+
+
 def get_backend(db_path: Optional[str] = None) -> _Backend:
     global _backend
+    if demo_db.active():
+        return _get_demo_backend()
     if _backend is None:
         _backend = _make_backend(db_path)
     return _backend
@@ -69,23 +92,22 @@ def init_db(db_path: Optional[str] = None) -> None:
     backend = _make_backend(db_path)
     _backend = backend
     try:
-        _backend.init_db()
-        _backend.init_prospect_tables()
-        _backend.init_newsletter_tables()
-        _backend.init_briefing_tables()
-        _backend.init_topic_brief_tables()
-        _backend.init_added_columns()
+        _init_tables(_backend)
     except Exception as e:
         if isinstance(_backend, SQLiteBackend) or is_production():
             raise
         logger.warning(f"PostgreSQL init failed ({e}); falling back to SQLite.")
         _backend = _make_sqlite(db_path)
-        _backend.init_db()
-        _backend.init_prospect_tables()
-        _backend.init_newsletter_tables()
-        _backend.init_briefing_tables()
-        _backend.init_topic_brief_tables()
-        _backend.init_added_columns()
+        _init_tables(_backend)
+
+
+def _init_tables(backend: _Backend) -> None:
+    backend.init_db()
+    backend.init_prospect_tables()
+    backend.init_newsletter_tables()
+    backend.init_briefing_tables()
+    backend.init_topic_brief_tables()
+    backend.init_added_columns()
 
 
 # ── Overviews ────────────────────────────────────────────────────────────────

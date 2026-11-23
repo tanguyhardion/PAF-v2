@@ -1,0 +1,106 @@
+{#
+  Main navigation, rendered three ways from one list (base.html):
+  - header_nav: icon + text pills in the header. When they no longer fit, static/js/nav.js collapses them
+    and the burger button opens nav_drawer, a side menu.
+  - bottom_nav: on phones, a floating bar at the bottom. With more than five items, the first four are shown
+    and the rest go in a "More" list.
+  Styles in static/css/components.css ("Navigation").
+#}
+
+{% set NAV_ITEMS = [
+  {'key': 'overview', 'href': '/', 'label': 'Overview', 'icon': 'sparkles', 'admin': false},
+  {'key': 'feed', 'href': '/feed', 'label': 'Feed', 'icon': 'newspaper', 'admin': false},
+  {'key': 'prospects', 'href': '/prospects', 'label': 'Prospects', 'icon': 'telescope', 'admin': true},
+  {'key': 'review', 'href': '/review', 'label': 'Review', 'icon': 'list-checks', 'admin': true, 'badge': true},
+  {'key': 'newsletters', 'href': '/newsletters', 'label': 'Newsletter', 'icon': 'mail', 'admin': true},
+  {'key': 'runs', 'href': '/runs', 'label': 'Runs', 'icon': 'history', 'admin': true},
+  {'key': 'settings', 'href': '/settings', 'label': 'Settings', 'icon': 'settings', 'admin': true},
+] %}
+
+{# Pending Review count. Every copy carries the class, so one out-of-band swap (oob=true) refreshes them all #}
+{% macro review_badge(n, oob=false) -%}
+<span class="nav-review-count font-mono text-[11px] leading-4 px-1.5 rounded-full bg-brand text-black {{ 'hidden' if not n }}"{% if oob %} hx-swap-oob="outerHTML:.nav-review-count"{% endif %}>{{ n }}</span>
+{%- endmacro %}
+
+{% macro _current(item, active) %}{% if item.key == active %} aria-current="page"{% endif %}{% endmacro %}
+
+{% macro header_nav(items, active, pending_n) %}
+<nav class="nav-inline hidden sm:flex items-center gap-1 w-max" data-nav-inline data-pills="nav" aria-label="Main">
+  {% for item in items %}
+  {% set on = item.key == active %}
+  <a href="{{ item.href }}" class="pill gap-1.5 px-3 py-1.5 rounded-full text-[13px] font-medium whitespace-nowrap transition-colors {{ 'text-canvas' if on else 'text-fg-3 hover:text-fg hover:bg-ink/5' }}"{{ _current(item, active) }}>
+    {% if on %}<span class="pill-thumb bg-fg"></span>{% endif %}<span class="pill-label"><i data-lucide="{{ item.icon }}" class="w-4 h-4 shrink-0"></i>{{ item.label }}{% if item.badge %}{{ review_badge(pending_n) }}{% endif %}</span>
+  </a>
+  {% endfor %}
+</nav>
+{% endmacro %}
+
+{% macro burger() %}
+<button type="button" class="nav-burger place-items-center w-9 h-9 shrink-0 text-fg-3 hover:text-fg rounded-full hover:bg-ink/5 transition-colors"
+        popovertarget="nav-drawer" aria-label="Open menu" title="Menu">
+  <i data-lucide="menu" class="w-4 h-4"></i>
+</button>
+{% endmacro %}
+
+{# A vertical list of links, shared by the side menu and the "More" list #}
+{% macro _menu_links(items, active, pending_n) %}
+{% for item in items %}
+{% set on = item.key == active %}
+<a href="{{ item.href }}" class="flex items-center gap-3 h-11 px-3 rounded-xl text-sm font-medium transition-colors {{ 'bg-ink/5 text-fg' if on else 'text-fg-3 hover:text-fg hover:bg-ink/5' }}"{{ _current(item, active) }}>
+  <i data-lucide="{{ item.icon }}" class="w-[18px] h-[18px] shrink-0"></i>
+  <span class="flex-1">{{ item.label }}</span>
+  {% if item.badge %}{{ review_badge(pending_n) }}{% endif %}
+</a>
+{% endfor %}
+{% endmacro %}
+
+{% macro _logout() %}
+<form method="post" action="/logout">
+  <button type="submit" class="flex items-center gap-3 w-full h-11 px-3 rounded-xl text-sm font-medium text-fg-3 hover:text-fg hover:bg-ink/5 transition-colors">
+    <i data-lucide="log-out" class="w-[18px] h-[18px] shrink-0"></i>Log out
+  </button>
+</form>
+{% endmacro %}
+
+{% macro nav_drawer(items, active, pending_n, admin) %}
+<div id="nav-drawer" popover class="nav-drawer" aria-label="Menu">
+  <div class="flex items-center justify-between h-14 pl-3 pr-1 mb-2">
+    <span class="flex items-center gap-2.5 text-[15px] font-semibold tracking-tight text-fg">
+      {% with logo_class='w-8 h-8 shrink-0' %}{% include "partials/logo.svg" %}{% endwith %}AI &amp; Data Watch
+    </span>
+    <button type="button" popovertarget="nav-drawer" popovertargetaction="hide" aria-label="Close menu" title="Close"
+            class="grid place-items-center w-9 h-9 text-fg-3 hover:text-fg rounded-full hover:bg-ink/5 transition-colors">
+      <i data-lucide="x" class="w-4 h-4"></i>
+    </button>
+  </div>
+  <nav class="flex flex-col gap-0.5" aria-label="Main">{{ _menu_links(items, active, pending_n) }}</nav>
+  {% if admin %}<div class="mt-auto pt-3 border-t border-ink/5">{{ _logout() }}</div>{% endif %}
+</div>
+{% endmacro %}
+
+{% macro bottom_nav(items, active, pending_n, admin) %}
+{% set shown = items if items | length <= 5 else items[:4] %}
+{% set more = [] if items | length <= 5 else items[4:] %}
+{% set more_on = more | selectattr('key', 'equalto', active) | list | length > 0 %}
+<nav class="bottom-nav sm:hidden" data-pills="bottomnav" aria-label="Main">
+  {% for item in shown %}
+  {% set on = item.key == active %}
+  <a href="{{ item.href }}" class="pill bottom-nav-item {{ 'text-fg' if on else 'text-fg-3' }}"{{ _current(item, active) }}>
+    {% if on %}<span class="pill-thumb"></span>{% endif %}<span class="pill-label">
+      <span class="relative"><i data-lucide="{{ item.icon }}" class="w-5 h-5"></i>{% if item.badge %}{{ review_badge(pending_n) }}{% endif %}</span>{{ item.label }}
+    </span>
+  </a>
+  {% endfor %}
+  {% if more %}
+  <button type="button" popovertarget="nav-more" class="pill bottom-nav-item {{ 'text-fg' if more_on else 'text-fg-3' }}" aria-label="More pages">
+    {% if more_on %}<span class="pill-thumb"></span>{% endif %}<span class="pill-label"><i data-lucide="ellipsis" class="w-5 h-5"></i>More</span>
+  </button>
+  {% endif %}
+</nav>
+{% if more %}
+<div id="nav-more" popover class="nav-more">
+  <nav class="flex flex-col gap-0.5" aria-label="More pages">{{ _menu_links(more, active, pending_n) }}</nav>
+  {% if admin %}<div class="mt-1 pt-1 border-t border-ink/5">{{ _logout() }}</div>{% endif %}
+</div>
+{% endif %}
+{% endmacro %}

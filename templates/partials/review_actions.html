@@ -49,5 +49,5 @@
   {% for status, n in oob_counts.items() %}
     <span id="review-count-{{ status }}" hx-swap-oob="true" class="font-mono text-xs text-fg-4">{{ n }}</span>
   {% endfor %}
-  <span id="nav-review-count" hx-swap-oob="true" class="ml-1.5 font-mono text-[11px] px-1.5 rounded-full bg-brand text-black {{ 'hidden' if not oob_counts.pending }}">{{ oob_counts.pending }}</span>
+  {% from "macros/nav.html" import review_badge %}{{ review_badge(oob_counts.pending, oob=true) }}
 {% endif %}

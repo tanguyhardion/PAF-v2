@@ -2,7 +2,7 @@
 <html lang="en" class="h-full">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>AI & Data Watch</title>
   <link rel="icon" type="image/svg+xml" href="{{ static('favicon.svg') }}">
   <!-- Theme bootstrap: explicit choice wins, otherwise follow the device preference (runs before paint to avoid a flash) -->
@@ -27,84 +27,39 @@
   <script src="{{ static("js/controls.js") }}" defer></script>
   {% block head %}{% endblock %}
 </head>
-<body class="h-full flex flex-col font-sans antialiased bg-canvas text-fg-2">
-  <!-- Header / Navigation: floating bar -->
+<body class="h-full flex flex-col pb-24 sm:pb-0 font-sans antialiased bg-canvas text-fg-2">
+  {% from "macros/nav.html" import NAV_ITEMS, header_nav, burger, nav_drawer, bottom_nav %}
+  {% set admin = is_admin(request) %}
+  {% set nav_items = NAV_ITEMS if admin else NAV_ITEMS | rejectattr('admin') | list %}
+  {% set nav_active = active_page or 'overview' %}
+  {% set pending_n = pending_review_count() if admin else 0 %}
+  <!-- Header / Navigation: floating bar. The pills collapse into a side menu when they no longer fit
+       (static/js/nav.js); on phones a bottom bar takes over (macros/nav.html) -->
   <header class="sticky top-0 z-30 px-3 sm:px-4 pt-3">
-    <div class="max-w-6xl mx-auto h-14 pl-3 pr-2 flex items-center justify-between rounded-2xl bg-surface/75 backdrop-blur-xl shadow-[0_1px_2px_rgb(0_0_0/0.04),0_8px_24px_-12px_rgb(0_0_0/0.12)] dark:shadow-[0_8px_24px_-12px_rgb(0_0_0/0.8)]">
-      <div class="flex items-center gap-3 sm:gap-6">
-        <a href="/" class="logo-link flex items-center gap-2.5 text-fg" aria-label="AI & Data Watch home">
-          {% with logo_class='w-8 h-8 shrink-0' %}{% include "partials/logo.svg" %}{% endwith %}
-          <span class="text-[15px] font-semibold tracking-tight text-fg whitespace-nowrap">
-            {# Admins get more header icons on a phone, so the short name is dropped for them #}
-            {% if not is_admin(request) %}<span class="sm:hidden">AI&amp;D Watch</span>{% endif %}
-            <span class="hidden sm:inline">AI &amp; Data Watch</span>
-          </span>
-        </a>
-
-        <nav class="hidden lg:flex items-center gap-1" data-pills="nav">
-          <a href="/" class="pill px-3.5 py-1.5 rounded-full text-[13px] font-medium transition-colors {% if active_page == 'overview' or not active_page %}text-canvas{% else %}text-fg-3 hover:text-fg hover:bg-ink/5{% endif %}"{% if active_page == 'overview' or not active_page %} aria-current="page"{% endif %}>
-            {% if active_page == 'overview' or not active_page %}<span class="pill-thumb bg-fg"></span>{% endif %}<span class="pill-label">Overview</span>
-          </a>
-          <a href="/feed" class="pill px-3.5 py-1.5 rounded-full text-[13px] font-medium transition-colors {% if active_page == 'feed' %}text-canvas{% else %}text-fg-3 hover:text-fg hover:bg-ink/5{% endif %}"{% if active_page == 'feed' %} aria-current="page"{% endif %}>
-            {% if active_page == 'feed' %}<span class="pill-thumb bg-fg"></span>{% endif %}<span class="pill-label">Feed</span>
-          </a>
-          {% if is_admin(request) %}
-          <a href="/prospects" class="pill px-3.5 py-1.5 rounded-full text-[13px] font-medium transition-colors {% if active_page == 'prospects' %}text-canvas{% else %}text-fg-3 hover:text-fg hover:bg-ink/5{% endif %}"{% if active_page == 'prospects' %} aria-current="page"{% endif %}>
-            {% if active_page == 'prospects' %}<span class="pill-thumb bg-fg"></span>{% endif %}<span class="pill-label">Prospects</span>
-          </a>
-          {% set pending_n = pending_review_count() %}
-          <a href="/review" class="pill px-3.5 py-1.5 rounded-full text-[13px] font-medium transition-colors {% if active_page == 'review' %}text-canvas{% else %}text-fg-3 hover:text-fg hover:bg-ink/5{% endif %}"{% if active_page == 'review' %} aria-current="page"{% endif %}>
-            {% if active_page == 'review' %}<span class="pill-thumb bg-fg"></span>{% endif %}<span class="pill-label">Review<span id="nav-review-count" class="ml-1.5 font-mono text-[11px] px-1.5 rounded-full bg-brand text-black {{ 'hidden' if not pending_n }}">{{ pending_n }}</span></span>
-          </a>
-          <a href="/newsletters" class="pill px-3.5 py-1.5 rounded-full text-[13px] font-medium transition-colors {% if active_page == 'newsletters' %}text-canvas{% else %}text-fg-3 hover:text-fg hover:bg-ink/5{% endif %}"{% if active_page == 'newsletters' %} aria-current="page"{% endif %}>
-            {% if active_page == 'newsletters' %}<span class="pill-thumb bg-fg"></span>{% endif %}<span class="pill-label">Newsletter</span>
-          </a>
-          <a href="/runs" class="pill px-3.5 py-1.5 rounded-full text-[13px] font-medium transition-colors {% if active_page == 'runs' %}text-canvas{% else %}text-fg-3 hover:text-fg hover:bg-ink/5{% endif %}"{% if active_page == 'runs' %} aria-current="page"{% endif %}>
-            {% if active_page == 'runs' %}<span class="pill-thumb bg-fg"></span>{% endif %}<span class="pill-label">Runs</span>
-          </a>
-          <a href="/settings" class="pill px-3.5 py-1.5 rounded-full text-[13px] font-medium transition-colors {% if active_page == 'settings' %}text-canvas{% else %}text-fg-3 hover:text-fg hover:bg-ink/5{% endif %}"{% if active_page == 'settings' %} aria-current="page"{% endif %}>
-            {% if active_page == 'settings' %}<span class="pill-thumb bg-fg"></span>{% endif %}<span class="pill-label">Settings</span>
-          </a>
-          {% endif %}
-        </nav>
-        <nav class="lg:hidden flex items-center gap-0.5 sm:gap-1" aria-label="Main">
-          <a href="/" class="grid place-items-center w-8 sm:w-9 h-9 rounded-full hover:bg-ink/5 transition-colors {% if active_page == 'overview' or not active_page %}text-fg{% else %}text-fg-3 hover:text-fg{% endif %}" title="Overview" aria-label="Overview">
-            <i data-lucide="sparkles" class="w-4 h-4"></i>
-          </a>
-          <a href="/feed" class="grid place-items-center w-8 sm:w-9 h-9 rounded-full hover:bg-ink/5 transition-colors {% if active_page == 'feed' %}text-fg{% else %}text-fg-3 hover:text-fg{% endif %}" title="Feed" aria-label="Feed">
-            <i data-lucide="newspaper" class="w-4 h-4"></i>
-          </a>
-          {% if is_admin(request) %}
-          <a href="/prospects" class="grid place-items-center w-8 sm:w-9 h-9 rounded-full hover:bg-ink/5 transition-colors {% if active_page == 'prospects' %}text-fg{% else %}text-fg-3 hover:text-fg{% endif %}" title="Prospects" aria-label="Prospects">
-            <i data-lucide="telescope" class="w-4 h-4"></i>
-          </a>
-          <a href="/review" class="grid place-items-center w-8 sm:w-9 h-9 rounded-full hover:bg-ink/5 transition-colors {% if active_page == 'review' %}text-fg{% else %}text-fg-3 hover:text-fg{% endif %}" title="Review" aria-label="Review">
-            <i data-lucide="list-checks" class="w-4 h-4"></i>
-          </a>
-          <a href="/newsletters" class="grid place-items-center w-8 sm:w-9 h-9 rounded-full hover:bg-ink/5 transition-colors {% if active_page == 'newsletters' %}text-fg{% else %}text-fg-3 hover:text-fg{% endif %}" title="Newsletter" aria-label="Newsletter">
-            <i data-lucide="mail" class="w-4 h-4"></i>
-          </a>
-          <a href="/runs" class="grid place-items-center w-8 sm:w-9 h-9 rounded-full hover:bg-ink/5 transition-colors {% if active_page == 'runs' %}text-fg{% else %}text-fg-3 hover:text-fg{% endif %}" title="Runs" aria-label="Runs">
-            <i data-lucide="history" class="w-4 h-4"></i>
-          </a>
-          <a href="/settings" class="grid place-items-center w-8 sm:w-9 h-9 rounded-full hover:bg-ink/5 transition-colors {% if active_page == 'settings' %}text-fg{% else %}text-fg-3 hover:text-fg{% endif %}" title="Settings" aria-label="Settings">
-            <i data-lucide="settings" class="w-4 h-4"></i>
-          </a>
-          {% endif %}
-        </nav>
+    <div class="max-w-6xl mx-auto h-14 pl-3 pr-2 flex items-center gap-2 rounded-2xl bg-surface/75 backdrop-blur-xl shadow-[0_1px_2px_rgb(0_0_0/0.04),0_8px_24px_-12px_rgb(0_0_0/0.12)] dark:shadow-[0_8px_24px_-12px_rgb(0_0_0/0.8)]" data-nav>
+      {{ burger() }}
+      <a href="/" class="logo-link flex items-center gap-2.5 shrink-0 mr-2 lg:mr-4 text-fg" aria-label="AI & Data Watch home">
+        {% with logo_class='w-8 h-8 shrink-0' %}{% include "partials/logo.svg" %}{% endwith %}
+        <span class="text-[15px] font-semibold tracking-tight text-fg whitespace-nowrap">
+          <span class="sm:hidden">AI&amp;D Watch</span>
+          <span class="hidden sm:inline">AI &amp; Data Watch</span>
+        </span>
+      </a>
+      <div class="nav-slot relative flex-1 min-w-0 self-stretch flex items-center">
+        {{ header_nav(nav_items, nav_active, pending_n) }}
       </div>
 
       <!-- Actions & Trigger -->
-      <div class="flex items-center gap-0.5 sm:gap-1.5">
+      <div class="flex items-center shrink-0 gap-0.5 sm:gap-1.5">
         <button type="button" onclick="toggleTheme()" id="theme-toggle"
                 class="grid place-items-center w-8 sm:w-9 h-9 text-fg-3 hover:text-fg rounded-full hover:bg-ink/5 transition-colors"
                 title="Toggle light/dark theme" aria-label="Toggle light/dark theme">
           <i data-lucide="sun" class="w-4 h-4 hidden dark:block"></i>
           <i data-lucide="moon" class="w-4 h-4 block dark:hidden"></i>
         </button>
-        {% if is_admin(request) %}
-        {# On mobile, logging out lives on the Settings page to keep the header on one line #}
-        <form method="post" action="/logout" class="hidden lg:block">
+        {% if admin %}
+        {# On phones, logging out lives in the bottom bar's "More" list #}
+        <form method="post" action="/logout" class="hidden sm:block">
           <button type="submit" class="grid place-items-center w-9 h-9 text-fg-3 hover:text-fg rounded-full hover:bg-ink/5 transition-colors" title="Log out" aria-label="Log out">
             <i data-lucide="log-out" class="w-4 h-4"></i>
           </button>
@@ -125,13 +80,17 @@
       </div>
     </div>
   </header>
+  {{ nav_drawer(nav_items, nav_active, pending_n, admin) }}
+  <script src="{{ static("js/nav.js") }}"></script>
 
   <!-- Main Container -->
   <main class="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 pt-10 pb-16">
     {% block content %}{% endblock %}
   </main>
-  {% if not is_admin(request) %}{% include "partials/last_updated.html" %}{% endif %}
+  {% if not admin %}{% include "partials/last_updated.html" %}{% endif %}
   {% if static_export %}<p class="pb-6 -mt-2 text-center text-xs text-fg-4">{{ static_note }}</p>{% endif %}
+
+  {{ bottom_nav(nav_items, nav_active, pending_n, admin) }}
 
   <!-- Modal Target -->
   <div id="modal-container"></div>

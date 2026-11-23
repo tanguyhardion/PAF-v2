@@ -104,6 +104,11 @@ The goal is to give the team current, sourced facts for eminence and proposals, 
   - **Admins:** they can split a signal out, or group it with another by number or link (`/items/<id>/story/merge|split`). A story left with one signal dissolves.
 - **Older signals:** `python -m aidwatch.stories --db <copy>` groups them once. It uses the AI, so run it on a backup copy first. It has not been run on real data yet.
 
+**Navigation** (23 Nov 2026, `macros/nav.html`, one list of pages rendered three ways)
+- **Header:** pills with icon and text. When they no longer fit, `static/js/nav.js` sets `.is-collapsed` on the bar and a burger opens a side menu (`#nav-drawer`, a native popover).
+- **Phones (< 640px):** a floating bottom bar. With more than five pages it shows four plus "More", a popover list with the rest and Log out.
+- **Review badge:** every copy has the class `nav-review-count`; `review_badge(n, oob=true)` refreshes them all.
+
 ## Waiting for the user's decision
 
 These drafts were presented to the user on 20 Nov 2026 and have not been applied yet. (The interest profile was applied on 20 Nov 2026, with the markets Luxembourg, France, Belgium and Germany; the UK was dropped later that day.)

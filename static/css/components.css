@@ -175,7 +175,14 @@
   gap: 0.125rem;
   border-radius: 9999px;
   background-color: rgb(var(--ink) / 0.05);
+  /* Never wider than the screen: tighter pills on small phones, then the row scrolls sideways */
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
+.segmented::-webkit-scrollbar { display: none; }
+.segmented > * { flex-shrink: 0; white-space: nowrap; }
+@media (max-width: 399px) { .segmented button, .segmented a { padding-inline: 0.75rem; } }
 .segmented button, .segmented a {
   display: inline-flex;
   align-items: center;

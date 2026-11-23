@@ -48,7 +48,7 @@
       AI draft (<span class="font-mono">{{ p.llm_model }}</span>) · {{ p.created_at | datetime }}{% if p.updated_at and p.updated_at[:16] != p.created_at[:16] %} · updated {{ p.updated_at | datetime }}{% endif %}
     </p>
     {% if is_admin(request) %}
-    <div class="flex items-center gap-1.5">
+    <div class="flex flex-wrap items-center gap-1.5">
       <a href="/proposals/{{ p.id }}.md" class="h-8 px-3 inline-flex items-center gap-1.5 rounded-full text-xs font-medium text-fg-3 hover:text-fg hover:bg-ink/5 transition-colors">
         <i data-lucide="download" class="w-3.5 h-3.5"></i>Markdown
       </a>

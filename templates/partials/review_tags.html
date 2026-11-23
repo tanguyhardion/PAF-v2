@@ -1,7 +1,7 @@
 {% from "macros/controls.html" import dropdown %}
 {# Manual tagging: changing a select saves the signal's theme and industry #}
 <form id="review-tags-{{ item.id }}" hx-post="/items/{{ item.id }}/tags" hx-trigger="change" hx-swap="outerHTML"
-      class="flex flex-wrap items-center gap-2">
+      class="flex flex-wrap items-center gap-2 min-w-0 max-w-full">
   {% for name, label, current, options in [('theme', 'Theme', item.theme, themes), ('industry', 'Industry', item.industry, industries)] %}
     {{ dropdown(name, ([current] if current not in options else []) + options | list, current, label=label, size="sm") }}
   {% endfor %}

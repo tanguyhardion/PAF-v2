@@ -1592,7 +1592,8 @@ def test_settings_cleanup():
 
 
 def test_static_site():
-    """The read-only static site: visitor pages saved as files, links under the site's path, no server calls."""
+    """The read-only static site: pages saved as files, links under the site's path, no server calls; visitor
+    pages only with admin=False, and the admin pages with demo data by default."""
     import tempfile
     from pathlib import Path
     from aidwatch import static_site
@@ -1604,9 +1605,12 @@ def test_static_site():
     assert static_site.site_link("/feed?query=AI+Act&period=all", "/PAF-v2/") == "/PAF-v2/feed/?query=AI+Act&period=all"
     assert static_site.site_link("/static/css/base.css?v=1", "/PAF-v2/") == "/PAF-v2/static/css/base.css?v=1"
     assert static_site.site_link("/signal/3", "/x/") == "/x/signal/3/" and static_site.site_link("https://a.b/c", "/x/") == "https://a.b/c"
+    assert static_site.page_file("/review?status=rejected") == "review/rejected/index.html"
+    assert static_site.page_file("/review?status=pending") == "review/index.html"
+    assert static_site.site_link("/prospects.csv?x=1", "/x/", {"index.html"}) == static_site.MISSING
 
     out = Path(tempfile.mkdtemp()) / "site"
-    counts = static_site.build(str(out), "/PAF-v2/", "https://example.github.io/PAF-v2/")
+    counts = static_site.build(str(out), "/PAF-v2/", "https://example.github.io/PAF-v2/", admin=False)
     assert counts["signals"] == len(static_site.DEMO_SIGNALS) and counts["overviews"] == 1
     home, feed_page = (out / "index.html").read_text(), (out / "feed" / "index.html").read_text()
     signal = (out / "signal" / "1" / "index.html").read_text()
@@ -1629,7 +1633,29 @@ def test_static_site():
         raise AssertionError("must refuse to replace a folder that is not an earlier build")
     except RuntimeError as e:
         assert "not an earlier build" in str(e)
-    print("✔ Static site verified (pages, links under the site path, no server calls, demo data).")
+    assert not (out / "review").exists() and not (out / "settings").exists()
+
+    # Default: the admin view, with demo data for every admin page
+    from aidwatch import static_demo
+    admin_out = Path(tempfile.mkdtemp()) / "site"
+    counts = static_site.build(str(admin_out), "/PAF-v2/", "https://example.github.io/PAF-v2/")
+    rejected = sum(1 for q in static_demo.DEMO_QUEUE if q[8] == "rejected")
+    assert counts["signals"] == len(static_site.DEMO_SIGNALS) + len(static_demo.DEMO_QUEUE), "rejected ones too"
+    read = lambda *parts: admin_out.joinpath(*parts, "index.html").read_text()
+    review, prospects, runs = read("review"), read("prospects"), read("runs")
+    assert static_demo.DEMO_QUEUE[0][2] in review and 'href="/PAF-v2/review/rejected/"' in review
+    assert read("review", "rejected").count("data-review-card") == rejected
+    assert "Northbridge Bank" in prospects and "Data platform alongside the core banking replacement" in prospects
+    assert 'href="/PAF-v2/prospects/company/northbridge bank/"' in prospects and "Kessler" not in prospects, "not a fit hidden"
+    assert "Northbridge Bank" in read("prospects", "company", "northbridge bank")
+    assert "AI provider unreachable" in runs and "hx-get=" in runs, "kept: static-site.js stops the calls"
+    assert "AI &amp; Data Watch · this week" in read("newsletters") and read("newsletters", "1") and read("settings")
+    home = read()
+    assert "Log in" not in home and 'action="#static-missing"' in home, "log out points nowhere"
+    assert 'href="/PAF-v2/prospects.csv' not in prospects and static_site.MISSING in prospects
+    assert "nothing can be changed here" in home and "fictional demo data" in home
+    assert templates.env.globals["static_export"] is False and os.environ.get("ADMIN_USERNAME") != "static-site"
+    print("✔ Static site verified (visitor and admin views, links under the site path, no server calls, demo data).")
 
 
 

@@ -4,10 +4,48 @@
  * - The feed's filters (search, date, theme, industry, score, sort) work on the cards already in the page, and
  *   stay in the address like on the real app. "Latest day" and "Last 7 days" count from the newest signal,
  *   as the data is a snapshot.
+ * - Nothing can be changed (review, runs, settings, prospects, newsletters): every action that needs the server
+ *   is stopped, with a short notice. Links to pages the static site does not have point at #static-missing.
  * Loaded before controls.js upgrades the dropdowns, so the values read from the address show in them.
  */
 (function () {
   'use strict';
+
+  // Notice for actions that need the server
+  let toast = null;
+  let toastTimer = null;
+  function notice(text) {
+    if (!toast) {
+      toast = document.createElement('div');
+      toast.className = 'static-toast';
+      toast.setAttribute('role', 'status');
+      document.body.appendChild(toast);
+    }
+    toast.textContent = text || 'Read-only preview: this needs the app\'s server, so nothing is changed here.';
+    toast.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { toast.hidden = true; }, 2600);
+  }
+
+  // htmx calls (review buttons, tags, Run now, live refresh...): never sent. Polling and refreshes stay silent
+  document.addEventListener('htmx:beforeRequest', (e) => {
+    e.preventDefault();
+    const ev = e.detail && e.detail.requestConfig && e.detail.requestConfig.triggeringEvent;
+    if (ev && !(ev instanceof CustomEvent)) notice();
+  });
+  // Forms post nowhere, except the feed's filters handled below. Capture phase: before htmx and inline handlers
+  document.addEventListener('submit', (e) => {
+    if (e.target.id === 'filter-form') return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    notice();
+  }, true);
+  document.addEventListener('click', (e) => {
+    const link = e.target.closest('a[href="#static-missing"]');
+    if (!link) return;
+    e.preventDefault();
+    notice('Read-only preview: this page needs the app\'s server.');
+  });
 
   // Cards: open the signal page
   document.addEventListener('click', (e) => {

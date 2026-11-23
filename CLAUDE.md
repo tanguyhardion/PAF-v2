@@ -86,6 +86,9 @@ The goal is to give the team current, sourced facts for eminence and proposals, 
 - **Deploy:** `.github/workflows/pages.yml` publishes demo data on each push to `main`. Pages must be set to "GitHub Actions" in the repository settings.
 - **Macros:** templates that import `macros/dates.html` do so `with context`, so the flag is seen.
 - **Fix:** `static/css/prose.css` restores the Overview and brief text styles. They had lived in `digest.css` and were lost when the Digest was removed in Batch 5.
+- **Admin view by default** (23 Nov 2026): the build logs in with throwaway credentials and also saves Review (with its Approved and Rejected tabs), Prospects and each company, Newsletter and each issue, Runs and Settings. `--visitor` (`build(admin=False)`) gives the visitor pages only.
+  - **Mock data:** `aidwatch/static_demo.py` adds signals to review or rejected, five companies with follow-up (one not a fit), a tender, three proposals, five runs with per-source stats, and a newsletter draft. Settings and source health show the real `config.yaml`.
+  - **Nothing changes:** `static-site.js` cancels every htmx call (polling silently) and every form submit except the Feed's filters, and shows a notice (`.static-toast` in `components.css`). Links to pages that were not saved (CSV, Markdown exports, login) become `#static-missing`.
 
 **Duplicate stories** (22 Nov 2026, `aidwatch/stories.py`)
 - **Storage:** the added column `items.story_id` (a random key; NULL for a signal standing alone).

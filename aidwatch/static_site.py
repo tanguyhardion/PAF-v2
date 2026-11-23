@@ -1,15 +1,17 @@
 """
-Read-only static copy of the visitor pages, for hosting without the Python backend (e.g. GitHub Pages).
+Read-only static copy of the app, for hosting without the Python backend (e.g. GitHub Pages).
 
-The pages are rendered by the app itself, as a visitor sees them, then saved as files:
+The pages are rendered by the app itself, by default as an admin sees them, then saved as files:
   index.html                the Overview (latest published), overview/<id>/ for earlier ones
-  feed/index.html           every non-rejected signal; static/js/static-site.js filters them in the browser
+  feed/index.html           every signal; static/js/static-site.js filters them in the browser
   signal/<id>/index.html    each signal's own page (cards link there instead of opening the detail view)
+  review/, prospects/, newsletters/, runs/, settings/   the admin pages (not with --visitor)
   static/                   CSS, JS and icons
 
-Without the server there is no login, no runs, no review, no briefs and no prospects. The data is a snapshot.
+Without the server nothing can be changed: static-site.js stops every action and says so. The data is a snapshot.
 
-    python -m aidwatch.static_site --out _site                       # demo data (fictional), the default
+    python -m aidwatch.static_site --out _site                       # admin view, demo data (fictional): the default
+    python -m aidwatch.static_site --out _site --visitor             # only what visitors see
     python -m aidwatch.static_site --out _site --db aidwatch.db       # a snapshot of a real database (a copy!)
 
 --base is the path the site is served under ("/PAF-v2/" for a GitHub Pages project site), --site-url its full
@@ -90,10 +92,12 @@ DEMO_OVERVIEW = {
 }
 
 
-def load_demo(db_path: str) -> None:
-    """Fill an empty SQLite database with the demo signals and one published overview."""
+def load_demo(db_path: str, admin: bool = False) -> None:
+    """Fill an empty SQLite database with the demo signals and one published overview; with `admin`, also the
+    data of the admin pages (static_demo.py)."""
     os.environ["DATABASE_PATH"] = db_path
     from aidwatch.citations import source_entry
+    from aidwatch.static_demo import score_breakdown
     from aidwatch.db import get_item_by_id, init_db, insert_item, save_briefing, set_item_review
 
     init_db(db_path)
@@ -106,9 +110,7 @@ def load_demo(db_path: str) -> None:
             "published_at": when.isoformat(), "ingested_date": when.strftime("%Y-%m-%d"), "summary": summary,
             "theme": theme, "industry": industry, "tier_score": 70.0, "relevance_score": float(score),
             "recency_score": 80.0, "total_score": float(score),
-            "score_breakdown_json": json.dumps({"tier": {"raw_score": 70, "weight": 0.3, "tier_name": "tier_2"},
-                                                "relevance": {"raw_score": score, "weight": 0.5},
-                                                "recency": {"raw_score": 80, "weight": 0.2}}),
+            "score_breakdown_json": score_breakdown(score),
             "raw_text": "", "created_at": when.isoformat(), "date_source": "feed", "found_at": when.isoformat(),
             "relevance_rationale": why, "entities": json.dumps(entities) if entities else None,
         }, db_path)
@@ -122,27 +124,42 @@ def load_demo(db_path: str) -> None:
         "sources_json": json.dumps([source_entry(it, section="") for it in cited]),
         "llm_model": "demo", "created_at": now.isoformat(timespec="seconds"), "status": "published",
     })
+    if admin:
+        from aidwatch.static_demo import load_admin_demo
+        load_admin_demo(now, ids)
 
 
 def page_file(path: str) -> str:
     """Where a page of the app is saved: "/" -> index.html, "/feed" -> feed/index.html,
     "/?id=3" -> overview/3/index.html, "/signal/7" -> signal/7/index.html."""
     parts = urlsplit(path)
-    overview_id = parse_qs(parts.query).get("id")
+    query = parse_qs(parts.query)
+    overview_id = query.get("id")
     if parts.path in ("/", "/overview") and overview_id:
         return f"overview/{overview_id[0]}/index.html"
+    # Review tabs: "/review?status=approved" -> review/approved/index.html (pending is the Review page itself)
+    status = (query.get("status") or ["pending"])[0]
+    if parts.path == "/review" and status != "pending":
+        return f"review/{status}/index.html"
     clean = parts.path.strip("/")
     return f"{clean}/index.html" if clean else "index.html"
 
 
-def site_link(url: str, base: str) -> str:
-    """An address inside the app, as it is on the static site under `base`. Others are left as they are."""
+# Stands for a link to a page the static site does not have (an export, the login...); static-site.js says so
+MISSING = "#static-missing"
+
+
+def site_link(url: str, base: str, saved: Optional[set] = None) -> str:
+    """An address inside the app, as it is on the static site under `base`. Others are left as they are.
+    With `saved` (the files written), a link to a page that was not saved becomes MISSING."""
     if not url.startswith("/") or url.startswith("//"):
         return url
     parts = urlsplit(url)
     if parts.path.startswith("/static/"):
         return base + url[1:]
     target = page_file(url)
+    if saved is not None and target not in saved:
+        return MISSING
     if target.endswith("index.html"):
         target = target[: -len("index.html")]
     query = parts.query if parts.path == "/feed" else ""
@@ -152,24 +169,27 @@ def site_link(url: str, base: str) -> str:
 _ATTR_LINK = re.compile(r'(\s(?:href|src|action|data-href)=")(/[^"]*)"')
 
 
-def rewrite(html: str, base: str, site_url: str) -> str:
+def rewrite(html: str, base: str, site_url: str, saved: Optional[set] = None) -> str:
     """Point the page's links at the static files, and its own address at the real site."""
     html = html.replace(TEST_ORIGIN + "/", site_url)
-    return _ATTR_LINK.sub(lambda m: f'{m.group(1)}{site_link(m.group(2), base)}"', html)
+    return _ATTR_LINK.sub(lambda m: f'{m.group(1)}{site_link(m.group(2), base, saved)}"', html)
 
 
-def build(out: str, base: str = "/", site_url: str = "", db: Optional[str] = None) -> Dict[str, int]:
-    """Render the visitor pages into `out`. Returns how many of each were written."""
+def build(out: str, base: str = "/", site_url: str = "", db: Optional[str] = None,
+          admin: bool = True) -> Dict[str, int]:
+    """Render the pages into `out`, as an admin sees them unless `admin` is False. Returns how many of each
+    were written."""
     base = "/" + base.strip("/") + "/" if base.strip("/") else "/"
     site_url = (site_url.rstrip("/") + "/") if site_url else base
-    saved_env = {k: os.environ.get(k) for k in ("DATABASE_PATH", "DATABASE_URL", "REQUIRE_LOGIN")}
+    saved_env = {k: os.environ.get(k) for k in ("DATABASE_PATH", "DATABASE_URL", "REQUIRE_LOGIN",
+                                                 "ADMIN_USERNAME", "ADMIN_PASSWORD")}
     work = tempfile.mkdtemp(prefix="aidwatch-site-")
     from aidwatch.web.routes import feed
     from aidwatch.web.templating import templates
     saved_globals = {k: templates.env.globals.get(k) for k in ("static_export", "static_note", "static_built")}
     saved_page_size = feed.PAGE_SIZE
     try:
-        return _render(out, base, site_url, db, work)
+        return _render(out, base, site_url, db, work, admin)
     finally:
         # Leave the app as it was (this also runs inside the test suite)
         templates.env.globals.update(saved_globals)
@@ -181,19 +201,19 @@ def build(out: str, base: str = "/", site_url: str = "", db: Optional[str] = Non
         shutil.rmtree(work, ignore_errors=True)
 
 
-def _render(out: str, base: str, site_url: str, db: Optional[str], work: str) -> Dict[str, int]:
+def _render(out: str, base: str, site_url: str, db: Optional[str], work: str, admin: bool) -> Dict[str, int]:
     demo = not db
     if db:
         os.environ["DATABASE_PATH"] = db
     else:
         db = os.path.join(work, "demo.db")
-        load_demo(db)
+        load_demo(db, admin=admin)
     os.environ.pop("DATABASE_URL", None)   # always the given SQLite file, never a live database
     os.environ.pop("REQUIRE_LOGIN", None)
 
     from fastapi.testclient import TestClient
     from aidwatch import main
-    from aidwatch.db import get_briefings, get_items, init_db
+    from aidwatch.db import get_briefings, get_items, get_newsletters, get_prospects, init_db
     from aidwatch.web.routes import feed
     from aidwatch.web.templating import templates
 
@@ -201,16 +221,31 @@ def _render(out: str, base: str, site_url: str, db: Optional[str], work: str) ->
     templates.env.globals["static_export"] = True
     templates.env.globals["static_built"] = datetime.now(timezone.utc).strftime("%d %b %Y")
     templates.env.globals["static_note"] = (
-        "Read-only snapshot. Log in to the app to review, run and write briefs." if not demo
-        else "Read-only preview with fictional demo data.")
+        ("Read-only snapshot. Log in to the app to review, run and write briefs." if not demo
+         else "Read-only preview with fictional demo data.")
+        + (" Shown as an admin sees it; nothing can be changed here." if admin else ""))
     feed.PAGE_SIZE = 100000   # every signal on one page; the browser filters them
     client = TestClient(main.app, base_url=TEST_ORIGIN)
+    if admin:
+        # Log in with throwaway credentials: the pages are then rendered as an admin sees them
+        import secrets
+        os.environ["ADMIN_USERNAME"], os.environ["ADMIN_PASSWORD"] = "static-site", secrets.token_urlsafe(16)
+        client.post("/login", data={"username": os.environ["ADMIN_USERNAME"],
+                                    "password": os.environ["ADMIN_PASSWORD"]},
+                    headers={"Origin": TEST_ORIGIN}, follow_redirects=False)
+        if client.get("/review", follow_redirects=False).status_code != 200:
+            raise RuntimeError("could not render the pages as an admin")
 
     pages = ["/", "/feed?period=all"]
     briefings = get_briefings(limit=50)
     pages += [f"/?id={b['id']}" for b in briefings[1:]]   # the latest is the home page
-    signals = get_items(limit=100000, hide_rejected=True)
+    signals = get_items(limit=100000, hide_rejected=not admin)
     pages += [f"/signal/{i['id']}" for i in signals]
+    if admin:
+        pages += ["/review", "/review?status=approved", "/review?status=rejected", "/prospects", "/newsletters",
+                  "/runs", "/settings"]
+        pages += [f"/prospects/company/{p['company_key']}" for p in get_prospects()]
+        pages += [f"/newsletters/{n['id']}" for n in get_newsletters()]
 
     root = Path(out)
     if root.exists() and any(root.iterdir()):
@@ -218,13 +253,17 @@ def _render(out: str, base: str, site_url: str, db: Optional[str], work: str) ->
         if not (root / ".nojekyll").exists():
             raise RuntimeError(f"{out} is not empty and is not an earlier build: choose another --out folder")
         shutil.rmtree(root)
+    rendered = {}
     for path in pages:
-        response = client.get(path)
+        response = client.get(path, follow_redirects=False)
         if response.status_code != 200:
             raise RuntimeError(f"{path} answered {response.status_code}")
-        target = root / page_file(path)
+        rendered[page_file(path)] = response.text
+    saved = set(rendered)
+    for name, html in rendered.items():
+        target = root / name
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(rewrite(response.text, base, site_url), encoding="utf-8")
+        target.write_text(rewrite(html, base, site_url, saved), encoding="utf-8")
     shutil.copytree("static", root / "static")
     (root / ".nojekyll").write_text("")   # serve the files as they are
     return {"pages": len(pages), "signals": len(signals), "overviews": len(briefings)}
@@ -236,8 +275,9 @@ def main() -> None:
     parser.add_argument("--base", default="/", help='path the site is served under, e.g. "/PAF-v2/"')
     parser.add_argument("--site-url", default="", help="full address of the site, for the Copy link buttons")
     parser.add_argument("--db", default=None, help="SQLite database to publish (a copy); demo data if left out")
+    parser.add_argument("--visitor", action="store_true", help="only the visitor pages, as a visitor sees them")
     args = parser.parse_args()
-    counts = build(args.out, args.base, args.site_url, args.db)
+    counts = build(args.out, args.base, args.site_url, args.db, admin=not args.visitor)
     print(f"Static site written to {args.out}: {counts['pages']} pages, {counts['signals']} signals, "
           f"{counts['overviews']} overviews.")
 

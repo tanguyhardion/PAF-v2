@@ -1929,6 +1929,24 @@ def test_static_site():
     assert 'href="/PAF-v2/prospects.csv' not in prospects and static_site.MISSING in prospects
     assert "nothing can be changed here" in home and "fictional demo data" in home
     assert templates.env.globals["static_export"] is False and os.environ.get("ADMIN_USERNAME") != "static-site"
+
+    # --demo (GitHub Pages): the sample data of demo/demo.db, from a copy that the build leaves unchanged
+    from aidwatch import demo_db
+    before = demo_db.DEMO_DB_PATH.read_bytes()
+    sample_out = Path(tempfile.mkdtemp()) / "site"
+    counts = static_site.build(str(sample_out), "/PAF-v2/", "https://example.github.io/PAF-v2/", sample=True)
+    conn = sqlite3.connect(str(demo_db.DEMO_DB_PATH))
+    total, overview = (conn.execute("SELECT COUNT(*) FROM items").fetchone()[0],
+                       conn.execute("SELECT title FROM briefings WHERE status = 'published'").fetchone()[0])
+    company = conn.execute("SELECT company, company_key FROM prospect_signals LIMIT 1").fetchone()
+    conn.close()
+    assert counts["signals"] == total and counts["overviews"] >= 1
+    home = sample_out.joinpath("index.html").read_text(encoding="utf-8")
+    assert "real articles and company news" in home and "fictional" not in home
+    assert overview.replace("&", "&amp;") in home
+    assert company[0] in sample_out.joinpath("prospects", "index.html").read_text(encoding="utf-8")
+    assert sample_out.joinpath("prospects", "company", company[1], "index.html").is_file()
+    assert demo_db.DEMO_DB_PATH.read_bytes() == before, "the committed file is never changed by a build"
     print("✔ Static site verified (visitor and admin views, links under the site path, no server calls, demo data).")
 
 

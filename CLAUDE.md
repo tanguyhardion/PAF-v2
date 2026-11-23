@@ -83,11 +83,11 @@ The goal is to give the team current, sourced facts for eminence and proposals, 
 **Static preview on GitHub Pages** (21 Nov 2026)
 - **Build:** `aidwatch/static_site.py` renders the visitor pages through the app (TestClient) with the `static_export` template flag, then saves them as files under `--base`. Templates check `static_export` to drop htmx calls, the Brief button, the login link and relative ages.
 - **Browser side:** `static/js/static-site.js` filters and sorts the Feed's cards (`data-*` attributes from `item_cards.html`) and makes cards link to `signal/<id>/`.
-- **Deploy:** `.github/workflows/pages.yml` publishes demo data on each push to `main`. Pages must be set to "GitHub Actions" in the repository settings.
+- **Deploy:** `.github/workflows/pages.yml` publishes on each push to `main`, with `--demo`: a copy of `demo/demo.db` (since 24 Nov 2026; see "Demo database"). Pages must be set to "GitHub Actions" in the repository settings.
 - **Macros:** templates that import `macros/dates.html` do so `with context`, so the flag is seen.
 - **Fix:** `static/css/prose.css` restores the Overview and brief text styles. They had lived in `digest.css` and were lost when the Digest was removed in Batch 5.
 - **Admin view by default** (23 Nov 2026): the build logs in with throwaway credentials and also saves Review (with its Approved and Rejected tabs), Prospects and each company, Newsletter and each issue, Runs and Settings. `--visitor` (`build(admin=False)`) gives the visitor pages only.
-  - **Mock data:** `aidwatch/static_demo.py` adds signals to review or rejected, five companies with follow-up (one not a fit), a tender, three proposals, five runs with per-source stats, and a newsletter draft. Settings and source health show the real `config.yaml`.
+  - **Fictional data:** without `--demo` or `--db` (and in the tests), `aidwatch/static_demo.py` adds signals to review or rejected, five companies with follow-up (one not a fit), a tender, three proposals, five runs with per-source stats, and a newsletter draft. Settings and source health show the real `config.yaml`.
   - **Nothing changes:** `static-site.js` cancels every htmx call (polling silently) and every form submit except the Feed's filters, and shows a notice (`.static-toast` in `components.css`). Links to pages that were not saved (CSV, Markdown exports, login) become `#static-missing`.
 
 **Duplicate stories** (22 Nov 2026, `aidwatch/stories.py`)
@@ -157,7 +157,7 @@ These drafts were presented to the user on 20 Nov 2026 and have not been applied
   - A Claude subagent read and analysed 23 more articles (published 10–23 Nov) and 7 Prospect Watch companies with 8 signals, 4 proposals and 2 tenders. Their `llm_model` is `claude/demo`.
   - The Overview text was written by Claude from the approved signals.
 - **Rebuilding:** `demo/build_demo_db.py` loads and curates it all in two steps (its docstring has the commands). Signals scoring 60+ are approved and those under 35 relevance rejected; the script then publishes the Overview, makes a newsletter draft and adds two follow-ups. It drops the articles' full text.
-- **Static site:** the GitHub Pages build still uses `static_demo.py`'s fictional data.
+- **Static site:** the GitHub Pages build uses it too (`static_site --demo`, from a copy). Its footer says the data is real articles and company news from November 2026.
 - **Browser pane:** saving Settings from the in-app browser pane got a 403 from the cross-site check, so the switch was checked on a separate instance with the demo on in a config copy.
 
 **Housekeeping** (22 Nov 2026)

@@ -1,7 +1,8 @@
 name: GitHub Pages
 
 # Publishes a read-only copy of the app as an admin sees it (Overview, Feed, Review, Prospects, Newsletter, Runs,
-# Settings) with fictional demo data. There is no backend on GitHub Pages: every action is stopped with a notice.
+# Settings) with the sample data of demo/demo.db: real articles and company news (see aidwatch/demo_db.py).
+# There is no backend on GitHub Pages: every action is stopped with a notice.
 # Add --visitor to the build for the visitor pages only. See aidwatch/static_site.py.
 # One-time setup: Settings > Pages > Build and deployment > Source: "GitHub Actions".
 
@@ -35,7 +36,7 @@ jobs:
         uses: actions/configure-pages@v5
       - name: Build the static site
         run: >
-          python -m aidwatch.static_site --out _site
+          python -m aidwatch.static_site --out _site --demo
           --base "${{ steps.pages.outputs.base_path }}/"
           --site-url "${{ steps.pages.outputs.base_url }}/"
       - uses: actions/upload-pages-artifact@v3

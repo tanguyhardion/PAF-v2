@@ -13,6 +13,7 @@ Without the server nothing can be changed: static-site.js stops every action and
     python -m aidwatch.static_site --out _site                       # admin view, demo data (fictional): the default
     python -m aidwatch.static_site --out _site --visitor             # only what visitors see
     python -m aidwatch.static_site --out _site --db aidwatch.db       # a snapshot of a real database (a copy!)
+    python -m aidwatch.static_site --out _site --demo                # the sample data of demo/demo.db (GitHub Pages)
 
 --base is the path the site is served under ("/PAF-v2/" for a GitHub Pages project site), --site-url its full
 address, used in the "Copy link" buttons.
@@ -176,8 +177,9 @@ def rewrite(html: str, base: str, site_url: str, saved: Optional[set] = None) ->
 
 
 def build(out: str, base: str = "/", site_url: str = "", db: Optional[str] = None,
-          admin: bool = True) -> Dict[str, int]:
-    """Render the pages into `out`, as an admin sees them unless `admin` is False. Returns how many of each
+          admin: bool = True, sample: bool = False) -> Dict[str, int]:
+    """Render the pages into `out`, as an admin sees them unless `admin` is False. The data is `db`, else the
+    sample data of demo/demo.db when `sample` is set, else the fictional data below. Returns how many of each
     were written."""
     base = "/" + base.strip("/") + "/" if base.strip("/") else "/"
     site_url = (site_url.rstrip("/") + "/") if site_url else base
@@ -189,7 +191,7 @@ def build(out: str, base: str = "/", site_url: str = "", db: Optional[str] = Non
     saved_globals = {k: templates.env.globals.get(k) for k in ("static_export", "static_note", "static_built")}
     saved_page_size = feed.PAGE_SIZE
     try:
-        return _render(out, base, site_url, db, work, admin)
+        return _render(out, base, site_url, db, work, admin, sample)
     finally:
         # Leave the app as it was (this also runs inside the test suite)
         templates.env.globals.update(saved_globals)
@@ -201,9 +203,18 @@ def build(out: str, base: str = "/", site_url: str = "", db: Optional[str] = Non
         shutil.rmtree(work, ignore_errors=True)
 
 
-def _render(out: str, base: str, site_url: str, db: Optional[str], work: str, admin: bool) -> Dict[str, int]:
+def _render(out: str, base: str, site_url: str, db: Optional[str], work: str, admin: bool,
+            sample: bool = False) -> Dict[str, int]:
     demo = not db
     if db:
+        os.environ["DATABASE_PATH"] = db
+    elif sample:
+        # A copy, so the build never changes the committed file
+        from aidwatch import demo_db
+        if not demo_db.available():
+            raise RuntimeError(f"{demo_db.DEMO_DB_PATH} not found")
+        db = os.path.join(work, "sample.db")
+        shutil.copyfile(demo_db.DEMO_DB_PATH, db)
         os.environ["DATABASE_PATH"] = db
     else:
         db = os.path.join(work, "demo.db")
@@ -221,7 +232,8 @@ def _render(out: str, base: str, site_url: str, db: Optional[str], work: str, ad
     templates.env.globals["static_export"] = True
     templates.env.globals["static_built"] = datetime.now(timezone.utc).strftime("%d %b %Y")
     templates.env.globals["static_note"] = (
-        ("Read-only snapshot. Log in to the app to review, run and write briefs." if not demo
+        ("Read-only preview with sample data: real articles and company news from November 2026." if sample
+         else "Read-only snapshot. Log in to the app to review, run and write briefs." if not demo
          else "Read-only preview with fictional demo data.")
         + (" Shown as an admin sees it; nothing can be changed here." if admin else ""))
     feed.PAGE_SIZE = 100000   # every signal on one page; the browser filters them
@@ -275,9 +287,10 @@ def main() -> None:
     parser.add_argument("--base", default="/", help='path the site is served under, e.g. "/PAF-v2/"')
     parser.add_argument("--site-url", default="", help="full address of the site, for the Copy link buttons")
     parser.add_argument("--db", default=None, help="SQLite database to publish (a copy); demo data if left out")
+    parser.add_argument("--demo", action="store_true", help="publish the sample data of demo/demo.db")
     parser.add_argument("--visitor", action="store_true", help="only the visitor pages, as a visitor sees them")
     args = parser.parse_args()
-    counts = build(args.out, args.base, args.site_url, args.db, admin=not args.visitor)
+    counts = build(args.out, args.base, args.site_url, args.db, admin=not args.visitor, sample=args.demo)
     print(f"Static site written to {args.out}: {counts['pages']} pages, {counts['signals']} signals, "
           f"{counts['overviews']} overviews.")
 

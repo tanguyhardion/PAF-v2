@@ -99,6 +99,7 @@ def run_tests():
     test_prospect_followup(cfg, test_db)
     test_settings_cleanup()
     test_navigation()
+    test_setup_check()
 
     # 11. Stories: the same news from several sources grouped, shown and counted once
     test_stories(cfg, test_db)
@@ -1627,6 +1628,17 @@ def test_navigation():
         assert 'action="/logout"' in page[page.index('id="nav-more"'):]
         assert re.search(r'popovertarget="nav-more" class="pill bottom-nav-item text-fg"', page)
         assert page.count('aria-current="page"') == 3  # header pill, side menu, "More" list
+        # ...and the "More" slot shows Runs itself, with a chevron so it still reads as a menu
+        more_btn = page[page.index('popovertarget="nav-more" class'):]
+        more_btn = more_btn[:more_btn.index("</button>")]
+        assert 'aria-label="More pages, current page Runs"' in more_btn
+        assert 'data-lucide="history"' in more_btn and 'data-lucide="chevron-up"' in more_btn
+        assert "</span>Runs" in more_btn and ">More<" not in more_btn
+        # On a page of the bar itself, the slot is plain "More"
+        feed_btn = client.get("/feed").text
+        feed_btn = feed_btn[feed_btn.index('popovertarget="nav-more" class'):]
+        feed_btn = feed_btn[:feed_btn.index("</button>")]
+        assert "text-fg-3" in feed_btn and ">More<" in feed_btn and "chevron-up" not in feed_btn
         assert page.count('class="nav-review-count') == 3
         assert "js/nav.js" in page
     finally:
@@ -1639,6 +1651,31 @@ def test_navigation():
     badge = templates.env.from_string('{% from "macros/nav.html" import review_badge %}{{ review_badge(4, oob=true) }}').render()
     assert 'hx-swap-oob="outerHTML:.nav-review-count"' in badge and ">4<" in badge and "hidden" not in badge
     print("✔ Navigation verified (header pills, side menu, bottom bar with More, shared Review badge).")
+
+
+def test_setup_check():
+    """setup.cmd's AI check: follows LLM_PROVIDERS, ignores the .env.example placeholder key, needs Ollama to answer
+    with a configured model pulled, and never fails the setup."""
+    from aidwatch.setup_check import GEMINI_PLACEHOLDER, provider_status
+
+    down = lambda url: None
+    def up(*models):
+        return lambda url: list(models)
+
+    ready = lambda status: [name for name, ok, _ in status if ok]
+    # The copied .env.example: placeholder key, Ollama not installed -> nothing ready
+    example = {"GEMINI_API_KEY": GEMINI_PLACEHOLDER, "LLM_PROVIDERS": "gemini,ollama", "OLLAMA_MODELS": "llama3.1:8b"}
+    assert ready(provider_status(example, down)) == []
+    # Either provider alone is enough
+    assert ready(provider_status({**example, "GEMINI_API_KEY": "real-key"}, down)) == ["gemini"]
+    assert ready(provider_status(example, up("llama3.1:8b"))) == ["ollama"]
+    # Ollama running without the model is not ready, and says what to pull; a bare name matches ":latest"
+    (_, ok, note), = [s for s in provider_status(example, up("mistral:latest")) if s[0] == "ollama"]
+    assert not ok and "ollama pull llama3.1:8b" in note
+    assert ready(provider_status({**example, "OLLAMA_MODELS": "mistral"}, up("mistral:latest"))) == ["ollama"]
+    # Only the listed providers, in order; unknown names are reported, not fatal
+    assert [s[0] for s in provider_status({**example, "LLM_PROVIDERS": "ollama, bogus"}, down)] == ["ollama", "bogus"]
+    print("✔ Setup check verified (provider order, placeholder key, Ollama models).")
 
 
 def test_static_site():

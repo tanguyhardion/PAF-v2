@@ -46,7 +46,7 @@
 {% macro _menu_links(items, active, pending_n) %}
 {% for item in items %}
 {% set on = item.key == active %}
-<a href="{{ item.href }}" class="flex items-center gap-3 h-11 px-3 rounded-xl text-sm font-medium transition-colors {{ 'bg-ink/5 text-fg' if on else 'text-fg-3 hover:text-fg hover:bg-ink/5' }}"{{ _current(item, active) }}>
+<a href="{{ item.href }}" class="flex items-center gap-3 h-11 px-3 rounded-full text-sm font-medium transition-colors {{ 'bg-ink/5 text-fg' if on else 'text-fg-3 hover:text-fg hover:bg-ink/5' }}"{{ _current(item, active) }}>
   <i data-lucide="{{ item.icon }}" class="w-[18px] h-[18px] shrink-0"></i>
   <span class="flex-1">{{ item.label }}</span>
   {% if item.badge %}{{ review_badge(pending_n) }}{% endif %}
@@ -56,7 +56,7 @@
 
 {% macro _logout() %}
 <form method="post" action="/logout">
-  <button type="submit" class="flex items-center gap-3 w-full h-11 px-3 rounded-xl text-sm font-medium text-fg-3 hover:text-fg hover:bg-ink/5 transition-colors">
+  <button type="submit" class="flex items-center gap-3 w-full h-11 px-3 rounded-full text-sm font-medium text-fg-3 hover:text-fg hover:bg-ink/5 transition-colors">
     <i data-lucide="log-out" class="w-[18px] h-[18px] shrink-0"></i>Log out
   </button>
 </form>
@@ -92,8 +92,13 @@
   </a>
   {% endfor %}
   {% if more %}
-  <button type="button" popovertarget="nav-more" class="pill bottom-nav-item {{ 'text-fg' if more_on else 'text-fg-3' }}" aria-label="More pages">
-    {% if more_on %}<span class="pill-thumb"></span>{% endif %}<span class="pill-label"><i data-lucide="ellipsis" class="w-5 h-5"></i>More</span>
+  {# On a page from the list, this slot shows that page, with a chevron so it still reads as a menu #}
+  {% set here = (more | selectattr('key', 'equalto', active) | first) if more_on else none %}
+  <button type="button" popovertarget="nav-more" class="pill bottom-nav-item {{ 'text-fg' if more_on else 'text-fg-3' }}"
+          aria-label="{{ 'More pages, current page ' ~ here.label if here else 'More pages' }}">
+    {% if here %}<span class="pill-thumb"></span><span class="pill-label">
+      <span class="relative"><i data-lucide="{{ here.icon }}" class="w-5 h-5"></i><i data-lucide="chevron-up" class="bottom-nav-chevron w-3 h-3"></i></span>{{ here.label }}
+    </span>{% else %}<span class="pill-label"><i data-lucide="ellipsis" class="w-5 h-5"></i>More</span>{% endif %}
   </button>
   {% endif %}
 </nav>

@@ -108,6 +108,8 @@ The goal is to give the team current, sourced facts for eminence and proposals, 
 - **Header:** pills with icon and text. When they no longer fit, `static/js/nav.js` sets `.is-collapsed` on the bar and a burger opens a side menu (`#nav-drawer`, a native popover).
 - **Phones (< 640px):** a floating bottom bar. With more than five pages it shows four plus "More", a popover list with the rest and Log out.
 - **Review badge:** every copy has the class `nav-review-count`; `review_badge(n, oob=true)` refreshes them all.
+- **More slot:** on a page from the More list, the slot shows that page's icon and label, with a small chevron next to the icon (`.bottom-nav-chevron`). Tapping it still opens the list.
+- **Shape:** the header bar, bottom bar and menu rows are pills. The bottom bar is 52px tall, and the More list hides from 640px up.
 
 ## Waiting for the user's decision
 
@@ -145,6 +147,11 @@ These drafts were presented to the user on 20 Nov 2026 and have not been applied
 - **DuckDuckGo package:** `ddgs` (9.16.1) replaces `duckduckgo_search` in `requirements.txt` and `requirements.lock`. The lock was recompiled with `uv`, which is now installed in `.venv`. `search.py` still falls back to the old package name.
 - **Removed:** `project-status-oct-2026.txt`.
 - **README:** the `config.yaml` link is now relative.
+
+**Setup script** (23 Nov 2026)
+- **`setup.cmd`:** after a clone it checks Python 3.11+ and Node, creates `.venv`, installs `requirements.lock` (falls back to `requirements.txt`), copies `.env.example` to `.env` with a random `SESSION_SECRET` from Node, checks the AI provider, then starts uvicorn on 127.0.0.1:8000. Safe to run again. Tried on a fresh clone with Python 3.13.4.
+- **AI check:** `aidwatch/setup_check.py` follows `LLM_PROVIDERS`. The `.env.example` placeholder key counts as no key there, while the app itself would still try it. Ollama must answer with one of `OLLAMA_MODELS` pulled. It only warns.
+- **Line endings:** `.gitattributes` keeps `*.cmd` as CRLF.
 
 ## On hold
 

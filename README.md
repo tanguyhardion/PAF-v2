@@ -26,6 +26,20 @@ Turn market and tech intelligence into searchable knowledge ready for review.
 
 ## Quick Start
 
+### Windows: one script
+After cloning, run `setup.cmd` from the repository folder, or double-click it. It needs Python 3.11 or newer (3.13 matches `requirements.lock`) and Node, and an internet connection for the install. In order, it:
+
+1. checks Python and Node;
+2. creates `.venv`;
+3. installs the pinned versions from `requirements.lock`, falling back to `requirements.txt`;
+4. copies `.env.example` to `.env` and writes a random `SESSION_SECRET` with Node;
+5. says which AI provider is ready (`python -m aidwatch.setup_check`): Gemini with a real key, or Ollama answering with a configured model;
+6. starts the app at `http://127.0.0.1:8000`.
+
+Running it again skips what is done. It never overwrites `.env`, `config.yaml` or the database. A fresh clone has no `aidwatch.db`, so the app starts empty until the first run.
+
+Or by hand:
+
 ### 1. Install Dependencies
 ```bash
 pip install -r requirements.txt

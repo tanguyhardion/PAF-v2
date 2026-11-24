@@ -1836,7 +1836,16 @@ def test_demo_database():
                 os.environ[key] = value
         shutil.rmtree(work, ignore_errors=True)
     assert demo_db.DEMO_DB_PATH.is_file(), "demo/demo.db is committed"
-    assert sqlite3.connect(str(demo_db.DEMO_DB_PATH)).execute("select count(*) from items").fetchone()[0] > 0
+    conn = sqlite3.connect(str(demo_db.DEMO_DB_PATH))
+    assert conn.execute("select count(*) from items").fetchone()[0] > 0
+    # The repository is public: its Prospect Watch companies are the fictional ones of demo/prospects.json only,
+    # with no link to a real article
+    import json
+    fictional = {c["company"] for c in json.loads(Path("demo/prospects.json").read_text(encoding="utf-8"))["prospects"]}
+    stored = {r[0] for r in conn.execute("select company from prospect_signals union select company from proposals")}
+    assert stored == fictional, stored ^ fictional
+    assert all(u.startswith("https://example.com/") for (u,) in conn.execute("select source_url from prospect_signals"))
+    conn.close()
     print("✔ Demo database verified (pages show the sample data with a notice, runs keep the real database).")
 
 
@@ -1942,7 +1951,7 @@ def test_static_site():
     conn.close()
     assert counts["signals"] == total and counts["overviews"] >= 1
     home = sample_out.joinpath("index.html").read_text(encoding="utf-8")
-    assert "real articles and company news" in home and "fictional" not in home
+    assert "real articles from November 2026" in home and "fictional demo data" not in home
     assert overview.replace("&", "&amp;") in home
     assert company[0] in sample_out.joinpath("prospects", "index.html").read_text(encoding="utf-8")
     assert sample_out.joinpath("prospects", "company", company[1], "index.html").is_file()

@@ -19,6 +19,11 @@ Steps (each needs the previous one's output):
       articles' full text, and moves the result to demo/demo.db. Without --overview, the Overview is written by
       the configured AI provider; --no-ai skips it.
 
+Prospect Watch companies are anonymised: the build's real companies are replaced by the fictional ones of
+demo/prospects.json, each modelled on a real event (names, other parties and figures changed, example.com links):
+
+  .venv\Scripts\python.exe demo\build_demo_db.py --prospects demo\prospects.json
+
 Curation: signals scoring 60+ are approved; low-relevance ones (under 35) are rejected with a reason; the rest
 stay to review.
 """
@@ -49,7 +54,17 @@ def main() -> None:
     parser.add_argument("--finish", action="store_true", help="second step: Overview, newsletter, follow-ups")
     parser.add_argument("--overview", help="JSON file with the Overview's text")
     parser.add_argument("--no-ai", action="store_true", help="with --finish and no --overview: skip the Overview")
+    parser.add_argument("--prospects", help="replace demo/demo.db's Prospect Watch data with this JSON file")
     args = parser.parse_args()
+
+    if args.prospects:
+        shutil.copyfile(TARGET, WORK)
+        _use(WORK)
+        replace_prospects(json.loads(Path(args.prospects).read_text(encoding="utf-8"))["prospects"])
+        shrink()
+        WORK.replace(TARGET)
+        print(f"Prospect Watch data replaced in {TARGET}")
+        return
 
     if not args.finish:
         if not args.source:
@@ -177,6 +192,10 @@ def load_prospects(companies: list) -> None:
             if signal_id:
                 ids.append(signal_id)
                 signals += 1
+        if c.get("followup"):
+            f = c["followup"]
+            db.set_company_followup(key, f.get("owner", "Demo owner"), f.get("stage", "New"),
+                                    f.get("notes", "Sample follow-up for the demo."), bool(f.get("not_a_fit")))
         p = c.get("proposal")
         if p and ids:
             db.insert_proposal({
@@ -189,6 +208,18 @@ def load_prospects(companies: list) -> None:
             })
             proposals += 1
     print(f"Prospect Watch: {len(companies)} companies, {signals} signals, {proposals} proposals")
+
+
+def replace_prospects(companies: list) -> None:
+    """Drop every company, signal, proposal and follow-up, then load `companies` (load_prospects' format, plus an
+    optional "followup": {"stage", "owner", "notes"})."""
+    conn = sqlite3.connect(str(WORK))
+    for table in ("prospect_signals", "proposals", "prospect_companies"):
+        conn.execute(f"DELETE FROM {table}")
+        conn.execute("DELETE FROM sqlite_sequence WHERE name = ?", (table,))
+    conn.commit()
+    conn.close()
+    load_prospects(companies)
 
 
 def finish_runs() -> None:

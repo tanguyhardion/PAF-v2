@@ -1,7 +1,7 @@
 name: GitHub Pages
 
 # Publishes a read-only copy of the app as an admin sees it (Overview, Feed, Review, Prospects, Newsletter, Runs,
-# Settings) with the sample data of demo/demo.db: real articles and company news (see aidwatch/demo_db.py).
+# Settings) with the sample data of demo/demo.db: real articles, fictional companies in Prospects (aidwatch/demo_db.py).
 # There is no backend on GitHub Pages: every action is stopped with a notice.
 # Add --visitor to the build for the visitor pages only. See aidwatch/static_site.py.
 # One-time setup: Settings > Pages > Build and deployment > Source: "GitHub Actions".

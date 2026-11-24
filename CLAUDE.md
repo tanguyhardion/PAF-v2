@@ -152,12 +152,13 @@ These drafts were presented to the user on 20 Nov 2026 and have not been applied
 - **Switch:** Settings, "Demo database" (`config.demo_database`, off by default). When on, every page, for visitors too, reads and writes a working copy of the committed `demo/demo.db` (`DEMO_WORKING_PATH`, default `demo/demo-working.db`, ignored by git) and shows a notice (`partials/demo_notice.html`).
 - **How:** the request guard in `web/app.py` sets a ContextVar per request; `db.get_backend()` returns the demo backend while it is set. Runs start in a fresh context (`scheduler.start_run`), and the scheduler's own thread has none, so runs always write to the live database.
 - **Fresh copy:** switching it on copies `demo/demo.db` again, so changes made during a demo are dropped. If the file is missing, the switch stays off and Settings says so.
-- **Data (built 24 Nov 2026):** all real articles and company news.
+- **Data (built 24 Nov 2026):** the news signals are real articles; the Prospect Watch companies are fictional.
   - 26 signals come from a real News run into a fresh SQLite file. Gemini was overloaded, so the run was stopped part way, and these signals are all from OpenAI's blog and Deloitte.
-  - A Claude subagent read and analysed 23 more articles (published 10–23 Nov) and 7 Prospect Watch companies with 8 signals, 4 proposals and 2 tenders. Their `llm_model` is `claude/demo`.
+  - A Claude subagent read and analysed 23 more articles (published 10–23 Nov). Their `llm_model` is `claude/demo`.
+  - **Prospect Watch is anonymised** (the repository is public): `demo/prospects.json` has 7 fictional companies, each modelled on a real event the subagent found. Names, other parties and exact figures are changed, evidence is paraphrased and links go to example.com. It holds 8 signals, 4 proposals, 2 tenders and 2 follow-ups. Some real news items about the same events (e.g. the takeover) are still in the feed.
   - The Overview text was written by Claude from the approved signals.
-- **Rebuilding:** `demo/build_demo_db.py` loads and curates it all in two steps (its docstring has the commands). Signals scoring 60+ are approved and those under 35 relevance rejected; the script then publishes the Overview, makes a newsletter draft and adds two follow-ups. It drops the articles' full text.
-- **Static site:** the GitHub Pages build uses it too (`static_site --demo`, from a copy). Its footer says the data is real articles and company news from November 2026.
+- **Rebuilding:** `demo/build_demo_db.py` loads and curates it all in two steps, then `--prospects demo/prospects.json` swaps in the fictional companies (its docstring has the commands). Signals scoring 60+ are approved and those under 35 relevance rejected; the script then publishes the Overview, makes a newsletter draft and adds two follow-ups. It drops the articles' full text.
+- **Static site:** the GitHub Pages build uses it too (`static_site --demo`, from a copy). Its footer says the articles are real and the Prospects companies fictional.
 - **Browser pane:** saving Settings from the in-app browser pane got a 403 from the cross-site check, so the switch was checked on a separate instance with the demo on in a config copy.
 
 **Housekeeping** (22 Nov 2026)

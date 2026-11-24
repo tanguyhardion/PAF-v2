@@ -232,7 +232,8 @@ def _render(out: str, base: str, site_url: str, db: Optional[str], work: str, ad
     templates.env.globals["static_export"] = True
     templates.env.globals["static_built"] = datetime.now(timezone.utc).strftime("%d %b %Y")
     templates.env.globals["static_note"] = (
-        ("Read-only preview with sample data: real articles and company news from November 2026." if sample
+        ("Read-only preview with sample data: real articles from November 2026; the companies in Prospects are "
+          "fictional, each modelled on a real event." if sample
          else "Read-only snapshot. Log in to the app to review, run and write briefs." if not demo
          else "Read-only preview with fictional demo data.")
         + (" Shown as an admin sees it; nothing can be changed here." if admin else ""))

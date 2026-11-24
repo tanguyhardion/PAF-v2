@@ -1,0 +1,193 @@
+{
+  "_note": "Prospect Watch data of the demo database. The companies are fictional: each is modelled on a real event reported in November 2026, with names, other parties and exact figures changed, and links pointing to example.com. Loaded by demo/build_demo_db.py --prospects.",
+  "prospects": [
+    {
+      "company": "Mainfeld Bank",
+      "country": "DE",
+      "industry": "Banking",
+      "followup": {
+        "stage": "Qualified"
+      },
+      "signals": [
+        {
+          "signal_type": "m_and_a",
+          "title": "Government and acquirer agree framework for Mainfeld Bank takeover",
+          "summary": "The federal government and a large European banking group agreed the framework for the takeover; Mainfeld Bank welcomed commitments to keep its headquarters and stock-market listing in Germany. The last regulatory approval is expected by the end of the month.",
+          "evidence": "The acquirer commits to keep the bank's headquarters and its listing in Germany.",
+          "inferred_need": "Integration of data, reporting and platforms with the new group while the bank stays listed and separately governed.",
+          "confidence": 72,
+          "source_url": "https://example.com/demo/mainfeld-bank-takeover-framework",
+          "source_name": "Business press (DE)",
+          "published_at": "2026-11-19"
+        },
+        {
+          "signal_type": "m_and_a",
+          "title": "European Commission clears takeover of Mainfeld Bank",
+          "summary": "The European Commission approved the acquisition without conditions, removing one of the last regulatory hurdles to the deal.",
+          "evidence": "Described as one of the largest cross-border banking deals since the financial crisis.",
+          "inferred_need": "Post-merger IT and data integration planning ahead of the change of control in early 2027.",
+          "confidence": 70,
+          "source_url": "https://example.com/demo/mainfeld-bank-eu-clearance",
+          "source_name": "EU affairs press",
+          "published_at": "2026-11-16"
+        }
+      ],
+      "proposal": {
+        "title": "Integration data blueprint for Mainfeld Bank within its new group",
+        "need": "With approvals nearly complete and a political agreement reached, Mainfeld Bank must prepare to operate inside its new group while keeping its own listing, headquarters and decision-making in Germany.",
+        "project": "Map the bank's data domains, regulatory reporting chains and core platforms against the group's target architecture. Define which data and AI services can be shared at group level and which must stay local given the listing and governance commitments. Deliver an integration roadmap with quick wins in finance and risk reporting.",
+        "why_now": "The framework agreement and the bank's welcome of the commitments [1], together with the Commission's unconditional clearance [2], put integration design on the agenda for early 2027.",
+        "scope": "Phase 1 (6 weeks): current-state data and platform assessment. Phase 2 (6 weeks): target operating model and shared-services options. Phase 3 (4 weeks): roadmap and business case. Team of 4-5: engagement lead, data architect, regulatory reporting expert, two consultants.",
+        "contact_angle": "Approach the chief operating officer or head of group data with a neutral view of what can be shared under the listed-subsidiary model, before group-imposed decisions are made.",
+        "matched_offer": "ERP & transformation",
+        "confidence": 62
+      }
+    },
+    {
+      "company": "Klinikdaten Service GmbH",
+      "country": "DE",
+      "industry": "Public sector",
+      "followup": {
+        "stage": "Contacted"
+      },
+      "signals": [
+        {
+          "signal_type": "tender",
+          "title": "Open tender: framework for AI in hospital billing review and AI governance (about EUR 90m)",
+          "summary": "The IT service provider of a group of public health-insurance review bodies launched an open procedure for a 48-month framework in three lots: an AI service summarising hospital cases, consulting on management systems, information security and AI governance, and cloud software for management systems. Bids are due 11 December 2026 after the deadline was extended.",
+          "evidence": "Framework agreement for AI support in hospital billing review, and for compliance, AI governance and management systems.",
+          "inferred_need": "External AI governance and information-security consulting (lot 2) alongside an operated AI summarisation service for claims review.",
+          "confidence": 74,
+          "source_url": "https://example.com/demo/klinikdaten-ai-framework-tender",
+          "source_name": "Public procurement notice",
+          "published_at": "2026-11-23",
+          "deadline": "2026-12-11"
+        }
+      ],
+      "proposal": {
+        "title": "Bid for lot 2: AI governance and management-system consulting",
+        "need": "Klinikdaten Service is procuring AI-supported hospital billing review and wants external support to build compliance, AI governance and information-security management systems around it.",
+        "project": "Respond to lot 2 with an AI governance framework aligned with the AI Act, an information-security management system approach and a model-risk process for the claims-summarisation service. Consider a partnership for lot 1 with an operator of a hosted AI service, since at most two lots are awarded per bidder.",
+        "why_now": "The open procedure closes on 11 December 2026 [1], leaving about two and a half weeks to prepare the bid.",
+        "scope": "Bid preparation (2-3 weeks, 3 people). If awarded: 48-month framework, starting with a 3-month governance set-up by 3-4 consultants, then call-offs for audits, AI governance reviews and security work.",
+        "contact_angle": "Use the procurement platform's clarification process to ask about lot 2 expectations; position the practice as the independent governance partner to whichever provider wins lot 1.",
+        "matched_offer": "AI & automation",
+        "confidence": 58
+      }
+    },
+    {
+      "company": "Groupe Sorelle",
+      "country": "FR",
+      "industry": "Banking",
+      "signals": [
+        {
+          "signal_type": "m_and_a",
+          "title": "Groupe Sorelle plans to acquire a Portuguese life insurer",
+          "summary": "With its third-quarter results, the cooperative banking group announced a project to acquire the insurance partner of a Portuguese bank, extending its bancassurance model outside France for the first time.",
+          "evidence": "The insurer manages several billion euros of assets for around half a million clients.",
+          "inferred_need": "Integration of an acquired insurer's systems and data into the group's bancassurance model, alongside the Portuguese distribution partner.",
+          "confidence": 60,
+          "source_url": "https://example.com/demo/sorelle-q3-insurer-acquisition",
+          "source_name": "Company results release",
+          "published_at": "2026-11-03"
+        }
+      ],
+      "proposal": {
+        "title": "Bancassurance integration plan for the Portuguese insurer",
+        "need": "Groupe Sorelle intends to run its bancassurance model outside France for the first time by acquiring a Portuguese life insurer, which must be connected to its partner bank's distribution and to the group's insurance standards.",
+        "project": "Assess the insurer's policy administration, finance and data platforms against the group's insurance model. Define the target integration path, including data migration, regulatory reporting and customer data shared with the partner bank. Deliver a sequenced integration roadmap with costs and risks.",
+        "why_now": "The acquisition project was announced with the group's Q3 2026 results [1]; integration choices are best made before closing.",
+        "scope": "Phase 1 (4 weeks): due-diligence style IT and data assessment. Phase 2 (6 weeks): target architecture and migration options. Phase 3 (3 weeks): roadmap. Team of 4: lead, insurance IT architect, data migration specialist, consultant.",
+        "contact_angle": "Offer the insurance division's integration lead a short, fixed-price IT and data readiness review timed before closing.",
+        "matched_offer": "ERP & transformation",
+        "confidence": 50
+      }
+    },
+    {
+      "company": "Banque Valmoret",
+      "country": "FR",
+      "industry": "Banking",
+      "signals": [
+        {
+          "signal_type": "restructuring",
+          "title": "Banque Valmoret to close about 150 branches and move some securities-services work abroad",
+          "summary": "The bank plans to close or merge about 150 points of sale in France by end-2027, shift mortgage back-office processing into branches, and cut a small number of roles in its securities services unit, with some operations moved offshore.",
+          "evidence": "No compulsory redundancies are announced for the retail network.",
+          "inferred_need": "Process redesign and automation of back-office and securities-services operations as work is moved and headcount reduced.",
+          "confidence": 45,
+          "source_url": "https://example.com/demo/valmoret-branch-plan",
+          "source_name": "Banking trade press (FR)",
+          "published_at": "2026-11-05"
+        }
+      ],
+      "proposal": {
+        "title": "Automation assessment for mortgage and securities-services operations",
+        "need": "Banque Valmoret is moving mortgage back-office work into branches and relocating parts of its securities services operations, which raises the need to simplify and automate the processes being moved.",
+        "project": "Map the mortgage processing and securities-services workflows affected by the reorganisation, identify steps suitable for document AI and workflow automation, and estimate the effort saved. Prioritise use cases that reduce manual handling before work is transferred.",
+        "why_now": "The reorganisation announced in early November [1] sets a transfer timeline to end-2027, so automation choices should be made before processes move.",
+        "scope": "Phase 1 (4 weeks): process discovery on two value chains. Phase 2 (4 weeks): use-case prioritisation and business case. Team of 3: lead, automation architect, process analyst.",
+        "contact_angle": "Approach the operations transformation lead for retail and securities services with benchmarks on document and workflow automation in back offices.",
+        "matched_offer": "AI & automation",
+        "confidence": 40
+      }
+    },
+    {
+      "company": "Scheldt Bank Group",
+      "country": "BE",
+      "industry": "Banking",
+      "signals": [
+        {
+          "signal_type": "results",
+          "title": "Scheldt Bank Q3 2026: virtual assistant resolves over 75% of queries on its own",
+          "summary": "The group's third-quarter results show net profit above EUR 1 billion and report that its virtual assistant, used by several million clients, now handles more than three quarters of questions without human help.",
+          "evidence": "The virtual assistant now handles more than three quarters of client questions autonomously.",
+          "inferred_need": "Scaling governance, monitoring and model-risk controls for a customer-facing AI assistant operating at high autonomy.",
+          "confidence": 42,
+          "source_url": "https://example.com/demo/scheldt-bank-q3-results",
+          "source_name": "Investor news (BE)",
+          "published_at": "2026-11-12"
+        }
+      ],
+      "proposal": null
+    },
+    {
+      "company": "Banque Ardenvale",
+      "country": "LU",
+      "industry": "Banking",
+      "signals": [
+        {
+          "signal_type": "partnership",
+          "title": "Banque Ardenvale signs exclusive partnership with a business-software vendor for Luxembourg firms",
+          "summary": "The bank will give its professional clients access to a vendor's business applications, with its entrepreneurs' centre as the central contact and joint events planned.",
+          "evidence": "The two companies also plan joint events, awareness initiatives and programmes.",
+          "inferred_need": "Possible need to integrate SME business-software data with banking services, though the announcement gives no technical scope.",
+          "confidence": 30,
+          "source_url": "https://example.com/demo/banque-ardenvale-software-partnership",
+          "source_name": "Luxembourg business press",
+          "published_at": "2026-11-16"
+        }
+      ],
+      "proposal": null
+    },
+    {
+      "company": "Lumen Compute Agency",
+      "country": "LU",
+      "industry": "Public sector",
+      "signals": [
+        {
+          "signal_type": "tender",
+          "title": "Call for tenders to select large-scale AI computing consortia",
+          "summary": "A Luxembourg-based EU computing agency published an open procedure with two lots, for medium-scale and large-scale AI computing facilities, each for 78 months. The offer deadline is 3 December 2026, with a possible extension for one lot.",
+          "evidence": "Offers are due on 3 December 2026.",
+          "inferred_need": "Large infrastructure consortia rather than consulting; at most an indirect opening for data and AI advisory to bidding consortia.",
+          "confidence": 20,
+          "source_url": "https://example.com/demo/lumen-ai-computing-tender",
+          "source_name": "Public procurement notice",
+          "published_at": "2026-11-09",
+          "deadline": "2026-12-03"
+        }
+      ],
+      "proposal": null
+    }
+  ]
+}

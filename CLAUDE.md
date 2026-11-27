@@ -111,6 +111,16 @@ The goal is to give the team current, sourced facts for eminence and proposals, 
 - **More slot:** on a page from the More list, the slot shows that page's icon and label, with a small chevron next to the icon (`.bottom-nav-chevron`). Tapping it still opens the list.
 - **Shape:** the header bar, bottom bar and menu rows are pills. The bottom bar is 52px tall, and the More list hides from 640px up.
 
+**Likes, dislikes, views and the user login** (27 Nov 2026, `aidwatch/feedback.py`)
+- **Roles** (`aidwatch/auth.py`): visitor, user and admin. Users log in with `USER_USERNAME` / `USER_PASSWORD` (default `user` / `user`; an empty `USER_PASSWORD` turns user logins off). The session stores `username` and `role`; admins also keep `is_admin`. `is_logged_in` and `current_username` are template globals.
+  - Users can vote and log out, nothing more: admin pages still send them to the login page, which says who they are logged in as.
+  - `REQUIRE_LOGIN=1` now lets users in too. In production, a weak `USER_PASSWORD` stops the start-up, like the admin's.
+- **Tables:** `item_feedback` (one vote per user and signal, +1 or -1) and `item_views` (one view per viewer and signal). New tables, so nothing is rebuilt.
+- **Votes:** `POST /items/<id>/vote` with `up`, `down` or `clear`; the same vote again takes it back. Visitors get 401 with `HX-Redirect` to the login page. The buttons are `partials/feedback.html`, in the signal detail.
+- **Views:** counted by the detail view and the signal page, keyed `user:<name>` or `visitor:<random session key>`. The static site build counts none.
+- **Shown:** `macros/signal.html` `feedback_chip` on feed and Review cards (hidden while a signal has no feedback); the detail adds "N% liked". The feed sort **Most liked** (`ITEM_SORTS["liked"]`) orders by likes minus dislikes, then score; `static-site.js` sorts by `data-net`.
+- **Not done yet:** using the votes in the AI review or the newsletter ("top 5"), real user accounts.
+
 ## Waiting for the user's decision
 
 These drafts were presented to the user on 20 Nov 2026 and have not been applied yet. (The interest profile was applied on 20 Nov 2026, with the markets Luxembourg, France, Belgium and Germany; the UK was dropped later that day.)

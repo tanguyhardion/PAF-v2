@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% from "macros/controls.html" import dropdown %}
 {% from "partials/score.html" import ring %}
-{% from "macros/signal.html" import rationale %}
+{% from "macros/signal.html" import rationale, feedback_chip %}
 
 {% block content %}
 <div class="space-y-8">
@@ -66,6 +66,10 @@
                 </h3>
                 <p class="mt-1.5 text-sm text-fg-3 leading-relaxed">{{ item.summary }}</p>
                 {{ rationale(item) }}
+                {# What readers thought of it, to help decide #}
+                {% if item.feedback and (item.feedback.likes or item.feedback.dislikes or item.feedback.views) %}
+                <div class="mt-2">{{ feedback_chip(item) }}</div>
+                {% endif %}
               </div>
               <div class="flex flex-wrap items-center justify-between gap-3">
                 {% include "partials/review_tags.html" %}

@@ -19,3 +19,15 @@
   </span>
   {% endif %}
 {%- endmacro %}
+
+{# Likes, dislikes and views on a feed or Review card (feedback.py), read-only; voting is in the detail view.
+   Nothing is shown while a signal has no feedback. Needs `item.feedback` (feedback.attach_feedback). #}
+{% macro feedback_chip(item) -%}
+  {% set fb = item.feedback %}
+  {% if fb and (fb.likes or fb.dislikes or fb.views) %}
+  <span class="chip !py-0.5" title="{{ fb.likes }} like{{ '' if fb.likes == 1 else 's' }}, {{ fb.dislikes }} dislike{{ '' if fb.dislikes == 1 else 's' }}, {{ fb.views }} view{{ '' if fb.views == 1 else 's' }}" data-feedback-chip>
+    {% if fb.likes or fb.dislikes %}<i data-lucide="thumbs-up" class="w-3 h-3"></i>{{ fb.likes }}<i data-lucide="thumbs-down" class="w-3 h-3"></i>{{ fb.dislikes }}{% endif %}
+    {% if fb.views %}<i data-lucide="eye" class="w-3 h-3"></i>{{ fb.views }}{% endif %}
+  </span>
+  {% endif %}
+{%- endmacro %}

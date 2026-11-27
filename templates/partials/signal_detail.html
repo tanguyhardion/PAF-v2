@@ -148,6 +148,9 @@
   <!-- Other sources that reported the same story -->
   {% include "partials/story_coverage.html" %}
 
+  <!-- Reader feedback: likes, dislikes, views (feedback.py) -->
+  {% if item.feedback %}{% include "partials/feedback.html" %}{% endif %}
+
   <!-- Source and sharing -->
   <div class="flex flex-wrap items-center gap-2">
     <a href="{{ item.canonical_url }}" target="_blank" rel="noopener noreferrer"

@@ -111,6 +111,11 @@
 .copy-btn:hover { color: rgb(var(--fg)); background-color: rgb(var(--ink) / 0.1); }
 .copy-btn[data-copied] { color: rgb(var(--brand-fg)); background-color: rgb(var(--brand) / 0.14); }
 
+/* ── Like / dislike buttons: see partials/feedback.html. A vote you cast is pressed ── */
+.vote-btn[aria-pressed="true"] { color: rgb(var(--brand-fg)); background-color: rgb(var(--brand) / 0.14); }
+.vote-btn.vote-down[aria-pressed="true"] { color: rgb(225 29 72); background-color: rgb(244 63 94 / 0.12); }
+.vote-btn .vote-n, [data-feedback] .vote-n { font-variant-numeric: tabular-nums; font-weight: 600; }
+
 /* ── Source mark: tinted initial, hue derived from the source name (--h) ── */
 .source-mark {
   display: inline-grid;

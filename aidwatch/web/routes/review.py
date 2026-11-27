@@ -17,6 +17,7 @@ from aidwatch.db import (
     set_item_tags,
 )
 from aidwatch.briefing import withdraw_briefings_citing
+from aidwatch.feedback import attach_feedback
 from aidwatch.stories import attach_coverage, merge, split
 from aidwatch.web.context import tag_options
 from aidwatch.web.templating import templates
@@ -40,7 +41,7 @@ async def review_page(request: Request, status: str = Query("pending")):
         request=request,
         name="review.html",
         context={
-            "items": get_items(review_status=status, limit=100),
+            "items": attach_feedback(get_items(review_status=status, limit=100)),
             "counts": get_review_counts(),
             "current_status": status,
             "bulk_actions": BULK_ACTIONS,

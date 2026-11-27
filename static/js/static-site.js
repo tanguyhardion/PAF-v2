@@ -95,10 +95,13 @@
       c.hidden = !ok;
       if (ok) shown += 1;
     });
-    // Sort: best score, or by publication date (undated last)
+    // Sort: best score, most liked (likes minus dislikes, then score), or by publication date (undated last)
     const key = (c) => (v.sort === 'score' ? Number(c.dataset.score) : c.dataset.published || '');
     const sorted = cards.slice().sort((a, b) => {
       if (v.sort === 'score') return key(b) - key(a);
+      if (v.sort === 'liked') {
+        return (Number(b.dataset.net) - Number(a.dataset.net)) || (Number(b.dataset.score) - Number(a.dataset.score));
+      }
       const ka = key(a), kb = key(b);
       if (!ka || !kb) return (!ka) - (!kb);
       return v.sort === 'oldest' ? ka.localeCompare(kb) : kb.localeCompare(ka);

@@ -107,7 +107,28 @@ def _init_tables(backend: _Backend) -> None:
     backend.init_newsletter_tables()
     backend.init_briefing_tables()
     backend.init_topic_brief_tables()
+    backend.init_feedback_tables()
     backend.init_added_columns()
+
+
+# ── Feedback: likes, dislikes and views ──────────────────────────────────────
+
+def set_vote(item_id: int, username: str, vote: int) -> None:
+    """vote: 1 like, -1 dislike, 0 takes the vote back."""
+    get_backend().set_vote(item_id, username, vote, datetime.now().isoformat())
+
+
+def get_vote(item_id: int, username: str) -> int:
+    return get_backend().get_vote(item_id, username)
+
+
+def record_view(item_id: int, viewer: str) -> None:
+    """Counted once per viewer and signal."""
+    get_backend().record_view(item_id, viewer, datetime.now().isoformat())
+
+
+def get_feedback_counts(item_ids: List[int]) -> Dict[int, Dict[str, int]]:
+    return get_backend().get_feedback_counts(item_ids)
 
 
 # ── Overviews ────────────────────────────────────────────────────────────────

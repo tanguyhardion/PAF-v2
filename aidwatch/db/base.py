@@ -28,6 +28,8 @@ ITEM_SORTS = {
     "score": "total_score DESC, id DESC",
     "newest": f"{_UNDATED_LAST}, published_at DESC, id DESC",
     "oldest": f"{_UNDATED_LAST}, published_at ASC, id ASC",
+    # Most liked first: likes minus dislikes (feedback.py), then the score
+    "liked": "(SELECT COALESCE(SUM(f.vote), 0) FROM item_feedback f WHERE f.item_id = id) DESC, total_score DESC, id DESC",
 }
 
 # The feed list's header for a filter: how many signals, how many score 80+, and the span of publication dates
@@ -221,6 +223,60 @@ class _Backend(ABC):
         for row in rows:
             if row["review_status"] in counts:
                 counts[row["review_status"]] = row["n"]
+        return counts
+
+    # ── Feedback: likes, dislikes and views (feedback.py) ───────────────────
+    def init_feedback_tables(self) -> None:
+        # One vote per user and signal: +1 like, -1 dislike (no row: no vote)
+        self._query("""
+            CREATE TABLE IF NOT EXISTS item_feedback (
+                item_id     INTEGER NOT NULL,
+                username    TEXT NOT NULL,
+                vote        INTEGER NOT NULL,
+                updated_at  TEXT NOT NULL,
+                PRIMARY KEY (item_id, username)
+            )""", mode="none")
+        # One view per viewer and signal (a logged-in user, or a visitor's session)
+        self._query("""
+            CREATE TABLE IF NOT EXISTS item_views (
+                item_id    INTEGER NOT NULL,
+                viewer     TEXT NOT NULL,
+                viewed_at  TEXT NOT NULL,
+                PRIMARY KEY (item_id, viewer)
+            )""", mode="none")
+
+    def set_vote(self, item_id: int, username: str, vote: int, now: str) -> None:
+        if vote == 0:
+            self._query("DELETE FROM item_feedback WHERE item_id = ? AND username = ?", (item_id, username), "none")
+            return
+        self._query(
+            "INSERT INTO item_feedback (item_id, username, vote, updated_at) VALUES (?, ?, ?, ?) "
+            "ON CONFLICT (item_id, username) DO UPDATE SET vote = excluded.vote, updated_at = excluded.updated_at",
+            (item_id, username, vote, now), "none")
+
+    def get_vote(self, item_id: int, username: str) -> int:
+        row = self._query("SELECT vote FROM item_feedback WHERE item_id = ? AND username = ?", (item_id, username), "one")
+        return int(row["vote"]) if row else 0
+
+    def record_view(self, item_id: int, viewer: str, now: str) -> None:
+        self._query("INSERT INTO item_views (item_id, viewer, viewed_at) VALUES (?, ?, ?) "
+                    "ON CONFLICT (item_id, viewer) DO NOTHING", (item_id, viewer, now), "none")
+
+    def get_feedback_counts(self, item_ids: List[int]) -> Dict[int, Dict[str, int]]:
+        """{item id: {"likes", "dislikes", "views"}} for the signals that have any."""
+        if not item_ids:
+            return {}
+        marks = ", ".join("?" for _ in item_ids)
+        counts: Dict[int, Dict[str, int]] = {}
+        for r in self._query(
+                "SELECT item_id, SUM(CASE WHEN vote > 0 THEN 1 ELSE 0 END) AS likes, "
+                f"SUM(CASE WHEN vote < 0 THEN 1 ELSE 0 END) AS dislikes FROM item_feedback WHERE item_id IN ({marks}) "
+                "GROUP BY item_id", tuple(item_ids)):
+            counts.setdefault(int(r["item_id"]), {})
+            counts[int(r["item_id"])].update(likes=int(r["likes"] or 0), dislikes=int(r["dislikes"] or 0))
+        for r in self._query(f"SELECT item_id, COUNT(*) AS views FROM item_views WHERE item_id IN ({marks}) "
+                             "GROUP BY item_id", tuple(item_ids)):
+            counts.setdefault(int(r["item_id"]), {})["views"] = int(r["views"] or 0)
         return counts
 
     # ── Overviews (LLM-written summary of a period) ─────────────────────────

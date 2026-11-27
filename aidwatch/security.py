@@ -42,6 +42,11 @@ def production_problems() -> List[str]:
     password = os.getenv("ADMIN_PASSWORD", "admin")
     if password in ("admin", "password", "") or len(password) < 12:
         problems.append("ADMIN_PASSWORD must be changed from the default and be at least 12 characters.")
+    # User logins are on unless USER_PASSWORD is set to an empty value
+    user_password = os.getenv("USER_PASSWORD", "user")
+    if user_password and (user_password in ("user", "password") or len(user_password) < 12):
+        problems.append("USER_PASSWORD must be changed from the default and be at least 12 characters "
+                        "(or set it empty to turn user logins off).")
     return problems
 
 

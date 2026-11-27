@@ -6,10 +6,16 @@
     <div class="flex items-center gap-3">
       <span class="grid place-items-center w-8 h-8 rounded-xl bg-brand/15 text-brand-fg"><i data-lucide="shield-check" class="w-4 h-4"></i></span>
       <div>
-        <h1 class="text-base font-semibold text-fg tracking-[-0.01em]">Admin login</h1>
-        <p class="text-xs text-fg-3 mt-0.5">Required to run ingestion and change settings.</p>
+        <h1 class="text-base font-semibold text-fg tracking-[-0.01em]">Log in</h1>
+        <p class="text-xs text-fg-3 mt-0.5">Users can like and dislike signals. Admins can also run ingestion, review and change settings.</p>
       </div>
     </div>
+
+    {% if logged_in_as %}
+    <div class="p-3 rounded-2xl bg-ink/5 text-fg-3 text-sm flex items-center gap-2">
+      <i data-lucide="user-round" class="w-4 h-4 shrink-0"></i>You are logged in as {{ logged_in_as }}. Log in as admin to open this page.
+    </div>
+    {% endif %}
 
     {% if error %}
     <div class="p-3 rounded-2xl bg-rose-500/10 text-rose-700 dark:text-rose-400 text-sm flex items-center gap-2">

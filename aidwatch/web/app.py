@@ -9,7 +9,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
 
 from aidwatch import demo_db
-from aidwatch.auth import is_admin, login_redirect, session_secret
+from aidwatch.auth import is_logged_in, login_redirect, session_secret
 from aidwatch.config import load_config
 from aidwatch.db import init_db, mark_interrupted_runs
 from aidwatch.scheduler import init_scheduler
@@ -61,7 +61,7 @@ def create_app() -> FastAPI:
         if request.method not in ("GET", "HEAD", "OPTIONS") and not is_same_origin(request.headers, allowed_hosts):
             logger.warning(f"Refused cross-site {request.method} {path}")
             return PlainTextResponse("Cross-site request refused.", status_code=403)
-        if login_required_for_all() and not is_admin(request) and not path.startswith(OPEN_PATHS):
+        if login_required_for_all() and not is_logged_in(request) and not path.startswith(OPEN_PATHS):
             if request.headers.get("hx-request"):
                 return PlainTextResponse("Login required.", status_code=401, headers={"HX-Redirect": "/login"})
             return login_redirect(request)

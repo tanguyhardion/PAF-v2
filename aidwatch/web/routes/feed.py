@@ -5,13 +5,15 @@ from datetime import datetime, timedelta
 from typing import Any, Dict, Optional
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Form, Query, Request
 from fastapi.responses import HTMLResponse
+from urllib.parse import quote
 
-from aidwatch.auth import is_admin
+from aidwatch.auth import current_username, is_admin
 from aidwatch.db import (
-    get_item_by_id, get_item_stats, get_items, get_latest_item_date,
+    get_item_by_id, get_item_stats, get_items, get_latest_item_date, set_vote,
 )
+from aidwatch.feedback import VOTES, attach_feedback, count_view
 from aidwatch.stories import attach_coverage
 from aidwatch.web.context import tag_options
 from aidwatch.web.templating import item_day_label, parse_json, templates
@@ -20,7 +22,7 @@ router = APIRouter()
 
 PERIODS = {"latest": "Latest day", "7d": "Last 7 days", "all": "All time"}
 SCORE_THRESHOLDS = {"0": "Any", "50": "50+", "70": "70+", "85": "85+"}
-SORTS = {"score": "Best score", "newest": "Newest first", "oldest": "Oldest first"}
+SORTS = {"score": "Best score", "newest": "Newest first", "oldest": "Oldest first", "liked": "Most liked"}
 # Why the Brief button came back to the feed instead of opening a brief (see routes/briefs.py)
 BRIEF_ERRORS = ("empty", "failed", "busy", "limit")
 PAGE_SIZE = 50          # signals per page; "Load more" fetches the next page
@@ -91,7 +93,7 @@ def _page(filters: Dict[str, str], offset: int) -> Dict[str, Any]:
     """One page of the filtered list, plus what the template needs to offer the next one."""
     args = item_filters(filters)
     rows = get_items(limit=PAGE_SIZE + 1, offset=offset, sort=filters["sort"], **args)
-    items, has_more = attach_coverage(rows[:PAGE_SIZE]), len(rows) > PAGE_SIZE
+    items, has_more = attach_feedback(attach_coverage(rows[:PAGE_SIZE])), len(rows) > PAGE_SIZE
     # On a timeline, a page continuing the previous one does not repeat the day heading it ended on
     prev_day = None
     if offset and filters["sort"] in DATE_SORTS:
@@ -165,18 +167,22 @@ async def list_items(
     )
 
 
-def _visible_item(request: Request, item_id: int) -> Optional[dict]:
+def _visible_item(request: Request, item_id: int, view: bool = False) -> Optional[dict]:
+    """The signal if this viewer may see it, with its coverage and feedback. `view` counts this as a view."""
     item = get_item_by_id(item_id)
     # Rejected signals stay visible to admins only
     if not item or (item["review_status"] == "rejected" and not is_admin(request)):
         return None
     # The other sources that covered the same story (admins also see the rejected ones, to split them out)
-    return attach_coverage([item], include_rejected=is_admin(request))[0]
+    item = attach_coverage([item], include_rejected=is_admin(request))[0]
+    if view:
+        count_view(request, item_id)
+    return attach_feedback([item], current_username(request))[0]
 
 
 @router.get("/items/{item_id}", response_class=HTMLResponse)
 async def item_detail(request: Request, item_id: int):
-    item = _visible_item(request, item_id)
+    item = _visible_item(request, item_id, view=True)
     if not item:
         return HTMLResponse("<div class='p-4 text-red-500'>Item not found.</div>", status_code=404)
     return templates.TemplateResponse(
@@ -189,7 +195,7 @@ async def item_detail(request: Request, item_id: int):
 @router.get("/signal/{item_id}", response_class=HTMLResponse)
 async def signal_page(request: Request, item_id: int):
     """A signal's own page: the permanent address to share or paste into a proposal."""
-    item = _visible_item(request, item_id)
+    item = _visible_item(request, item_id, view=True)
     return templates.TemplateResponse(
         request=request,
         name="signal.html",
@@ -202,3 +208,22 @@ async def signal_page(request: Request, item_id: int):
         status_code=200 if item else 404,
     )
 
+
+
+@router.post("/items/{item_id}/vote", response_class=HTMLResponse)
+async def vote(request: Request, item_id: int, vote: str = Form(...)):
+    """Like or dislike a signal (logged-in users and the admin). Voting the same way again takes the vote back."""
+    username = current_username(request)
+    if not username:
+        # htmx follows HX-Redirect to the login page, which comes back to the signal
+        target = "/login?next=" + quote(f"/signal/{item_id}")
+        return HTMLResponse("Log in to vote.", status_code=401, headers={"HX-Redirect": target})
+    if vote not in VOTES:
+        return HTMLResponse("Unknown vote.", status_code=400)
+    item = _visible_item(request, item_id)
+    if not item:
+        return HTMLResponse("Item not found.", status_code=404)
+    chosen = VOTES[vote]
+    set_vote(item_id, username, 0 if chosen and chosen == item.get("my_vote") else chosen)
+    return templates.TemplateResponse(request=request, name="partials/feedback.html",
+                                      context={"item": _visible_item(request, item_id)})

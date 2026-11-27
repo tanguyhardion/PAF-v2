@@ -30,6 +30,7 @@
 <body class="h-full flex flex-col pb-24 sm:pb-0 font-sans antialiased bg-canvas text-fg-2">
   {% from "macros/nav.html" import NAV_ITEMS, header_nav, burger, nav_drawer, bottom_nav %}
   {% set admin = is_admin(request) %}
+  {% set logged_in = is_logged_in(request) %}
   {% set nav_items = NAV_ITEMS if admin else NAV_ITEMS | rejectattr('admin') | list %}
   {% set nav_active = active_page or 'overview' %}
   {% set pending_n = pending_review_count() if admin else 0 %}
@@ -57,13 +58,15 @@
           <i data-lucide="sun" class="w-4 h-4 hidden dark:block"></i>
           <i data-lucide="moon" class="w-4 h-4 block dark:hidden"></i>
         </button>
-        {% if admin %}
-        {# On phones, logging out lives in the bottom bar's "More" list #}
-        <form method="post" action="/logout" class="hidden sm:block">
-          <button type="submit" class="grid place-items-center w-9 h-9 text-fg-3 hover:text-fg rounded-full hover:bg-ink/5 transition-colors" title="Log out" aria-label="Log out">
+        {% if logged_in %}
+        {# On phones, admins log out from the bottom bar's "More" list; users have no "More", so keep it here #}
+        <form method="post" action="/logout"{% if admin %} class="hidden sm:block"{% endif %}>
+          <button type="submit" class="grid place-items-center w-9 h-9 text-fg-3 hover:text-fg rounded-full hover:bg-ink/5 transition-colors" title="Log out ({{ current_username(request) }})" aria-label="Log out">
             <i data-lucide="log-out" class="w-4 h-4"></i>
           </button>
         </form>
+        {% endif %}
+        {% if admin %}
         {# Rendered from the live run state on every page; refreshed by polling, and at once when the page
            is shown again from the back/forward cache or the tab becomes visible #}
         <div id="run-button-container" hx-get="/run/status"
@@ -71,7 +74,7 @@
           {% with status = run_status() %}{% include "partials/run_button.html" %}{% endwith %}
         </div>
         {% include "partials/run_menu.html" %}
-        {% elif active_page != 'login' and not static_export %}
+        {% elif not logged_in and active_page != 'login' and not static_export %}
         <a href="/login?next={{ request.url.path | urlencode }}"
            class="inline-flex items-center gap-2 h-9 px-4 whitespace-nowrap text-[13px] font-medium rounded-full text-fg-2 bg-ink/5 hover:bg-ink/10 hover:text-fg transition-colors">
           <i data-lucide="log-in" class="w-4 h-4"></i>
@@ -81,7 +84,7 @@
       </div>
     </div>
   </header>
-  {{ nav_drawer(nav_items, nav_active, pending_n, admin) }}
+  {{ nav_drawer(nav_items, nav_active, pending_n, logged_in) }}
   <script src="{{ static("js/nav.js") }}"></script>
 
   <!-- Main Container -->
@@ -92,7 +95,7 @@
   {% if not admin %}{% include "partials/last_updated.html" %}{% endif %}
   {% if static_export %}<p class="pb-6 -mt-2 text-center text-xs text-fg-4">{{ static_note }}</p>{% endif %}
 
-  {{ bottom_nav(nav_items, nav_active, pending_n, admin) }}
+  {{ bottom_nav(nav_items, nav_active, pending_n, logged_in) }}
 
   <!-- Modal Target -->
   <div id="modal-container"></div>

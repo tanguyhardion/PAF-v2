@@ -107,6 +107,9 @@ def run_tests():
     # 11. Stories: the same news from several sources grouped, shown and counted once
     test_stories(cfg, test_db)
 
+    # 11b. Likes, dislikes and views; the user login
+    test_feedback(dummy_item)
+
     # 12. Deployment hardening
     test_security(dummy_item)
 
@@ -544,6 +547,95 @@ def test_briefing(cfg):
     print("✔ Overview verified (citations linked and escaped, stored, model failure handled).")
 
 
+def test_feedback(dummy_item):
+    """Users (user / user by default) and the admin like or dislike signals; views count once per viewer."""
+    import re
+    from fastapi.testclient import TestClient
+    from aidwatch import main
+    from aidwatch.auth import authenticate
+    from aidwatch.db import get_feedback_counts, get_items, insert_item, set_item_review
+    from aidwatch.feedback import summarise
+
+    keys = ("SESSION_SECRET", "ADMIN_PASSWORD", "USER_USERNAME", "USER_PASSWORD", "REQUIRE_LOGIN")
+    saved_env = {k: os.environ.get(k) for k in keys}
+    for k in ("USER_USERNAME", "USER_PASSWORD", "REQUIRE_LOGIN"):
+        os.environ.pop(k, None)
+    os.environ.update(SESSION_SECRET="s" * 40, ADMIN_PASSWORD="feedback-test-passphrase")
+    same_site = {"origin": "http://testserver"}
+    try:
+        assert authenticate("user", "user") == "user" and authenticate("admin", "feedback-test-passphrase") == "admin"
+        assert authenticate("user", "wrong") is None and authenticate("admin", "admin") is None
+        liked_id = insert_item({**dummy_item, "canonical_url": "https://example.com/feedback-a", "title": "Liked one",
+                                "total_score": 41.0})
+        other_id = insert_item({**dummy_item, "canonical_url": "https://example.com/feedback-b", "title": "Other one",
+                                "total_score": 99.0})
+        assert summarise({}) == {"likes": 0, "dislikes": 0, "views": 0, "net": 0, "approval": None}
+
+        # Visitors: counts and a link to log in; a view counts once per session
+        visitor = TestClient(main.app, base_url="http://testserver")
+        page = visitor.get(f"/signal/{liked_id}").text
+        assert "Log in to vote" in page and "hx-post=\"/items/" not in page.split("data-feedback")[1][:2000]
+        views = lambda html: re.findall(r"(\d+) views?\s*</span>", html)
+        assert views(visitor.get(f"/items/{liked_id}").text) == ["1"], "the same visitor again: still one view"
+        assert views(TestClient(main.app, base_url="http://testserver").get(f"/signal/{liked_id}").text) == ["2"]
+        refused = visitor.post(f"/items/{liked_id}/vote", data={"vote": "up"}, headers=same_site)
+        assert refused.status_code == 401 and refused.headers["hx-redirect"].startswith("/login?next=")
+        assert visitor.post(f"/items/{liked_id}/vote", data={"vote": "up"}).status_code == 403, "cross-site check"
+
+        # A user logs in with user / user: votes, logs out, but no admin pages
+        user = TestClient(main.app, base_url="http://testserver")
+        assert user.post("/login", data={"username": "user", "password": "wrong"}, headers=same_site).status_code == 401
+        assert user.post("/login", data={"username": "user", "password": "user"}, headers=same_site,
+                         follow_redirects=False).status_code == 303
+        home = user.get("/feed").text
+        assert 'action="/logout"' in home and 'href="/settings"' not in home and "run-button-container" not in home
+        assert user.get("/settings", follow_redirects=False).status_code == 303
+        assert user.post("/run", headers=same_site).status_code == 403
+        assert "You are logged in as user" in user.get("/login?next=/review").text
+        detail = user.get(f"/items/{liked_id}").text
+        assert 'hx-post="/items/%d/vote"' % liked_id in detail and 'aria-pressed="false"' in detail
+        voted = user.post(f"/items/{liked_id}/vote", data={"vote": "up"}, headers=same_site)
+        assert voted.status_code == 200 and 'vote-up" aria-pressed="true"' in voted.text and "100% liked" in voted.text
+        again = user.post(f"/items/{liked_id}/vote", data={"vote": "up"}, headers=same_site).text
+        assert 'aria-pressed="true"' not in again, "the same vote again takes it back"
+        user.post(f"/items/{liked_id}/vote", data={"vote": "down"}, headers=same_site)
+        assert user.post(f"/items/{liked_id}/vote", data={"vote": "maybe"}, headers=same_site).status_code == 400
+        assert user.post("/items/999999/vote", data={"vote": "up"}, headers=same_site).status_code == 404
+
+        # The admin votes too; one vote each
+        admin = TestClient(main.app, base_url="http://testserver")
+        admin.post("/login", data={"username": "admin", "password": "feedback-test-passphrase"}, headers=same_site)
+        admin.post(f"/items/{liked_id}/vote", data={"vote": "up"}, headers=same_site)
+        user.post(f"/items/{liked_id}/vote", data={"vote": "up"}, headers=same_site)   # the user changes their mind
+        counts = get_feedback_counts([liked_id, other_id])
+        assert counts[liked_id]["likes"] == 2 and counts[liked_id]["dislikes"] == 0
+        assert counts[liked_id]["views"] == 3 and other_id not in counts
+        user.post(f"/items/{other_id}/vote", data={"vote": "down"}, headers=same_site)
+
+        # "Most liked" puts it first despite its lower score; cards and Review show the counts
+        ranked = [i["id"] for i in get_items(sort="liked", limit=500)]
+        assert ranked[0] == liked_id and ranked[-1] == other_id
+        feed = admin.get("/feed?period=all&sort=liked").text
+        assert "Most liked" in feed and feed.index("Liked one") < feed.index(dummy_item["title"]), "before better scores"
+        assert "data-feedback-chip" in feed
+        set_item_review(liked_id, "pending")
+        assert "data-feedback-chip" in admin.get("/review").text
+
+        # User logins can be turned off; REQUIRE_LOGIN lets users in
+        os.environ["USER_PASSWORD"] = ""
+        assert authenticate("user", "") is None
+        os.environ.pop("USER_PASSWORD")
+        os.environ["REQUIRE_LOGIN"] = "1"
+        assert user.get("/feed", follow_redirects=False).status_code == 200
+        assert visitor.get("/feed", follow_redirects=False).status_code == 303
+    finally:
+        for key, value in saved_env.items():
+            os.environ.pop(key, None)
+            if value is not None:
+                os.environ[key] = value
+    print("✔ Feedback verified (user login, likes and dislikes, one view per viewer, Most liked, counts on cards).")
+
+
 def test_security(dummy_item):
     from aidwatch.parser import canonicalize_url
     from aidwatch.security import LoginThrottle, is_same_origin, production_problems, safe_markdown
@@ -594,11 +686,13 @@ def test_security(dummy_item):
 
     test_outbound_fetching()
 
-    saved = {k: os.environ.get(k) for k in ("SESSION_SECRET", "ADMIN_PASSWORD", "REQUIRE_LOGIN")}
+    saved = {k: os.environ.get(k) for k in ("SESSION_SECRET", "ADMIN_PASSWORD", "REQUIRE_LOGIN", "USER_PASSWORD")}
     try:
-        os.environ.update(SESSION_SECRET="change-me", ADMIN_PASSWORD="admin")
-        assert len(production_problems()) == 2
-        os.environ.update(SESSION_SECRET="s" * 40, ADMIN_PASSWORD="a-much-longer-passphrase")
+        os.environ.update(SESSION_SECRET="change-me", ADMIN_PASSWORD="admin", USER_PASSWORD="user")
+        assert len(production_problems()) == 3
+        os.environ.update(SESSION_SECRET="s" * 40, ADMIN_PASSWORD="a-much-longer-passphrase", USER_PASSWORD="")
+        assert production_problems() == [], "an empty USER_PASSWORD turns user logins off"
+        os.environ["USER_PASSWORD"] = "another-long-passphrase"
         assert production_problems() == []
         print("✔ Hardening helpers verified (safe Markdown, origin check, login throttle, production checks).")
 

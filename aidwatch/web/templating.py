@@ -8,7 +8,7 @@ from typing import Any, Optional
 from fastapi.templating import Jinja2Templates
 
 from aidwatch import demo_db
-from aidwatch.auth import is_admin
+from aidwatch.auth import current_username, is_admin, is_logged_in
 from aidwatch.config import TIER_HINTS, TIER_LABELS, format_language_keywords, format_offers, format_targets, tier_label
 from aidwatch.llm.base import parse_entities
 from aidwatch.db import REJECT_REASONS, get_ingestion_runs, get_review_counts
@@ -213,6 +213,9 @@ templates.env.filters.update({
 templates.env.globals.update({
     # Every template can check `is_admin(request)` to show or hide admin controls
     "is_admin": is_admin,
+    # Users and admins: `is_logged_in(request)` shows the vote buttons, `current_username(request)` who it is
+    "is_logged_in": is_logged_in,
+    "current_username": current_username,
     # Pending count for the Review badge in the header (admins only)
     "pending_review_count": lambda: get_review_counts()["pending"],
     # Live run state for the header's Run now button, so every page renders it correctly on load

@@ -1,0 +1,11 @@
+{#
+  The answer to a vote (POST /items/<id>/vote): the buttons that were clicked, with the new counts. A vote from the
+  detail view opened over the feed also refreshes that signal's card (`sync_card`).
+#}
+{% from "macros/signal.html" import card_votes %}
+{% if place == 'card' %}
+{{ card_votes(item, just=just_voted) }}
+{% else %}
+{% include "partials/feedback.html" %}
+{% if sync_card %}{{ card_votes(item, oob=true) }}{% endif %}
+{% endif %}

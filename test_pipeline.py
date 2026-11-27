@@ -595,7 +595,7 @@ def test_feedback(dummy_item):
         detail = user.get(f"/items/{liked_id}").text
         assert 'hx-post="/items/%d/vote"' % liked_id in detail and 'aria-pressed="false"' in detail
         voted = user.post(f"/items/{liked_id}/vote", data={"vote": "up"}, headers=same_site)
-        assert voted.status_code == 200 and 'vote-up" aria-pressed="true"' in voted.text and "100% liked" in voted.text
+        assert voted.status_code == 200 and 'vote-up vote-pop" aria-pressed="true"' in voted.text and "100% liked" in voted.text
         again = user.post(f"/items/{liked_id}/vote", data={"vote": "up"}, headers=same_site).text
         assert 'aria-pressed="true"' not in again, "the same vote again takes it back"
         user.post(f"/items/{liked_id}/vote", data={"vote": "down"}, headers=same_site)
@@ -612,12 +612,32 @@ def test_feedback(dummy_item):
         assert counts[liked_id]["views"] == 3 and other_id not in counts
         user.post(f"/items/{other_id}/vote", data={"vote": "down"}, headers=same_site)
 
+        # Feed cards: logged-in users vote on the card itself, without opening it; visitors only see the counts
+        cards = user.get("/feed?period=all&sort=liked").text
+        card = cards.split(f'id="card-votes-{liked_id}"')[1].split('id="card-votes-')[0]
+        assert 'vote-up" aria-pressed="true"' in card and '"place": "card"' in card, "the user's own vote is pressed"
+        assert "data-card-votes" in cards and "from.closest('[data-card-votes]')" in open(
+            os.path.join(os.path.dirname(__file__), "static", "js", "app.js"), encoding="utf-8").read(), "a vote does not open the card"
+        on_card = user.post(f"/items/{other_id}/vote", data={"vote": "down", "place": "card"}, headers=same_site).text
+        assert f'id="card-votes-{other_id}"' in on_card and "data-feedback" not in on_card.replace("data-feedback-", "")
+        assert 'aria-pressed="true"' not in on_card, "the same vote on the card takes it back"
+        user.post(f"/items/{other_id}/vote", data={"vote": "down", "place": "card"}, headers=same_site)
+        from_feed = user.post(f"/items/{liked_id}/vote", data={"vote": "up"},
+                              headers={**same_site, "HX-Current-URL": "http://testserver/feed?period=all"}).text
+        assert f'id="card-votes-{liked_id}"' in from_feed and 'hx-swap-oob="true"' in from_feed, "the card follows"
+        user.post(f"/items/{liked_id}/vote", data={"vote": "up"}, headers=same_site)
+        assert "hx-swap-oob" not in user.post(f"/items/{liked_id}/vote", data={"vote": "up"}, headers={
+            **same_site, "HX-Current-URL": f"http://testserver/signal/{liked_id}"}).text
+        user.post(f"/items/{liked_id}/vote", data={"vote": "up"}, headers=same_site)
+        as_visitor = visitor.get("/feed?period=all").text
+        assert 'vote-static' in as_visitor and 'hx-post="/items/' not in as_visitor, "visitors: same buttons, no voting"
+
         # "Most liked" puts it first despite its lower score; cards and Review show the counts
         ranked = [i["id"] for i in get_items(sort="liked", limit=500)]
         assert ranked[0] == liked_id and ranked[-1] == other_id
         feed = admin.get("/feed?period=all&sort=liked").text
         assert "Most liked" in feed and feed.index("Liked one") < feed.index(dummy_item["title"]), "before better scores"
-        assert "data-feedback-chip" in feed
+        assert f'id="card-votes-{liked_id}"' in feed, "the admin votes on cards too"
         set_item_review(liked_id, "pending")
         assert "data-feedback-chip" in admin.get("/review").text
 

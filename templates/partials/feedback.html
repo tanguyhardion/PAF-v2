@@ -11,7 +11,7 @@
   {% elif is_logged_in(request) %}
     {% for key, value, icon, label in [('up', 1, 'thumbs-up', 'Like'), ('down', -1, 'thumbs-down', 'Dislike')] %}
     {% set on = item.my_vote == value %}
-    <button type="button" class="copy-btn vote-btn vote-{{ key }}" aria-pressed="{{ 'true' if on else 'false' }}"
+    <button type="button" class="copy-btn vote-btn vote-{{ key }}{{ ' vote-pop' if on and just_voted == key }}" aria-pressed="{{ 'true' if on else 'false' }}"
             hx-post="/items/{{ item.id }}/vote" hx-vals='{"vote": "{{ key }}"}' hx-target="#feedback-{{ item.id }}" hx-swap="outerHTML"
             title="{{ ('Take back your ' ~ label|lower) if on else label }}">
       <i data-lucide="{{ icon }}" class="w-3.5 h-3.5"></i><span>{{ label }}</span>

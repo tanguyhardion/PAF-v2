@@ -50,7 +50,7 @@
   // Cards: open the signal page
   document.addEventListener('click', (e) => {
     const card = e.target.closest('[data-card][data-href]');
-    if (card && !e.target.closest('a, button')) window.location.href = card.dataset.href;
+    if (card && !e.target.closest('a, button, [data-card-votes]')) window.location.href = card.dataset.href;
   });
 
   const form = document.getElementById('filter-form');

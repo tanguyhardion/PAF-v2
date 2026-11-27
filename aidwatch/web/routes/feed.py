@@ -7,7 +7,7 @@ from urllib.parse import urlencode
 
 from fastapi import APIRouter, Form, Query, Request
 from fastapi.responses import HTMLResponse
-from urllib.parse import quote
+from urllib.parse import quote, urlparse
 
 from aidwatch.auth import current_username, is_admin
 from aidwatch.db import (
@@ -89,11 +89,12 @@ def describe_filters(filters: Dict[str, str]) -> str:
     return " · ".join(parts)
 
 
-def _page(filters: Dict[str, str], offset: int) -> Dict[str, Any]:
-    """One page of the filtered list, plus what the template needs to offer the next one."""
+def _page(filters: Dict[str, str], offset: int, username: Optional[str] = None) -> Dict[str, Any]:
+    """One page of the filtered list, plus what the template needs to offer the next one.
+    `username` marks the votes this user cast, for the like / dislike buttons on the cards."""
     args = item_filters(filters)
     rows = get_items(limit=PAGE_SIZE + 1, offset=offset, sort=filters["sort"], **args)
-    items, has_more = attach_feedback(attach_coverage(rows[:PAGE_SIZE])), len(rows) > PAGE_SIZE
+    items, has_more = attach_feedback(attach_coverage(rows[:PAGE_SIZE]), username), len(rows) > PAGE_SIZE
     # On a timeline, a page continuing the previous one does not repeat the day heading it ended on
     prev_day = None
     if offset and filters["sort"] in DATE_SORTS:
@@ -126,7 +127,7 @@ async def index(
         request=request,
         name="index.html",
         context={
-            **_page(filters, 0),
+            **_page(filters, 0, current_username(request)),
             "stats": get_item_stats(**item_filters(filters)),
             "filters": filters,
             "brief_error": brief_error if brief_error in BRIEF_ERRORS else None,
@@ -153,7 +154,7 @@ async def list_items(
     offset: int = Query(0, ge=0),
 ):
     filters = feed_filters(query, theme, industry, period, min_score, sort, date)
-    page = _page(filters, offset)
+    page = _page(filters, offset, current_username(request))
     if offset:
         # "Load more": only the next cards (and the next button)
         return templates.TemplateResponse(request=request, name="partials/item_cards.html", context=page)
@@ -211,8 +212,10 @@ async def signal_page(request: Request, item_id: int):
 
 
 @router.post("/items/{item_id}/vote", response_class=HTMLResponse)
-async def vote(request: Request, item_id: int, vote: str = Form(...)):
-    """Like or dislike a signal (logged-in users and the admin). Voting the same way again takes the vote back."""
+async def vote(request: Request, item_id: int, vote: str = Form(...), place: str = Form("detail")):
+    """Like or dislike a signal (logged-in users and the admin). Voting the same way again takes the vote back.
+    `place` is where the buttons were: "card" (a feed card) or the detail view, whose answer also refreshes the
+    signal's card when the detail was opened over the feed."""
     username = current_username(request)
     if not username:
         # htmx follows HX-Redirect to the login page, which comes back to the signal
@@ -224,6 +227,13 @@ async def vote(request: Request, item_id: int, vote: str = Form(...)):
     if not item:
         return HTMLResponse("Item not found.", status_code=404)
     chosen = VOTES[vote]
-    set_vote(item_id, username, 0 if chosen and chosen == item.get("my_vote") else chosen)
-    return templates.TemplateResponse(request=request, name="partials/feedback.html",
-                                      context={"item": _visible_item(request, item_id)})
+    cast = 0 if chosen and chosen == item.get("my_vote") else chosen
+    set_vote(item_id, username, cast)
+    current_path = urlparse(request.headers.get("hx-current-url", "")).path
+    return templates.TemplateResponse(request=request, name="partials/vote_response.html", context={
+        "item": _visible_item(request, item_id),
+        "place": "card" if place == "card" else "detail",
+        "sync_card": place != "card" and current_path == "/feed",
+        # The button of a vote just cast plays its animation; taking a vote back plays none
+        "just_voted": vote if cast else None,
+    })

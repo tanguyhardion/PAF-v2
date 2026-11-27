@@ -5,7 +5,7 @@
 #}
 {% from "partials/score.html" import ring %}
 {% from "macros/dates.html" import published, provenance_chips with context %}
-{% from "macros/signal.html" import rationale, coverage_chip, feedback_chip %}
+{% from "macros/signal.html" import rationale, coverage_chip, card_votes %}
 {% macro source_mark(name) -%}
   {% set idx = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'.find((name or '?')[0]|upper) %}
   <span class="source-mark" style="--h: {{ ((idx if idx >= 0 else 7) * 37 + (name or '')|length * 53) % 360 }}" aria-hidden="true">{{ (name or '?')[0]|upper }}</span>
@@ -18,6 +18,11 @@
   data-card data-theme="{{ item.theme }}" data-industry="{{ item.industry }}" data-score="{{ item.total_score|round|int }}"
   data-net="{{ item.feedback.net if item.feedback else 0 }}" data-day="{{ item.ingested_date }}" data-published="{{ item.published_at if item.date_source != 'unknown' }}"
   data-text="{{ [item.title, item.summary, item.source_name, item.theme, item.industry, item.entities or '']|join(' ')|lower }}"
+{%- endmacro %}
+
+{# Logged-in users vote right on the card; visitors and the static site see the same buttons, which do nothing #}
+{% macro card_feedback(item) -%}
+  {% if item.feedback %}{{ card_votes(item, readonly=static_export or not is_logged_in(request), login_hint=not static_export) }}{% endif %}
 {%- endmacro %}
 
 {# Review status, shown to admins only (rejected signals never reach the feed) #}
@@ -68,8 +73,8 @@
               <span class="chip chip-brand">{{ item.theme }}</span>
               <span class="chip">{{ item.industry }}</span>
               {{ coverage_chip(item) }}
-              {{ feedback_chip(item) }}
               {{ review_chip(item) }}
+              {{ card_feedback(item) }}
             </div>
           </div>
         </div>
@@ -98,8 +103,8 @@
               <span class="chip chip-brand">{{ item.theme }}</span>
               <span class="chip">{{ item.industry }}</span>
               {{ coverage_chip(item) }}
-              {{ feedback_chip(item) }}
               {{ review_chip(item) }}
+              {{ card_feedback(item) }}
             </div>
           </div>
         </div>
@@ -119,10 +124,10 @@
               {{ published(item, is_admin(request)) }}
               {{ provenance_chips(item) }}
               {{ coverage_chip(item) }}
-              {{ feedback_chip(item) }}
             </div>
           </div>
           <span class="chip hidden sm:inline-flex">{{ item.theme }}</span>
+          {{ card_feedback(item) }}
         </div>
       </div>
       {% endif %}

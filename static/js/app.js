@@ -138,6 +138,16 @@
     if (btn && !window.confirm(btn.dataset.confirm)) e.preventDefault();
   }, true);
 
+  /* ── Cards with their own buttons: a click on [data-card-votes] (the like / dislike buttons on a feed card) votes
+     without opening the card. Cancelled here rather than with an hx-trigger filter, which needs eval. ── */
+
+  document.body.addEventListener('htmx:confirm', (e) => {
+    const from = e.detail.triggeringEvent && e.detail.triggeringEvent.target;
+    if (e.detail.elt.matches('[data-card]') && from instanceof Element && from.closest('[data-card-votes]')) {
+      e.preventDefault();
+    }
+  });
+
   /* ── Icons: render Lucide icons on load and in content swapped in by htmx ── */
 
   const renderIcons = () => window.lucide && window.lucide.createIcons();

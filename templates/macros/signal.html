@@ -20,8 +20,8 @@
   {% endif %}
 {%- endmacro %}
 
-{# Likes, dislikes and views on a feed or Review card (feedback.py), read-only; voting is in the detail view.
-   Nothing is shown while a signal has no feedback. Needs `item.feedback` (feedback.attach_feedback). #}
+{# Likes, dislikes and views on a feed or Review card (feedback.py), read-only. Feed cards show card_votes instead
+   to logged-in users. Nothing is shown while a signal has no feedback. Needs `item.feedback` (feedback.attach_feedback). #}
 {% macro feedback_chip(item) -%}
   {% set fb = item.feedback %}
   {% if fb and (fb.likes or fb.dislikes or fb.views) %}
@@ -30,4 +30,31 @@
     {% if fb.views %}<i data-lucide="eye" class="w-3 h-3"></i>{{ fb.views }}{% endif %}
   </span>
   {% endif %}
+{%- endmacro %}
+
+{# Like / dislike buttons at the bottom right of a feed card (partials/item_cards.html). A vote swaps this block
+   (POST /items/<id>/vote with place=card); clicking it never opens the card (static/js/app.js cancels the card's request).
+   `oob` refreshes the card from a vote cast in the detail view; `just` ("up" or "down") is the vote just cast,
+   whose button plays its animation (.vote-pop in components.css). `readonly` (visitors, the static site) shows the
+   same buttons with their counts, but they do nothing; `login_hint` adds "Log in to vote" to their tooltip. Needs `item.feedback` and `item.my_vote`. #}
+{% macro card_votes(item, oob=false, just=none, readonly=false, login_hint=false) -%}
+  {% set fb = item.feedback %}
+  <span id="card-votes-{{ item.id }}" class="inline-flex items-center gap-1.5 ml-auto" data-card-votes{% if oob %} hx-swap-oob="true"{% endif %}>
+    {% if fb.views %}<span class="inline-flex items-center gap-1 px-1 text-xs text-fg-4" title="{{ fb.views }} view{{ '' if fb.views == 1 else 's' }}"><i data-lucide="eye" class="w-3.5 h-3.5"></i>{{ fb.views }}</span>{% endif %}
+    {% for key, value, icon, label in [('up', 1, 'thumbs-up', 'Like'), ('down', -1, 'thumbs-down', 'Dislike')] %}
+    {% set on = item.my_vote == value %}
+    {% if readonly %}
+    <span class="copy-btn vote-btn vote-static vote-{{ key }}" title="{{ fb.likes if value > 0 else fb.dislikes }} {{ label|lower }}{{ '' if (fb.likes if value > 0 else fb.dislikes) == 1 else 's' }}{{ ' · Log in to vote' if login_hint }}">
+      <i data-lucide="{{ icon }}" class="w-4 h-4"></i><span class="vote-n">{{ fb.likes if value > 0 else fb.dislikes }}</span>
+    </span>
+    {% else %}
+    <button type="button" class="copy-btn vote-btn vote-{{ key }}{{ ' vote-pop' if on and just == key }}" aria-pressed="{{ 'true' if on else 'false' }}"
+            hx-post="/items/{{ item.id }}/vote" hx-vals='{"vote": "{{ key }}", "place": "card"}'
+            hx-target="#card-votes-{{ item.id }}" hx-swap="outerHTML"
+            title="{{ ('Take back your ' ~ label|lower) if on else label }}" aria-label="{{ label }}">
+      <i data-lucide="{{ icon }}" class="w-4 h-4"></i><span class="vote-n">{{ fb.likes if value > 0 else fb.dislikes }}</span>
+    </button>
+    {% endif %}
+    {% endfor %}
+  </span>
 {%- endmacro %}

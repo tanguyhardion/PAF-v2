@@ -7,6 +7,8 @@ from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.runnables import Runnable
 
+from aidwatch.geography import fit_geography
+
 logger = logging.getLogger("aidwatch.llm")
 
 
@@ -41,6 +43,9 @@ class ItemAnalysisOutput(BaseModel):
     content_type: str = Field(default="", description="Selected exact content type from the allowed list")
     entities: List[str] = Field(default_factory=list, description="Up to 8 organisations, regulators, laws or "
                                                                   "products the item is about, by their usual name")
+    geography: str = Field(default="", description="Where it happens: a country's English name, else a region "
+                                                   "(Europe, North America, Latin America, Asia-Pacific, Middle "
+                                                   "East & Africa), else Global")
 
 
 ANALYSIS_PROMPT = ChatPromptTemplate.from_messages([
@@ -77,7 +82,12 @@ TASK:
    and what they should consider doing. Stick to what the item supports.
 8. `eminence_angle`: 1 sentence giving a point of view the team could publish or present about this.
 9. Select exact `content_type` from ALLOWED CONTENT TYPES.
-10. `entities`: up to 8 organisations, regulators, laws or products the item is about (e.g. "ECB", "AI Act").{reminder}"""),
+10. `entities`: up to 8 organisations, regulators, laws or products the item is about (e.g. "ECB", "AI Act").
+11. `geography`: where the news happens or applies, as precisely as you are sure of. The English name of one
+   country (e.g. "Luxembourg", "United States") when it is about one country; else one region (Europe, North
+   America, Latin America, Asia-Pacific, Middle East & Africa) when it spans several countries of that region or
+   the country is unclear; else "Global". Judge from the content first; when it does not say, use the
+   publisher's country if you know it. An EU law or EU body is "Europe".{reminder}"""),
 ])
 
 
@@ -206,4 +216,5 @@ def normalize(result: ItemAnalysisOutput) -> Dict[str, Any]:
         "eminence_angle": " ".join(result.eminence_angle.split()),
         "content_type": result.content_type.strip(),
         "entities": clean_entities(result.entities),
+        "geography": fit_geography(result.geography),
     }

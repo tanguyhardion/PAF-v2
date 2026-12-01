@@ -9,8 +9,9 @@ paragraph keeps its sources, even with a small local model:
 Each [n] becomes a link to the original article when shown, and the numbered sources are listed beside the text.
 Overviews are stored so visitors read them without an LLM call.
 
-Human in the loop: an overview is written only from approved signals and saved as a draft. Visitors see it once an
-admin publishes it, and a published overview is withdrawn if one of the signals it cites is no longer approved.
+Human in the loop: an overview is written from the signals in the feed (every one not rejected) and saved as a
+draft. Visitors see it once an admin publishes it, and an overview is withdrawn if one of the signals it cites is
+rejected.
 """
 
 import json
@@ -88,9 +89,9 @@ def resolve_window(period: str) -> Dict[str, Any]:
 
 
 def _pick_signals(filters: Dict[str, Any]) -> List[Dict[str, Any]]:
-    """Best approved signals of the window, one per story, at most PER_SOURCE per source (all web-search finds count
+    """Best signals of the window still in the feed, one per story, at most PER_SOURCE per source (all web-search finds count
     as one)."""
-    return cap_per_source(get_items(limit=MAX_SOURCES * 4, review_status="approved", sort="score", one_per_story=True,
+    return cap_per_source(get_items(limit=MAX_SOURCES * 4, hide_rejected=True, sort="score", one_per_story=True,
                                     **filters),
                           MAX_SOURCES, PER_SOURCE)
 
@@ -130,8 +131,8 @@ def generate_briefing(
     config: Optional[AppConfig] = None,
     llm: Optional[LLMClient] = None,
 ) -> Optional[Dict[str, Any]]:
-    """Write the overview of a period from its approved signals and store it as a draft. Returns the saved row,
-    or None when there is nothing approved to sum up or the model failed on every section."""
+    """Write the overview of a period from the signals in the feed and store it as a draft. Returns the saved
+    row, or None when there is nothing to sum up or the model failed on every section."""
     period = period if period in BRIEFING_PERIODS else "latest"
     config = config or load_config()
     llm = llm or LLMClient(output_language=config.output_language)
@@ -200,16 +201,16 @@ def _cited_ids(briefing: Dict[str, Any]) -> set:
         return set()
 
 
-def unapproved_sources(briefing: Dict[str, Any]) -> List[int]:
-    """Ids of the signals an overview cites that are not approved (any more)."""
+def rejected_sources(briefing: Dict[str, Any]) -> List[int]:
+    """Ids of the signals an overview cites that were rejected (or are gone) since."""
     return [i for i in _cited_ids(briefing)
-            if not (item := get_item_by_id(i)) or item.get("review_status") != "approved"]
+            if not (item := get_item_by_id(i)) or item.get("review_status") == "rejected"]
 
 
 def publish_briefing(briefing_id: int) -> bool:
-    """Publish a draft. Refused (False) for a withdrawn overview, or one citing a signal that is not approved."""
+    """Publish a draft. Refused (False) for a withdrawn overview, or one citing a rejected signal."""
     briefing = get_briefing(briefing_id)
-    if not briefing or briefing.get("status") == "withdrawn" or unapproved_sources(briefing):
+    if not briefing or briefing.get("status") == "withdrawn" or rejected_sources(briefing):
         return False
     set_briefing_status(briefing_id, "published")
     return True
@@ -220,7 +221,7 @@ def unpublish_briefing(briefing_id: int) -> None:
 
 
 def withdraw_briefings_citing(item_id: int) -> int:
-    """Withdraw published and draft overviews built on a signal that is no longer approved. Returns how many."""
+    """Withdraw published and draft overviews built on a signal that was rejected. Returns how many."""
     withdrawn = 0
     for b in get_briefings(limit=200, published_only=False):
         if b.get("status") == "withdrawn":
@@ -229,7 +230,7 @@ def withdraw_briefings_citing(item_id: int) -> int:
             set_briefing_status(b["id"], "withdrawn")
             withdrawn += 1
     if withdrawn:
-        logger.info(f"Withdrew {withdrawn} overview(s) citing signal {item_id}, which is no longer approved.")
+        logger.info(f"Withdrew {withdrawn} overview(s) citing signal {item_id}, which was rejected.")
     return withdrawn
 
 

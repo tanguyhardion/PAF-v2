@@ -8,6 +8,13 @@
   {% endif %}
 {%- endmacro %}
 
+{# Where a signal happens (geography.py): a country, a region or Global. Older signals have no tag: nothing shown #}
+{% macro place_chip(item) -%}
+  {% if item.geography %}
+  <span class="chip !py-0.5" title="Where it happens"><i data-lucide="map-pin" class="w-3 h-3"></i>{{ item.geography }}</span>
+  {% endif %}
+{%- endmacro %}
+
 {# "Covered by 3 sources" on a feed card, when other sources reported the same story (stories.py). The card shows
    the story's lead; the others are listed in its detail view. Needs `item.coverage` (stories.attach_coverage). #}
 {% macro coverage_chip(item) -%}
@@ -20,19 +27,19 @@
   {% endif %}
 {%- endmacro %}
 
-{# Likes, dislikes and views on a feed or Review card (feedback.py), read-only. Feed cards show card_votes instead
+{# Useful / Not useful votes and views on a Review card (feedback.py), read-only. Feed cards show card_votes instead
    to logged-in users. Nothing is shown while a signal has no feedback. Needs `item.feedback` (feedback.attach_feedback). #}
 {% macro feedback_chip(item) -%}
   {% set fb = item.feedback %}
   {% if fb and (fb.likes or fb.dislikes or fb.views) %}
-  <span class="chip !py-0.5" title="{{ fb.likes }} like{{ '' if fb.likes == 1 else 's' }}, {{ fb.dislikes }} dislike{{ '' if fb.dislikes == 1 else 's' }}, {{ fb.views }} view{{ '' if fb.views == 1 else 's' }}" data-feedback-chip>
-    {% if fb.likes or fb.dislikes %}<i data-lucide="thumbs-up" class="w-3 h-3"></i>{{ fb.likes }}<i data-lucide="thumbs-down" class="w-3 h-3"></i>{{ fb.dislikes }}{% endif %}
+  <span class="chip !py-0.5" title="{% for c in vote_choices %}{{ c.label }}: {{ fb[c.count] }}, {% endfor %}{{ fb.views }} view{{ '' if fb.views == 1 else 's' }}" data-feedback-chip>
+    {% if fb.likes or fb.dislikes %}{% for c in vote_choices %}<i data-lucide="{{ c.icon }}" class="w-3 h-3"></i>{{ fb[c.count] }}{% endfor %}{% endif %}
     {% if fb.views %}<i data-lucide="eye" class="w-3 h-3"></i>{{ fb.views }}{% endif %}
   </span>
   {% endif %}
 {%- endmacro %}
 
-{# Like / dislike buttons at the bottom right of a feed card (partials/item_cards.html). A vote swaps this block
+{# Useful / Not useful buttons (feedback.VOTE_CHOICES) at the bottom right of a feed card (partials/item_cards.html). A vote swaps this block
    (POST /items/<id>/vote with place=card); clicking it never opens the card (static/js/app.js cancels the card's request).
    `oob` refreshes the card from a vote cast in the detail view; `just` ("up" or "down") is the vote just cast,
    whose button plays its animation (.vote-pop in components.css). `readonly` (visitors, the static site) shows the
@@ -41,18 +48,18 @@
   {% set fb = item.feedback %}
   <span id="card-votes-{{ item.id }}" class="inline-flex items-center gap-1.5 ml-auto" data-card-votes{% if oob %} hx-swap-oob="true"{% endif %}>
     {% if fb.views %}<span class="inline-flex items-center gap-1 px-1 text-xs text-fg-4" title="{{ fb.views }} view{{ '' if fb.views == 1 else 's' }}"><i data-lucide="eye" class="w-3.5 h-3.5"></i>{{ fb.views }}</span>{% endif %}
-    {% for key, value, icon, label in [('up', 1, 'thumbs-up', 'Like'), ('down', -1, 'thumbs-down', 'Dislike')] %}
-    {% set on = item.my_vote == value %}
+    {% for c in vote_choices %}
+    {% set on = item.my_vote == c.value %}
     {% if readonly %}
-    <span class="copy-btn vote-btn vote-static vote-{{ key }}" title="{{ fb.likes if value > 0 else fb.dislikes }} {{ label|lower }}{{ '' if (fb.likes if value > 0 else fb.dislikes) == 1 else 's' }}{{ ' · Log in to vote' if login_hint }}">
-      <i data-lucide="{{ icon }}" class="w-4 h-4"></i><span class="vote-n">{{ fb.likes if value > 0 else fb.dislikes }}</span>
+    <span class="copy-btn vote-btn vote-static vote-{{ c.key }}" title="{{ c.label }}: {{ fb[c.count] }}{{ ' · Log in to vote' if login_hint }}">
+      <i data-lucide="{{ c.icon }}" class="w-4 h-4"></i><span class="vote-n">{{ fb[c.count] }}</span>
     </span>
     {% else %}
-    <button type="button" class="copy-btn vote-btn vote-{{ key }}{{ ' vote-pop' if on and just == key }}" aria-pressed="{{ 'true' if on else 'false' }}"
-            hx-post="/items/{{ item.id }}/vote" hx-vals='{"vote": "{{ key }}", "place": "card"}'
+    <button type="button" class="copy-btn vote-btn vote-{{ c.key }}{{ ' vote-pop' if on and just == c.key }}" aria-pressed="{{ 'true' if on else 'false' }}"
+            hx-post="/items/{{ item.id }}/vote" hx-vals='{"vote": "{{ c.key }}", "place": "card"}'
             hx-target="#card-votes-{{ item.id }}" hx-swap="outerHTML"
-            title="{{ ('Take back your ' ~ label|lower) if on else label }}" aria-label="{{ label }}">
-      <i data-lucide="{{ icon }}" class="w-4 h-4"></i><span class="vote-n">{{ fb.likes if value > 0 else fb.dislikes }}</span>
+            title="{{ ('You marked it ' ~ c.label|lower ~ '. Click to take it back') if on else c.label }}" aria-label="{{ c.label }}">
+      <i data-lucide="{{ c.icon }}" class="w-4 h-4"></i><span class="vote-n">{{ fb[c.count] }}</span>
     </button>
     {% endif %}
     {% endfor %}

@@ -5,7 +5,7 @@
 #}
 {% from "partials/score.html" import ring %}
 {% from "macros/dates.html" import published, provenance_chips with context %}
-{% from "macros/signal.html" import rationale, coverage_chip, card_votes %}
+{% from "macros/signal.html" import rationale, coverage_chip, card_votes, place_chip %}
 {% macro source_mark(name) -%}
   {% set idx = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'.find((name or '?')[0]|upper) %}
   <span class="source-mark" style="--h: {{ ((idx if idx >= 0 else 7) * 37 + (name or '')|length * 53) % 360 }}" aria-hidden="true">{{ (name or '?')[0]|upper }}</span>
@@ -15,7 +15,7 @@
    own page. The data-* values let static/js/static-site.js filter and sort the cards without a server. #}
 {% macro card_attrs(item) -%}
   {% if static_export %}data-href="{{ signal_path(item.id) }}"{% else %}hx-get="/items/{{ item.id }}" hx-target="#modal-container" hx-swap="innerHTML"{% endif %}
-  data-card data-theme="{{ item.theme }}" data-industry="{{ item.industry }}" data-score="{{ item.total_score|round|int }}"
+  data-card data-theme="{{ item.theme }}" data-industry="{{ item.industry }}" data-place="{{ item.geography|place_keys }}" data-score="{{ item.total_score|round|int }}"
   data-net="{{ item.feedback.net if item.feedback else 0 }}" data-day="{{ item.ingested_date }}" data-published="{{ item.published_at if item.date_source != 'unknown' }}"
   data-text="{{ [item.title, item.summary, item.source_name, item.theme, item.industry, item.entities or '']|join(' ')|lower }}"
 {%- endmacro %}
@@ -23,14 +23,6 @@
 {# Logged-in users vote right on the card; visitors and the static site see the same buttons, which do nothing #}
 {% macro card_feedback(item) -%}
   {% if item.feedback %}{{ card_votes(item, readonly=static_export or not is_logged_in(request), login_hint=not static_export) }}{% endif %}
-{%- endmacro %}
-
-{# Review status, shown to admins only (rejected signals never reach the feed) #}
-{% macro review_chip(item) -%}
-  {% if is_admin(request) %}
-    {% if item.review_status == 'approved' %}<span class="chip chip-success !py-0.5" title="Approved in review"><i data-lucide="check" class="w-3 h-3"></i>Approved</span>
-    {% else %}<span class="chip !py-0.5" title="Waiting for review">Pending</span>{% endif %}
-  {% endif %}
 {%- endmacro %}
 
 {% set timeline = namespace(day=prev_day) %}
@@ -72,8 +64,8 @@
             <div class="flex flex-wrap items-center gap-2 mt-4">
               <span class="chip chip-brand">{{ item.theme }}</span>
               <span class="chip">{{ item.industry }}</span>
+              {{ place_chip(item) }}
               {{ coverage_chip(item) }}
-              {{ review_chip(item) }}
               {{ card_feedback(item) }}
             </div>
           </div>
@@ -102,8 +94,8 @@
             <div class="flex flex-wrap items-center gap-2 mt-3">
               <span class="chip chip-brand">{{ item.theme }}</span>
               <span class="chip">{{ item.industry }}</span>
+              {{ place_chip(item) }}
               {{ coverage_chip(item) }}
-              {{ review_chip(item) }}
               {{ card_feedback(item) }}
             </div>
           </div>

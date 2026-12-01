@@ -1,11 +1,21 @@
 {% extends "base.html" %}
 
-{# One signal block. It lives in the issue list (submitted with the form) or in the "not included" list. #}
+{# One signal block. It lives in the issue list (submitted with the form) or in the "not included" list.
+   `pick`: "auto" (a top pick) or "manual" (added by hand; at most max_added). `fb`: the signal's live feedback. #}
 {% macro block(item) %}
-  <li class="nl-item card rounded-2xl p-4 space-y-2.5">
+  {% set pick = item.pick or 'auto' %}
+  <li class="nl-item card rounded-2xl p-4 space-y-2.5" data-pick="{{ pick }}"
+      data-text="{{ [item.title, item.summary, item.source, item.theme, item.industry]|join(' ')|lower }}">
     <input type="hidden" name="item_id" value="{{ item.item_id }}">
     <div class="flex items-center gap-2 text-xs text-fg-4">
       <span class="nl-position font-mono font-medium text-fg-3 w-5"></span>
+      <span class="nl-in chip !py-0.5 shrink-0 {{ 'chip-success' if pick == 'auto' }}" title="{{ 'Picked for its views and votes' if pick == 'auto' else 'Added by hand' }}">{{ 'Top pick' if pick == 'auto' else 'Added' }}</span>
+      {% if item.fb %}
+      <span class="inline-flex items-center gap-1.5 shrink-0 font-mono" title="Interest {{ item.interest }}: views, then Useful and Not useful votes">
+        <i data-lucide="eye" class="w-3.5 h-3.5"></i>{{ item.fb.views }}
+        {% for c in vote_choices %}<i data-lucide="{{ c.icon }}" class="w-3.5 h-3.5"></i>{{ item.fb[c.count] }}{% endfor %}
+      </span>
+      {% endif %}
       <span class="truncate">{{ item.source }} · {{ item.theme }} · {{ item.industry }}</span>
       <a href="{{ item.url }}" target="_blank" rel="noopener noreferrer" class="hover:text-fg shrink-0" title="Open the source article" aria-label="Open the source article">
         <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
@@ -14,7 +24,7 @@
         <button type="button" data-act="up" title="Move up" aria-label="Move up" class="nl-in grid place-items-center w-7 h-7 rounded-full text-fg-3 hover:text-fg hover:bg-ink/5"><i data-lucide="arrow-up" class="w-3.5 h-3.5"></i></button>
         <button type="button" data-act="down" title="Move down" aria-label="Move down" class="nl-in grid place-items-center w-7 h-7 rounded-full text-fg-3 hover:text-fg hover:bg-ink/5"><i data-lucide="arrow-down" class="w-3.5 h-3.5"></i></button>
         <button type="button" data-act="remove" class="nl-in h-7 px-2.5 inline-flex items-center gap-1 rounded-full text-xs font-medium text-fg-3 hover:text-fg bg-ink/5 hover:bg-ink/10"><i data-lucide="x" class="w-3.5 h-3.5"></i>Remove</button>
-        <button type="button" data-act="add" class="nl-out h-7 px-2.5 inline-flex items-center gap-1 rounded-full text-xs font-medium bg-brand text-black hover:bg-brand-hover"><i data-lucide="plus" class="w-3.5 h-3.5"></i>Add</button>
+        <button type="button" data-act="add" class="nl-out h-7 px-2.5 inline-flex items-center gap-1 rounded-full text-xs font-medium bg-brand text-black hover:bg-brand-hover disabled:opacity-40 disabled:cursor-not-allowed"><i data-lucide="plus" class="w-3.5 h-3.5"></i>Add</button>
       </span>
     </div>
     <p class="nl-out text-sm font-medium text-fg">{{ item.title }}</p>
@@ -118,7 +128,8 @@
 
       <div class="space-y-2.5">
         <h2 class="text-[13px] font-medium text-fg-3 px-1">In this issue · <span id="nl-count" class="font-mono">{{ items|length }}</span>
-          <span class="font-normal text-fg-4">· grouped by theme in the email and exports, in this order</span></h2>
+          <span class="font-normal text-fg-4">· added by hand <span id="nl-added" class="font-mono" data-max="{{ max_added }}">{{ added }}</span> of {{ max_added }}
+          · grouped by theme in the email and exports, in this order</span></h2>
         <ol id="nl-included" class="space-y-2.5">
           {% for item in items %}{{ block(item) }}{% endfor %}
         </ol>
@@ -138,9 +149,15 @@
 
   {% if editable %}
   <form id="nl-intro-form" method="post" action="/newsletters/{{ issue.id }}/intro" class="hidden"></form>
-  <!-- Approved signals of the period that are not in the issue (outside the form, so not submitted) -->
+  <!-- The period's other signals, most interesting first (outside the form, so not submitted) -->
   <div class="space-y-2.5">
-    <h2 class="text-[13px] font-medium text-fg-3 px-1">Approved, not included · <span id="nl-available-count" class="font-mono">{{ available|length }}</span></h2>
+    <div class="flex flex-wrap items-center justify-between gap-3 px-1">
+      <h2 class="text-[13px] font-medium text-fg-3">Add from the period · <span id="nl-available-count" class="font-mono">{{ available|length }}</span>
+        <span class="font-normal text-fg-4">· most read and useful first</span></h2>
+      <input type="search" id="nl-search" placeholder="Search this period" aria-label="Search the period's signals"
+             class="field h-9 !w-64 !rounded-full">
+    </div>
+    <p id="nl-full" class="text-xs text-fg-4 px-1 hidden">{{ max_added }} signals added by hand already: remove one to add another.</p>
     <ul id="nl-available" class="space-y-2.5">
       {% for item in available %}{{ block(item) }}{% endfor %}
     </ul>

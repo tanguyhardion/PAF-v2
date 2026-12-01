@@ -1,4 +1,5 @@
-"""Review workflow (admin only): approve or reject signals, correct their tags and their story grouping."""
+"""Review (admin only): every collected signal is in the feed; an admin can take one out (reject it, with a
+reason) or put it back, and correct its tags and its story grouping."""
 
 import re
 from typing import Optional
@@ -9,7 +10,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from aidwatch.auth import is_admin, login_redirect, require_admin
 from aidwatch.db import (
     REVIEW_STATUSES,
-    bulk_review_pending,
+    bulk_reject_below,
     get_item_by_id,
     get_items,
     get_review_counts,
@@ -24,27 +25,30 @@ from aidwatch.web.templating import templates
 
 router = APIRouter()
 
-# Bulk actions on the pending queue: value -> label shown in the dropdown
-BULK_ACTIONS = {
-    "reject_below": "Reject pending scoring below",
-    "approve_from": "Approve pending scoring at least",
-}
+# The Review tabs: the signals in the feed (every one not rejected) and the rejected ones
+REVIEW_TABS = {"feed": "In the feed", "rejected": "Rejected"}
+
+
+def tab_counts() -> dict:
+    counts = get_review_counts()
+    return {"feed": counts["pending"] + counts["approved"], "rejected": counts["rejected"]}
 
 
 @router.get("/review", response_class=HTMLResponse)
-async def review_page(request: Request, status: str = Query("pending")):
+async def review_page(request: Request, status: str = Query("feed")):
     if not is_admin(request):
         return login_redirect(request)
-    if status not in REVIEW_STATUSES:
-        status = "pending"
+    if status not in REVIEW_TABS:
+        status = "feed"
+    filters = {"review_status": "rejected"} if status == "rejected" else {"hide_rejected": True}
     return templates.TemplateResponse(
         request=request,
         name="review.html",
         context={
-            "items": attach_feedback(get_items(review_status=status, limit=100)),
-            "counts": get_review_counts(),
+            "items": attach_feedback(get_items(limit=100, sort="newest", **filters)),
+            "counts": tab_counts(),
+            "tabs": REVIEW_TABS,
             "current_status": status,
-            "bulk_actions": BULK_ACTIONS,
             "active_page": "review",
             **tag_options(),
         },
@@ -57,14 +61,16 @@ async def item_review(request: Request, item_id: int, status: str = Form(...), r
     item = get_item_by_id(item_id)
     if status not in REVIEW_STATUSES or not item:
         return HTMLResponse("Invalid item or status.", status_code=400)
+    # Back in the feed is stored as "approved"; "pending" (before the approval step was dropped) means the same
+    status = "approved" if status == "pending" else status
     set_item_review(item_id, status, reason or None)
-    # Published overviews only cite approved signals
-    if item["review_status"] == "approved" and status != "approved":
+    # Overviews never cite a rejected signal
+    if status == "rejected" and item["review_status"] != "rejected":
         withdraw_briefings_citing(item_id)
     response = templates.TemplateResponse(
         request=request,
         name="partials/review_actions.html",
-        context={"item": get_item_by_id(item_id), "oob_counts": get_review_counts(), "chip_apart": bool(chip_apart)},
+        context={"item": get_item_by_id(item_id), "oob_counts": tab_counts(), "chip_apart": bool(chip_apart)},
     )
     # Lets the feed reload its list behind an open detail view
     response.headers["HX-Trigger"] = "review-changed"
@@ -72,14 +78,10 @@ async def item_review(request: Request, item_id: int, status: str = Form(...), r
 
 
 @router.post("/review/bulk", dependencies=[Depends(require_admin)])
-async def review_bulk(action: str = Form(...), threshold: float = Form(...)):
-    """Reject pending signals below a score, or approve those at or above it."""
-    if action == "reject_below":
-        bulk_review_pending("rejected", below=threshold)
-    elif action == "approve_from":
-        bulk_review_pending("approved", at_least=threshold)
-    else:
-        return HTMLResponse("Unknown bulk action.", status_code=400)
+async def review_bulk(threshold: float = Form(...)):
+    """Take every signal scoring below a threshold out of the feed."""
+    for item_id in bulk_reject_below(threshold):
+        withdraw_briefings_citing(item_id)
     return RedirectResponse("/review", status_code=303)
 
 

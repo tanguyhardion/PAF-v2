@@ -1,5 +1,4 @@
 {% extends "base.html" %}
-{% from "macros/controls.html" import dropdown %}
 {% from "partials/score.html" import ring %}
 {% from "macros/signal.html" import rationale, feedback_chip %}
 
@@ -8,28 +7,26 @@
   <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-5">
     <div>
       <h1 class="text-3xl sm:text-4xl font-semibold tracking-[-0.035em] text-fg">Review</h1>
-      <p class="text-[15px] text-fg-3 mt-2">Approve or reject signals and correct their tags. Rejected signals leave the feed.</p>
+      <p class="text-[15px] text-fg-3 mt-2">Every collected signal goes straight to the feed. Reject one to take it out, or correct its tags.</p>
     </div>
     <div class="segmented self-start sm:self-auto" data-pills="review-tabs">
-      {% for status in ['pending', 'approved', 'rejected'] %}
+      {% for status, label in tabs.items() %}
         <a href="/review?status={{ status }}" class="pill" aria-selected="{{ 'true' if status == current_status else 'false' }}"{% if status == current_status %} aria-current="page"{% endif %}>
           {% if status == current_status %}<span class="pill-thumb"></span>{% endif %}
-          <span class="pill-label">{{ status | title }} <span id="review-count-{{ status }}" class="font-mono text-xs text-fg-4">{{ counts[status] }}</span></span>
+          <span class="pill-label">{{ label }} <span id="review-count-{{ status }}" class="font-mono text-xs text-fg-4">{{ counts[status] }}</span></span>
         </a>
       {% endfor %}
     </div>
   </div>
 
-  {% if current_status == 'pending' and items %}
-  <!-- Bulk action on the whole pending queue -->
-  <form method="post" action="/review/bulk" class="flex flex-wrap items-center gap-2 text-[13px] text-fg-3"
-        onsubmit="return confirm('Apply this to every matching pending signal?')">
-    <span>Bulk:</span>
-    {{ dropdown("action", bulk_actions, aria="Bulk action") }}
+  {% if current_status == 'feed' and items %}
+  <!-- Bulk action on the whole feed -->
+  <form method="post" action="/review/bulk" class="flex flex-wrap items-center gap-2 text-[13px] text-fg-3">
+    <span>Reject every signal scoring below</span>
     <input type="number" name="threshold" value="40" min="0" max="100" required aria-label="Score"
            class="field h-10 !w-24 !rounded-full !bg-surface font-mono text-fg">
-    <button type="submit" class="h-10 px-4 inline-flex items-center gap-1.5 rounded-full text-[13px] font-medium text-fg-2 bg-surface hover:bg-surface-hover transition-colors">
-      <i data-lucide="list-checks" class="w-4 h-4"></i>Apply
+    <button type="submit" data-confirm="Reject every signal in the feed scoring below this?" class="h-10 px-4 inline-flex items-center gap-1.5 rounded-full text-[13px] font-medium text-fg-2 bg-surface hover:bg-surface-hover transition-colors">
+      <i data-lucide="x" class="w-4 h-4"></i>Reject
     </button>
   </form>
   {% endif %}
@@ -40,9 +37,8 @@
       <summary class="cursor-pointer inline-flex items-center gap-1.5 hover:text-fg"><i data-lucide="keyboard" class="w-4 h-4"></i>Keyboard shortcuts <kbd class="kbd">?</kbd></summary>
       <dl class="mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 max-w-md">
         <dt><kbd class="kbd">J</kbd> <kbd class="kbd">K</kbd></dt><dd>Next / previous signal</dd>
-        <dt><kbd class="kbd">A</kbd></dt><dd>Approve, then go to the next</dd>
         <dt><kbd class="kbd">R</kbd></dt><dd>Reject: pick a reason with <kbd class="kbd">1</kbd>–<kbd class="kbd">{{ reject_reasons|length - 1 }}</kbd>, then go to the next</dd>
-        <dt><kbd class="kbd">U</kbd></dt><dd>Back to pending</dd>
+        <dt><kbd class="kbd">U</kbd></dt><dd>Put back in the feed</dd>
         <dt><kbd class="kbd">O</kbd></dt><dd>Open the source article</dd>
         <dt><kbd class="kbd">Esc</kbd></dt><dd>Close the reasons menu</dd>
       </dl>
@@ -59,7 +55,7 @@
                   <span class="font-semibold text-fg-2 truncate">{{ item.source_name }}</span>
                   <span class="text-fg-4">·</span>
                   <span class="text-fg-4 font-mono whitespace-nowrap">{{ item.ingested_date }}</span>
-                  {% include "partials/review_status_chip.html" %}
+                  {% with chip_apart = true %}{% include "partials/review_status_chip.html" %}{% endwith %}
                 </div>
                 <h3 class="text-base font-semibold text-fg leading-snug tracking-[-0.015em]">
                   <a href="{{ item.canonical_url }}" target="_blank" rel="noopener noreferrer" class="hover:underline underline-offset-4">{{ item.title }}</a>
@@ -81,16 +77,16 @@
       {% endfor %}
     </div>
     {% if items|length == 100 %}
-      <p class="text-[13px] text-fg-4 text-center">Showing the 100 highest-scoring signals. Review these to see the rest.</p>
+      <p class="text-[13px] text-fg-4 text-center">Showing the 100 newest signals.</p>
     {% endif %}
   {% else %}
     <div class="py-16 px-6 text-center rounded-3xl card">
       <div class="w-14 h-14 rounded-2xl bg-brand/15 text-brand-fg grid place-items-center mx-auto mb-4">
         <i data-lucide="list-checks" class="w-6 h-6"></i>
       </div>
-      <p class="text-base font-semibold text-fg">No {{ current_status }} signals</p>
-      {% if current_status == 'pending' %}
-        <p class="text-sm text-fg-3 mt-1 max-w-sm mx-auto">Everything has been reviewed. New signals arrive with the next run.</p>
+      <p class="text-base font-semibold text-fg">{{ 'No signal in the feed yet' if current_status == 'feed' else 'No rejected signal' }}</p>
+      {% if current_status == 'feed' %}
+        <p class="text-sm text-fg-3 mt-1 max-w-sm mx-auto">New signals arrive with the next run.</p>
       {% endif %}
     </div>
   {% endif %}

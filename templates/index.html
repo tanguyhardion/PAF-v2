@@ -38,6 +38,7 @@
         {{ dropdown("period", periods, filters.period, label="Date") }}
         {{ dropdown("theme", [("all", "All")] + themes | list, filters.theme, label="Theme") }}
         {{ dropdown("industry", [("all", "All")] + industries | list, filters.industry, label="Industry") }}
+        {{ dropdown("place", places, filters.place, label="Place") }}
         {{ dropdown("min_score", score_thresholds, filters.min_score, label="Score") }}
         {{ dropdown("sort", sorts, filters.sort, label="Sort") }}
         {# Writes a cited brief from the signals these filters show (topic_brief.py); a plain post, as it takes a while #}

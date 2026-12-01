@@ -112,7 +112,7 @@
 .copy-btn:hover { color: rgb(var(--fg)); background-color: rgb(var(--ink) / 0.1); }
 .copy-btn[data-copied] { color: rgb(var(--brand-fg)); background-color: rgb(var(--brand) / 0.14); }
 
-/* ── Like / dislike buttons: see partials/feedback.html. A vote you cast is pressed ── */
+/* ── Useful / Not useful buttons: see partials/feedback.html. A vote you cast is pressed ── */
 .vote-btn[aria-pressed="true"] { color: rgb(var(--brand-fg)); background-color: rgb(var(--brand) / 0.14); }
 .vote-btn.vote-down[aria-pressed="true"] { color: rgb(225 29 72); background-color: rgb(244 63 94 / 0.12); }
 .vote-btn .vote-n, [data-feedback] .vote-n { font-variant-numeric: tabular-nums; font-weight: 600; }
@@ -126,8 +126,8 @@
 .vote-static:hover { color: rgb(var(--fg-3)); background-color: rgb(var(--ink) / 0.05); }
 .vote-static svg, .vote-static:hover svg, .vote-static:active svg { transform: none; }
 
-/* A vote just cast (.vote-pop, set by the server on the swapped-in button): a like springs up with a burst of
-   sparks and a ring; a dislike thumps down and shakes, with a smaller burst. The count rolls in from below. */
+/* A vote just cast (.vote-pop, set by the server on the swapped-in button): Useful springs up with a burst of
+   sparks and a ring; Not useful thumps down and shakes, with a smaller burst. The count rolls in from below. */
 .vote-pop svg { animation: vote-like 0.7s cubic-bezier(.34, 1.56, .64, 1); }
 .vote-pop.vote-down svg { animation: vote-dislike 0.6s ease-out; }
 .vote-pop .vote-n { display: inline-block; animation: vote-count 0.35s cubic-bezier(.34, 1.56, .64, 1); }

@@ -1,4 +1,5 @@
-"""Prospect Watch (admin only): prospect pipeline data stays internal, so every page and action needs a login."""
+"""Prospect Watch (admin only): prospect pipeline data stays internal, so every page and action needs a login.
+While the module is hidden (Settings, "Show in the app"), every route here answers 404."""
 
 import csv
 import html
@@ -19,9 +20,10 @@ from aidwatch.db import (
 )
 from aidwatch.prospects import country_name, heat_score
 from aidwatch.scheduler import get_scheduler_status, start_run
+from aidwatch.web.context import require_prospects_shown
 from aidwatch.web.templating import parse_json, templates
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(require_prospects_shown)])
 
 PROPOSAL_STATUSES = ("draft", "approved", "discarded")
 # Where the team stands with a company. No stage recorded reads as the first one

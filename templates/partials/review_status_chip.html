@@ -1,4 +1,5 @@
-{# Review status chip in the top right of a Review page card; refreshed out of band after a status change #}
-{% set status_styles = {'pending': 'chip-warning', 'approved': 'chip-success', 'rejected': 'chip-danger'} %}
+{# Where a signal stands, in the top right of a Review page card and in the detail view: in the feed or rejected.
+   Refreshed out of band after a change (`oob`). #}
+{% set rejected = item.review_status == 'rejected' %}
 <span id="review-status-{{ item.id }}" {% if oob %}hx-swap-oob="true"{% endif %}
-      class="chip shrink-0 ml-auto {{ status_styles.get(item.review_status, '') }}">{{ item.review_status | title }}</span>
+      class="chip shrink-0 {{ 'ml-auto' if chip_apart }} {{ 'chip-danger' if rejected else 'chip-success' }}">{{ 'Rejected' if rejected else 'In the feed' }}</span>

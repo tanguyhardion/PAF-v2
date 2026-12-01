@@ -1,27 +1,27 @@
 {#
-  Like / dislike buttons and the view count of one signal, in its detail view (partials/signal_detail.html).
+  Useful / Not useful buttons (feedback.VOTE_CHOICES) and the view count of one signal, in its detail view (partials/signal_detail.html).
   A vote replaces this block with the new counts (POST /items/<id>/vote). Visitors get a link to log in instead;
   the static site only shows the counts. Needs `item` with `feedback` and `my_vote` (feedback.attach_feedback).
 #}
 {% set fb = item.feedback %}
 <div id="feedback-{{ item.id }}" class="flex flex-wrap items-center gap-2" data-feedback>
   {% if static_export %}
-    <span class="copy-btn" title="Likes"><i data-lucide="thumbs-up" class="w-3.5 h-3.5"></i><span class="vote-n">{{ fb.likes }}</span></span>
-    <span class="copy-btn" title="Dislikes"><i data-lucide="thumbs-down" class="w-3.5 h-3.5"></i><span class="vote-n">{{ fb.dislikes }}</span></span>
+    {% for c in vote_choices %}
+    <span class="copy-btn" title="{{ c.label }}"><i data-lucide="{{ c.icon }}" class="w-3.5 h-3.5"></i><span class="vote-n">{{ fb[c.count] }}</span></span>
+    {% endfor %}
   {% elif is_logged_in(request) %}
-    {% for key, value, icon, label in [('up', 1, 'thumbs-up', 'Like'), ('down', -1, 'thumbs-down', 'Dislike')] %}
-    {% set on = item.my_vote == value %}
-    <button type="button" class="copy-btn vote-btn vote-{{ key }}{{ ' vote-pop' if on and just_voted == key }}" aria-pressed="{{ 'true' if on else 'false' }}"
-            hx-post="/items/{{ item.id }}/vote" hx-vals='{"vote": "{{ key }}"}' hx-target="#feedback-{{ item.id }}" hx-swap="outerHTML"
-            title="{{ ('Take back your ' ~ label|lower) if on else label }}">
-      <i data-lucide="{{ icon }}" class="w-3.5 h-3.5"></i><span>{{ label }}</span>
-      <span class="vote-n">{{ fb.likes if value > 0 else fb.dislikes }}</span>
+    {% for c in vote_choices %}
+    {% set on = item.my_vote == c.value %}
+    <button type="button" class="copy-btn vote-btn vote-{{ c.key }}{{ ' vote-pop' if on and just_voted == c.key }}" aria-pressed="{{ 'true' if on else 'false' }}"
+            hx-post="/items/{{ item.id }}/vote" hx-vals='{"vote": "{{ c.key }}"}' hx-target="#feedback-{{ item.id }}" hx-swap="outerHTML"
+            title="{{ ('You marked it ' ~ c.label|lower ~ '. Click to take it back') if on else c.label }}">
+      <i data-lucide="{{ c.icon }}" class="w-3.5 h-3.5"></i><span>{{ c.label }}</span>
+      <span class="vote-n">{{ fb[c.count] }}</span>
     </button>
     {% endfor %}
   {% else %}
-    <a href="/login?next={{ signal_path(item.id) | urlencode }}" class="copy-btn" title="Log in to like or dislike this signal">
-      <i data-lucide="thumbs-up" class="w-3.5 h-3.5"></i><span class="vote-n">{{ fb.likes }}</span>
-      <i data-lucide="thumbs-down" class="w-3.5 h-3.5 ml-1"></i><span class="vote-n">{{ fb.dislikes }}</span>
+    <a href="/login?next={{ signal_path(item.id) | urlencode }}" class="copy-btn" title="Log in to mark this signal useful or not">
+      {% for c in vote_choices %}<i data-lucide="{{ c.icon }}" class="w-3.5 h-3.5{{ ' ml-1' if not loop.first }}"></i><span class="vote-n">{{ fb[c.count] }}</span>{% endfor %}
       <span class="text-fg-4">· Log in to vote</span>
     </a>
   {% endif %}
@@ -29,6 +29,6 @@
     <i data-lucide="eye" class="w-3.5 h-3.5"></i>{{ fb.views }} view{{ '' if fb.views == 1 else 's' }}
   </span>
   {% if fb.approval is not none %}
-  <span class="text-xs text-fg-4" title="Share of likes among votes">· {{ fb.approval }}% liked</span>
+  <span class="text-xs text-fg-4" title="Share of Useful among votes">· {{ fb.approval }}% found it useful</span>
   {% endif %}
 </div>

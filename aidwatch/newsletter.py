@@ -1,4 +1,10 @@
-"""Newsletter issues: composed by an admin from approved signals, then exported as Markdown or HTML.
+"""Newsletter issues ("campaign generator"): an issue starts with the period's top picks, the signals the team
+read and found most useful (interest_score), and an admin may add a few more by hand, remove picks, reorder and
+reword. Then it is exported as Markdown or HTML, or emailed with links back to the app.
+
+- **Top picks:** TOP_CHOICES signals (5 by default), ranked by interest; a signal more readers found Not useful
+  than Useful is never picked. Each entry records `pick`: "auto" (top pick) or "manual" (added by hand).
+- **Added by hand:** at most MAX_ADDED, chosen among the period's other signals.
 
 Signals are grouped by theme in the exports, in the order the admin set: a theme comes where its first signal is.
 The introduction can be drafted from the published Overview that covers the issue's period.
@@ -21,13 +27,45 @@ from aidwatch.citations import CITE_RE
 # draft: editable. final: read-only, can be sent or reopened. sent: emailed, kept as a record.
 ISSUE_STATUSES = ("draft", "final", "sent")
 
+TOP_CHOICES = (3, 4, 5)   # how many top picks a new issue starts with
+DEFAULT_TOP = 5
+MAX_ADDED = 3             # signals an admin may add by hand on top of the picks
+PICKS = ("auto", "manual")
+# Interest of a signal: one point per reader who opened it, two per Useful vote, minus two per Not useful vote
+VIEW_POINTS, VOTE_POINTS = 1, 2
+
+
+def interest_score(feedback: Dict[str, int]) -> int:
+    """How much the team engaged with a signal (feedback.summarise counts)."""
+    fb = feedback or {}
+    return (VIEW_POINTS * fb.get("views", 0)
+            + VOTE_POINTS * (fb.get("likes", 0) - fb.get("dislikes", 0)))
+
+
+def rank_by_interest(items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Signals (with `feedback`, see feedback.attach_feedback) most interesting first, the AI score breaking ties."""
+    return sorted(items, key=lambda i: (-interest_score(i.get("feedback")), -float(i.get("total_score") or 0),
+                                        -int(i["id"])))
+
+
+def top_picks(items: List[Dict[str, Any]], count: int = DEFAULT_TOP) -> List[Dict[str, Any]]:
+    """The `count` most interesting signals, leaving out any that more readers found Not useful than Useful."""
+    welcome = [i for i in items if (i.get("feedback") or {}).get("net", 0) >= 0]
+    return rank_by_interest(welcome)[:max(0, count)]
+
+
+def added_count(entries: List[Dict[str, Any]]) -> int:
+    """Signals of an issue added by hand. Entries from before the picks existed count as picks."""
+    return sum(1 for e in entries if e.get("pick") == "manual")
+
 _EMAIL_RE = re.compile(r"^[^@\s<>,;]+@[^@\s<>,;]+\.[^@\s<>,;]+$")
 
 
-def snapshot_item(item: Dict[str, Any]) -> Dict[str, Any]:
-    """The fields of a signal that an issue keeps."""
+def snapshot_item(item: Dict[str, Any], pick: str = "auto") -> Dict[str, Any]:
+    """The fields of a signal that an issue keeps, and how it got in (PICKS)."""
     return {
         "item_id": item["id"],
+        "pick": pick if pick in PICKS else "auto",
         "title": item["title"],
         "summary": item["summary"],
         "url": item["canonical_url"],
@@ -69,7 +107,12 @@ def overview_intro(overview: Optional[Dict[str, Any]]) -> str:
     return " ".join(CITE_RE.sub("", text).split()).replace(" .", ".").replace(" ,", ",")
 
 
-def render_markdown(issue: Dict[str, Any]) -> str:
+def signal_link(app_url: str, item: Dict[str, Any]) -> str:
+    """The signal's page in the app, or "" when the app's address is unknown."""
+    return f"{app_url.rstrip('/')}/signal/{item['item_id']}" if app_url else ""
+
+
+def render_markdown(issue: Dict[str, Any], app_url: str = "") -> str:
     lines = [f"# {issue['title']}", ""]
     if issue.get("intro", "").strip():
         lines += [issue["intro"].strip(), ""]
@@ -83,7 +126,11 @@ def render_markdown(issue: Dict[str, Any]) -> str:
                 item["summary"],
                 "",
             ]
-    lines.append(f"_Signals from {issue['date_from']} to {issue['date_to']}, reviewed before publication._")
+            if app_url:
+                lines += [f"[Read in AI & Data Watch]({signal_link(app_url, item)})", ""]
+    lines.append(f"_Signals from {issue['date_from']} to {issue['date_to']}: what the team read and found useful._")
+    if app_url:
+        lines.append(f"_More in AI & Data Watch: {app_url.rstrip('/')}/feed_")
     return "\n".join(lines) + "\n"
 
 
@@ -137,7 +184,8 @@ def mail_configured() -> bool:
         return False
 
 
-def build_message(issue: Dict[str, Any], html: str, sender: str, recipient: str, subject_prefix: str = "") -> EmailMessage:
+def build_message(issue: Dict[str, Any], html: str, sender: str, recipient: str, subject_prefix: str = "",
+                  app_url: str = "") -> EmailMessage:
     """HTML email with the Markdown version as plain-text fallback."""
     msg = EmailMessage()
     msg["Subject"] = subject_prefix + " ".join(issue["title"].split())
@@ -145,12 +193,13 @@ def build_message(issue: Dict[str, Any], html: str, sender: str, recipient: str,
     msg["To"] = recipient
     msg["Date"] = formatdate(localtime=True)
     msg["Message-ID"] = make_msgid(domain=parseaddr(sender)[1].rpartition("@")[2] or None)
-    msg.set_content(render_markdown(issue))
+    msg.set_content(render_markdown(issue, app_url))
     msg.add_alternative(html, subtype="html")
     return msg
 
 
-def send_issue(issue: Dict[str, Any], html: str, recipients: List[str], subject_prefix: str = "") -> Tuple[List[str], Dict[str, str]]:
+def send_issue(issue: Dict[str, Any], html: str, recipients: List[str], subject_prefix: str = "",
+               app_url: str = "") -> Tuple[List[str], Dict[str, str]]:
     """Send one message per recipient, so addresses are not shared. Returns (delivered, {address: error})."""
     if not recipients:
         raise MailError("No recipient. Add recipients in Settings.")
@@ -166,7 +215,7 @@ def send_issue(issue: Dict[str, Any], html: str, recipients: List[str], subject_
                 smtp.login(cfg["user"], cfg["password"])
             for recipient in recipients:
                 try:
-                    smtp.send_message(build_message(issue, html, cfg["sender"], recipient, subject_prefix))
+                    smtp.send_message(build_message(issue, html, cfg["sender"], recipient, subject_prefix, app_url))
                     delivered.append(recipient)
                 except smtplib.SMTPServerDisconnected:
                     raise

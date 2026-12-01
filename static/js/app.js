@@ -138,7 +138,7 @@
     if (btn && !window.confirm(btn.dataset.confirm)) e.preventDefault();
   }, true);
 
-  /* ── Cards with their own buttons: a click on [data-card-votes] (the like / dislike buttons on a feed card) votes
+  /* ── Cards with their own buttons: a click on [data-card-votes] (the Useful / Not useful buttons on a feed card) votes
      without opening the card. Cancelled here rather than with an hx-trigger filter, which needs eval. ── */
 
   document.body.addEventListener('htmx:confirm', (e) => {

@@ -99,7 +99,7 @@ def load_demo(db_path: str, admin: bool = False) -> None:
     os.environ["DATABASE_PATH"] = db_path
     from aidwatch.citations import source_entry
     from aidwatch.static_demo import score_breakdown
-    from aidwatch.db import get_item_by_id, init_db, insert_item, save_briefing, set_item_review
+    from aidwatch.db import get_item_by_id, init_db, insert_item, save_briefing
 
     init_db(db_path)
     now = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0)
@@ -115,7 +115,6 @@ def load_demo(db_path: str, admin: bool = False) -> None:
             "raw_text": "", "created_at": when.isoformat(), "date_source": "feed", "found_at": when.isoformat(),
             "relevance_rationale": why, "entities": json.dumps(entities) if entities else None,
         }, db_path)
-        set_item_review(item_id, "approved")
         ids.append(item_id)
     cited = [get_item_by_id(i) for i in ids[:6]]
     save_briefing({
@@ -138,9 +137,9 @@ def page_file(path: str) -> str:
     overview_id = query.get("id")
     if parts.path in ("/", "/overview") and overview_id:
         return f"overview/{overview_id[0]}/index.html"
-    # Review tabs: "/review?status=approved" -> review/approved/index.html (pending is the Review page itself)
-    status = (query.get("status") or ["pending"])[0]
-    if parts.path == "/review" and status != "pending":
+    # Review tabs: "/review?status=rejected" -> review/rejected/index.html (the feed tab is the Review page itself)
+    status = (query.get("status") or ["feed"])[0]
+    if parts.path == "/review" and status != "feed":
         return f"review/{status}/index.html"
     clean = parts.path.strip("/")
     return f"{clean}/index.html" if clean else "index.html"
@@ -226,14 +225,16 @@ def _render(out: str, base: str, site_url: str, db: Optional[str], work: str, ad
     from aidwatch import main
     from aidwatch.db import get_briefings, get_items, get_newsletters, get_prospects, init_db
     from aidwatch.web.routes import feed
+    from aidwatch.web.context import prospects_shown
     from aidwatch.web.templating import templates
 
     init_db(db)
     templates.env.globals["static_export"] = True
     templates.env.globals["static_built"] = datetime.now(timezone.utc).strftime("%d %b %Y")
+    shown = prospects_shown()   # the Prospect Watch module (Settings, "Show in the app")
     templates.env.globals["static_note"] = (
-        ("Read-only preview with sample data: real articles from November 2026; the companies in Prospects are "
-          "fictional, each modelled on a real event." if sample
+        ("Read-only preview with sample data: real articles from November 2026"
+         + ("; the companies in Prospects are fictional, each modelled on a real event." if shown else ".") if sample
          else "Read-only snapshot. Log in to the app to review, run and write briefs." if not demo
          else "Read-only preview with fictional demo data.")
         + (" Shown as an admin sees it; nothing can be changed here." if admin else ""))
@@ -255,9 +256,9 @@ def _render(out: str, base: str, site_url: str, db: Optional[str], work: str, ad
     signals = get_items(limit=100000, hide_rejected=not admin)
     pages += [f"/signal/{i['id']}" for i in signals]
     if admin:
-        pages += ["/review", "/review?status=approved", "/review?status=rejected", "/prospects", "/newsletters",
-                  "/runs", "/settings"]
-        pages += [f"/prospects/company/{p['company_key']}" for p in get_prospects()]
+        pages += ["/review", "/review?status=rejected", "/newsletters", "/runs", "/settings"]
+        if shown:
+            pages += ["/prospects"] + [f"/prospects/company/{p['company_key']}" for p in get_prospects()]
         pages += [f"/newsletters/{n['id']}" for n in get_newsletters()]
 
     root = Path(out)

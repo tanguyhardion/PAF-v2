@@ -204,13 +204,15 @@ def get_items(
     hide_rejected: bool = False,
     sort: str = "score",
     one_per_story: bool = False,
+    places: Optional[List[str]] = None,
 ) -> List[Dict[str, Any]]:
     """review_status keeps one status; hide_rejected drops rejected signals (the public feed).
     sort is one of ITEM_SORTS: best score first (default), newest or oldest publication first.
-    one_per_story keeps only the lead of each story among the signals the filters keep (stories.py)."""
+    one_per_story keeps only the lead of each story among the signals the filters keep (stories.py).
+    places keeps the signals tagged with one of these places (geography.places_for)."""
     return get_backend(db_path).get_items(
         query, theme, industry, date, min_score, limit, offset, date_from, review_status, hide_rejected,
-        sort if sort in ITEM_SORTS else "score", one_per_story,
+        sort if sort in ITEM_SORTS else "score", one_per_story, places,
     )
 
 
@@ -224,18 +226,24 @@ def get_item_stats(
     review_status: Optional[str] = None,
     hide_rejected: bool = False,
     one_per_story: bool = False,
+    places: Optional[List[str]] = None,
     **_ignored: Any,
 ) -> Dict[str, Any]:
     """For the same filters as get_items: {"total", "top" (scoring 80+), "first_published", "last_published"}.
     Paging and sort arguments are accepted and ignored, so callers can pass one set of filters to both."""
     stats = get_backend().get_item_stats(query, theme, industry, date, min_score, date_from, review_status, hide_rejected,
-                                         one_per_story)
+                                         one_per_story, places)
     stats = dict(stats or {})
     return {**stats, "total": int(stats.get("total") or 0), "top": int(stats.get("top") or 0)}
 
 
+def get_geographies() -> List[str]:
+    """Every place signals are tagged with (geography.py), for the Place filter."""
+    return get_backend().get_geographies()
+
+
 def set_item_review(item_id: int, status: str, reason: Optional[str] = None) -> None:
-    """Approve, reject or send a signal back to pending. A rejection keeps its reason (REJECT_REASONS key,
+    """Reject a signal, or put it back in the feed ("approved"). A rejection keeps its reason (REJECT_REASONS key,
     "other" when none or an unknown one is given); other statuses clear it."""
     if status not in REVIEW_STATUSES:
         raise ValueError(f"Unknown review status: {status}")
@@ -257,16 +265,14 @@ def get_review_counts() -> Dict[str, int]:
     return get_backend().get_review_counts()
 
 
-def bulk_review_pending(status: str, below: Optional[float] = None, at_least: Optional[float] = None) -> List[str]:
-    """Approve or reject every pending signal in a score range. Returns the ingestion dates touched."""
-    if status not in ("approved", "rejected"):
-        raise ValueError(f"Unknown bulk review status: {status}")
-    return get_backend().bulk_review_pending(status, datetime.now().isoformat(), below, at_least)
+def bulk_reject_below(below: float) -> List[int]:
+    """Reject every signal in the feed scoring below `below`. Returns their ids."""
+    return get_backend().bulk_reject_below(datetime.now().isoformat(), below)
 
 
-def get_approved_items(date_from: str, date_to: str) -> List[Dict[str, Any]]:
-    """Approved signals ingested in a date range (inclusive), best score first."""
-    return get_backend().get_approved_items(date_from, date_to)
+def get_feed_items(date_from: str, date_to: str) -> List[Dict[str, Any]]:
+    """Signals in the feed (every one not rejected) ingested in a date range (inclusive), best score first."""
+    return get_backend().get_feed_items(date_from, date_to)
 
 
 # ── Stories (the same news covered by several sources, see stories.py) ──────

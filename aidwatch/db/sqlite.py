@@ -131,13 +131,13 @@ class SQLiteBackend(_Backend):
                     summary, theme, industry, tier_score, relevance_score, recency_score,
                     total_score, score_breakdown_json, raw_text, created_at,
                     date_source, found_at, found_via,
-                    relevance_rationale, client_implication, eminence_angle, content_type, entities
+                    relevance_rationale, client_implication, eminence_angle, content_type, entities, geography
                 ) VALUES (
                     :canonical_url, :title, :source_name, :published_at, :ingested_date,
                     :summary, :theme, :industry, :tier_score, :relevance_score, :recency_score,
                     :total_score, :score_breakdown_json, :raw_text, :created_at,
                     :date_source, :found_at, :found_via,
-                    :relevance_rationale, :client_implication, :eminence_angle, :content_type, :entities
+                    :relevance_rationale, :client_implication, :eminence_angle, :content_type, :entities, :geography
                 )
             """, item_data)
             item_id = c.lastrowid
@@ -149,7 +149,8 @@ class SQLiteBackend(_Backend):
         finally:
             conn.close()
 
-    def _item_where(self, query, theme, industry, date, min_score, date_from, review_status, hide_rejected):
+    def _item_where(self, query, theme, industry, date, min_score, date_from, review_status, hide_rejected,
+                    places=None):
         """The WHERE clause and its parameters for a feed filter, shared by get_items and get_item_stats."""
         conditions: List[str] = []
         params: List[Any] = []
@@ -179,6 +180,10 @@ class SQLiteBackend(_Backend):
             params.append(review_status)
         elif hide_rejected:
             conditions.append("items.review_status != 'rejected'")
+        if places:
+            # The Place filter: a region with its countries, a country, or Global (geography.places_for)
+            conditions.append(f"items.geography IN ({', '.join('?' for _ in places)})")
+            params.extend(places)
 
         return (f"WHERE {' AND '.join(conditions)}" if conditions else ""), params
 
@@ -196,8 +201,10 @@ class SQLiteBackend(_Backend):
         hide_rejected: bool = False,
         sort: str = "score",
         one_per_story: bool = False,
+        places: Optional[List[str]] = None,
     ) -> List[Dict[str, Any]]:
-        where, params = self._item_where(query, theme, industry, date, min_score, date_from, review_status, hide_rejected)
+        where, params = self._item_where(query, theme, industry, date, min_score, date_from, review_status, hide_rejected,
+                                         places)
         sql = f"""
             SELECT * FROM {items_source(where, one_per_story)}
             ORDER BY {ITEM_SORTS.get(sort, ITEM_SORTS["score"])}
@@ -206,8 +213,9 @@ class SQLiteBackend(_Backend):
         return self._query(sql, (*params, limit, offset))
 
     def get_item_stats(self, query, theme, industry, date, min_score, date_from, review_status, hide_rejected,
-                       one_per_story=False) -> Dict[str, Any]:
-        where, params = self._item_where(query, theme, industry, date, min_score, date_from, review_status, hide_rejected)
+                       one_per_story=False, places=None) -> Dict[str, Any]:
+        where, params = self._item_where(query, theme, industry, date, min_score, date_from, review_status, hide_rejected,
+                                         places)
         return self._query(f"SELECT {ITEM_STATS_COLUMNS} FROM {items_source(where, one_per_story)}", tuple(params), "one")
 
     def get_latest_item_date(self) -> Optional[str]:

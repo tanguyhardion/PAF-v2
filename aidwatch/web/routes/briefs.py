@@ -35,10 +35,11 @@ def write_brief(
     min_score: Optional[str] = Form(None),
     sort: Optional[str] = Form(None),
     date: Optional[str] = Form(None),
+    place: Optional[str] = Form(None),
     rewrite: Optional[str] = Form(None),
 ):
     # A plain (sync) route: FastAPI runs it in a worker thread, so the slow LLM call does not block other pages
-    filters = feed_filters(query, theme, industry, period, min_score, sort, date)
+    filters = feed_filters(query, theme, industry, period, min_score, sort, date, place)
     admin = is_admin(request)
     if not _writing.acquire(blocking=False):
         return _back_to_feed(filters, "busy")

@@ -60,13 +60,15 @@ STORY_FIELDS = ("id, title, summary, entities, source_name, canonical_url, publi
                 "review_status, story_id, tier_score, total_score")
 
 # Analysis fields added for proposals; older items have NULL
-ITEM_ANALYSIS_FIELDS = ("relevance_rationale", "client_implication", "eminence_angle", "content_type", "entities")
+ITEM_ANALYSIS_FIELDS = ("relevance_rationale", "client_implication", "eminence_angle", "content_type", "entities",
+                        "geography")
 
 # Columns that may be missing from older databases, added by _Backend.init_added_columns
 ADDED_COLUMNS = {
     # Where the publication date came from (parser.DATE_SOURCES), when the item was found, the search that found it;
     # then the analysis for proposals: why it scored as it did, what it means for clients, a point of view to
-    # publish, the kind of item (llm.base.CONTENT_TYPES) and the organisations it is about (JSON list);
+    # publish, the kind of item (llm.base.CONTENT_TYPES), the organisations it is about (JSON list) and where it
+    # happens (geography.py: a country, a region or "Global");
     # then why a reviewer rejected it (REJECT_REASONS key, NULL when not rejected); last, the story it belongs to
     # when other sources covered the same news (stories.py; NULL when it stands alone)
     "items": ("date_source", "found_at", "found_via", *ITEM_ANALYSIS_FIELDS, "reject_reason", "story_id"),
@@ -107,11 +109,17 @@ class _Backend(ABC):
         hide_rejected: bool = False,
         sort: str = "score",
         one_per_story: bool = False,
+        places: Optional[List[str]] = None,
     ) -> List[Dict[str, Any]]: ...
 
     @abstractmethod
     def get_item_stats(self, query, theme, industry, date, min_score, date_from, review_status,
-                       hide_rejected, one_per_story=False) -> Dict[str, Any]: ...
+                       hide_rejected, one_per_story=False, places=None) -> Dict[str, Any]: ...
+
+    def get_geographies(self) -> List[str]:
+        """Every place signals are tagged with."""
+        return [r["geography"] for r in self._query(
+            "SELECT DISTINCT geography FROM items WHERE geography IS NOT NULL AND geography <> ''")]
 
     @abstractmethod
     def get_latest_item_date(self) -> Optional[str]: ...
@@ -174,24 +182,17 @@ class _Backend(ABC):
             (theme, industry, item_id), "none",
         )
 
-    def bulk_review_pending(self, status: str, reviewed_at: str, below: Optional[float], at_least: Optional[float]) -> List[str]:
-        """Set every pending signal in the score range to `status`. Returns the ingestion dates touched."""
-        where, params = "review_status = 'pending'", []
-        if below is not None:
-            where += " AND total_score < ?"
-            params.append(below)
-        if at_least is not None:
-            where += " AND total_score >= ?"
-            params.append(at_least)
-        dates = [r["ingested_date"] for r in self._query(f"SELECT DISTINCT ingested_date FROM items WHERE {where}", tuple(params))]
-        reason = BULK_REJECT_REASON if status == "rejected" else None
-        self._query(f"UPDATE items SET review_status = ?, reviewed_at = ?, reject_reason = ? WHERE {where}",
-                    (status, reviewed_at, reason, *params), "none")
-        return [str(d) for d in dates]
+    def bulk_reject_below(self, reviewed_at: str, below: float) -> List[str]:
+        """Reject every signal in the feed scoring below `below`. Returns their ids."""
+        where, params = "review_status <> 'rejected' AND total_score < ?", (below,)
+        ids = [int(r["id"]) for r in self._query(f"SELECT id FROM items WHERE {where}", params)]
+        self._query(f"UPDATE items SET review_status = 'rejected', reviewed_at = ?, reject_reason = ? WHERE {where}",
+                    (reviewed_at, BULK_REJECT_REASON, *params), "none")
+        return ids
 
-    def get_approved_items(self, date_from: str, date_to: str) -> List[Dict[str, Any]]:
+    def get_feed_items(self, date_from: str, date_to: str) -> List[Dict[str, Any]]:
         return self._query(
-            "SELECT * FROM items WHERE review_status = 'approved' AND ingested_date >= ? AND ingested_date <= ? "
+            "SELECT * FROM items WHERE review_status <> 'rejected' AND ingested_date >= ? AND ingested_date <= ? "
             "ORDER BY total_score DESC, id DESC",
             (date_from, date_to),
         )

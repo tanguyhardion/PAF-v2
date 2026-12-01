@@ -124,6 +124,7 @@ def config_from_form(form: FormData) -> AppConfig:
         ),
         newsletter=NewsletterConfig(recipients=parse_recipients(form.get("newsletter_recipients", ""))),
         demo_database=form.get("demo_database") == "1",
+        show_prospects=form.get("show_prospects") == "1",
     )
 
 

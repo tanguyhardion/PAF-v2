@@ -140,6 +140,9 @@ class AppConfig(BaseModel):
     newsletter: NewsletterConfig = Field(default_factory=NewsletterConfig)
     # Show the committed sample database (demo/demo.db) instead of the real one; runs keep using the real one
     demo_database: bool = False
+    # Show the Prospect Watch module (its page, menu entries and Run now choices). Off: hidden everywhere in the app
+    # and the static site, while the daily run still follows prospects.enabled
+    show_prospects: bool = False
 
 def load_config(config_path: Optional[str] = None) -> AppConfig:
     if not config_path:

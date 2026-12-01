@@ -14,6 +14,9 @@ def run_tests():
     assert len(cfg.sources.rss) > 0, "RSS sources should be populated"
     print("✔ Config loaded successfully.")
 
+    # The page tests run with every module shown, from a copy of config.yaml (the real file is never written)
+    show_modules_in_test_config()
+
     # 2. Canonical URL & Date Parser Test
     from aidwatch.parser import canonicalize_url, is_older_than
     test_url = "https://example.com/article?utm_source=twitter&utm_medium=social&id=123#comments"
@@ -110,11 +113,20 @@ def run_tests():
     # 11b. Likes, dislikes and views; the user login
     test_feedback(dummy_item)
 
+    # 11c. Newsletter: top picks by interest, a few added by hand, links back to the app
+    test_newsletter_picks(dummy_item)
+
+    # 11d. Where a signal happens: a country, a region or Global; the feed's Place filter
+    test_geography(dummy_item)
+
     # 12. Deployment hardening
     test_security(dummy_item)
 
     # 12. Static copy of the visitor pages (GitHub Pages), last: it switches the app to its own database
     test_static_site()
+
+    # 13. Prospect Watch hidden (the default): no page, menu entry, Run now choice or static page
+    test_hidden_prospects()
 
     # Clean up test db
     for suffix in ("", "-wal", "-shm"):
@@ -122,6 +134,76 @@ def run_tests():
             os.remove(test_db + suffix)
 
     print("\nAll component tests passed successfully!")
+
+def set_test_config(**values):
+    """Write values into the test copy of config.yaml (CONFIG_PATH)."""
+    import yaml
+    path = os.environ["CONFIG_PATH"]
+    with open(path, encoding="utf-8") as f:
+        data = yaml.safe_load(f) or {}
+    data.update(values)
+    with open(path, "w", encoding="utf-8") as f:
+        yaml.safe_dump(data, f, allow_unicode=True, sort_keys=False)
+
+
+def show_modules_in_test_config():
+    import shutil
+    import tempfile
+    path = os.path.join(tempfile.mkdtemp(), "config.yaml")
+    shutil.copy("config.yaml", path)
+    os.environ["CONFIG_PATH"] = path
+    set_test_config(show_prospects=True)
+
+
+def test_hidden_prospects():
+    """Prospect Watch hidden in Settings: its pages answer 404 and nothing in the app or the static site leads to
+    them; its settings stay in the Settings form, so saving the page keeps them."""
+    import re
+    import tempfile
+    from pathlib import Path
+    from fastapi.testclient import TestClient
+    from aidwatch import main, static_site
+    from aidwatch.config import AppConfig, load_config
+    from aidwatch.web.routes.settings import config_from_form
+
+    from aidwatch.db import init_db
+    init_db("test_aidwatch.db")   # the static site test before this one left the app on its own database
+    assert AppConfig().show_prospects is False, "hidden unless switched on"
+    set_test_config(show_prospects=False)
+    saved_env = {k: os.environ.get(k) for k in ("ADMIN_USERNAME", "ADMIN_PASSWORD")}
+    os.environ["ADMIN_USERNAME"], os.environ["ADMIN_PASSWORD"] = "admin", "a-much-longer-passphrase"
+    try:
+        client = TestClient(main.app, base_url="http://testserver")
+        client.post("/login", data={"username": "admin", "password": "a-much-longer-passphrase"},
+                    headers={"origin": "http://testserver"})
+        page = client.get("/runs").text
+        assert 'href="/prospects"' not in page and "/review" in page, "no menu entry"
+        assert "Prospect Watch only" not in page and 'value="news"' in page and 'value="both"' not in page
+        for path in ("/prospects", "/prospects.csv", "/prospects/company/acme"):
+            assert client.get(path, follow_redirects=False).status_code == 404, path
+        assert client.post("/prospects/run", headers={"origin": "http://testserver"}).status_code == 404
+        settings = client.get("/settings").text
+        assert re.search(r'name="show_prospects" value="1"\s*>', settings), "the switch is off"
+        assert "Hidden from the app" in settings and 'name="prospects_countries"' in settings, "settings kept"
+        # Saving Settings with the box ticked shows the module again
+        from starlette.datastructures import FormData
+        assert config_from_form(FormData([("show_prospects", "1")])).show_prospects
+        assert not config_from_form(FormData([])).show_prospects
+
+        # The static site saves no Prospects page and links to none
+        out = Path(tempfile.mkdtemp()) / "site"
+        static_site.build(str(out), "/PAF-v2/", "https://example.github.io/PAF-v2/")
+        assert not (out / "prospects").exists()
+        assert "/prospects" not in (out / "runs" / "index.html").read_text(encoding="utf-8")
+        assert "companies in Prospects" not in (out / "index.html").read_text(encoding="utf-8")
+    finally:
+        set_test_config(show_prospects=True)
+        for key, value in saved_env.items():
+            os.environ.pop(key, None)
+            if value is not None:
+                os.environ[key] = value
+    print("✔ Prospect Watch hidden verified (no page, menu entry, Run now choice or static page; settings kept).")
+
 
 def test_review(dummy_item, item_id, test_db):
     from aidwatch.db import (
@@ -165,14 +247,14 @@ def test_review(dummy_item, item_id, test_db):
     assert get_item_by_id(item_id)["ai_theme"] == dummy_item["theme"], "The AI's first tags are kept"
     print("✔ Review workflow verified (approve, reject, undo, manual tags).")
 
-    # Bulk review only touches pending signals in the score range
-    from aidwatch.db import bulk_review_pending
+    # The bulk action takes every signal of the feed below a score out of it, and nothing else
+    from aidwatch.db import bulk_reject_below
     low_id = insert_item({**dummy_item, "canonical_url": "https://example.com/low", "title": "Minor note", "total_score": 20.0}, test_db)
-    assert bulk_review_pending("rejected", below=40) == [today]
+    assert bulk_reject_below(40) == [low_id]
     assert get_item_by_id(low_id)["review_status"] == "rejected"
     assert get_item_by_id(other_id)["review_status"] == "pending"
-    assert bulk_review_pending("approved", at_least=40) == [today]
-    assert get_review_counts() == {"pending": 0, "approved": 2, "rejected": 1}
+    assert bulk_reject_below(40) == []
+    assert get_review_counts() == {"pending": 1, "approved": 1, "rejected": 1}
 
     # A rejection keeps its reason; an unknown one becomes "other", and any other status clears it
     set_item_review(other_id, "rejected", "duplicate")
@@ -190,14 +272,15 @@ def test_review(dummy_item, item_id, test_db):
 def test_newsletter(item_id, other_id, today):
     import json
     from aidwatch.db import (
-        create_newsletter, delete_newsletter, get_approved_items, get_item_by_id,
+        create_newsletter, delete_newsletter, get_feed_items, get_item_by_id,
         get_newsletter, get_newsletters, set_newsletter_status, update_newsletter,
     )
     from aidwatch.newsletter import issue_items, render_markdown, snapshot_item
 
-    approved = get_approved_items(today, today)
+    # Every signal in the feed, whether an admin looked at it or not (the rejected one is left out)
+    approved = get_feed_items(today, today)
     assert {i["id"] for i in approved} == {item_id, other_id}
-    assert get_approved_items("2000-01-01", "2000-01-02") == []
+    assert get_feed_items("2000-01-01", "2000-01-02") == []
 
     issue_id = create_newsletter("Weekly watch", today, today, json.dumps([snapshot_item(i) for i in approved]))
     issue = get_newsletter(issue_id)
@@ -512,7 +595,7 @@ def test_briefing(cfg):
     assert saved and saved["id"] and "[1]" in fake.seen[0]["signals"]
     assert saved["title"] == "Agents everywhere" and saved["llm_model"] == "fake/model"
     assert saved["body"].startswith("## Agents\n\nAn agent shipped [1].") and "###" not in saved["body"]
-    # Written from approved signals only, and saved as a draft that visitors do not see
+    # Written from the feed's signals (never a rejected one), and saved as a draft that visitors do not see
     from aidwatch.briefing import publish_briefing, withdraw_briefings_citing
     from aidwatch.db import get_item_by_id
     stored = get_latest_briefing(published_only=False)
@@ -521,7 +604,7 @@ def test_briefing(cfg):
     assert (get_latest_briefing() or {}).get("id") != saved["id"]
     shown = render_briefing(stored)
     assert shown["sources"] and shown["sources"][0]["cited"]
-    assert all(get_item_by_id(src["id"])["review_status"] == "approved" for src in shown["sources"])
+    assert all(get_item_by_id(src["id"])["review_status"] != "rejected" for src in shown["sources"])
     assert 'class="cite"' in shown["body_html"] and "<script>" not in shown["body_html"]
     publish_briefing(saved["id"])
     assert get_latest_briefing()["id"] == saved["id"]
@@ -531,20 +614,151 @@ def test_briefing(cfg):
     assert generate_briefing("7d", config=cfg, llm=FakeLLM(None, None)) is None
     assert get_latest_briefing(published_only=False)["id"] == before
 
-    # A cited signal that is no longer approved takes the overview down, and it cannot be published again
+    # A cited signal that is rejected takes the overview down, and it cannot be published again
     from aidwatch.db import set_briefing_status, set_item_review
     cited = shown["sources"][0]["id"]
     assert withdraw_briefings_citing(cited) == 1
     assert (get_latest_briefing() or {}).get("id") != saved["id"]
     assert get_latest_briefing(published_only=False)["status"] == "withdrawn"
     assert publish_briefing(saved["id"]) is False
-    # A draft citing a signal that was un-approved cannot be published either
+    # A draft citing a rejected signal cannot be published either
     set_briefing_status(saved["id"], "draft")
-    set_item_review(cited, "pending")
+    set_item_review(cited, "rejected")
     assert publish_briefing(saved["id"]) is False
     set_item_review(cited, "approved")
     assert publish_briefing(saved["id"]) is True   # restored for the web tests below
     print("✔ Overview verified (citations linked and escaped, stored, model failure handled).")
+
+
+def test_geography(dummy_item):
+    """The analysis tags each signal with a country, a region or Global; the feed filters by place, a region
+    keeping its countries; older signals (no tag) show nothing."""
+    from fastapi.testclient import TestClient
+    from aidwatch import main
+    from aidwatch.db import get_geographies, get_item_by_id, get_item_stats, get_items, insert_item
+    from aidwatch.geography import fit_geography, place_keys, place_options, places_for
+    from aidwatch.llm.base import ItemAnalysisOutput, normalize
+
+    # The model's answer mapped onto known places: a country, a region, else Global
+    assert fit_geography(" luxembourg ") == "Luxembourg" and fit_geography("USA") == "United States"
+    assert fit_geography("European Union") == "Europe" and fit_geography("APAC") == "Asia-Pacific"
+    assert fit_geography("Atlantis") == fit_geography("") == fit_geography(None) == "Global"
+    analysed = normalize(ItemAnalysisOutput(title="t", summary="s", theme="x", industry="y", relevance_score=50,
+                                            relevance_rationale="r", geography="Grand Duchy? no: Luxembourg"))
+    assert analysed["geography"] == "Global", "an unclear answer is not guessed"
+    assert normalize(ItemAnalysisOutput(title="t", summary="s", theme="x", industry="y", relevance_score=50,
+                                        relevance_rationale="r", geography="France"))["geography"] == "France"
+    assert normalize(ItemAnalysisOutput(title="t", summary="s", theme="x", industry="y", relevance_score=50,
+                                        relevance_rationale="r"))["geography"] == "Global", "a small model's omission"
+    assert "Luxembourg" in places_for("Europe") and "Europe" in places_for("Europe")
+    assert places_for("Luxembourg") == ["Luxembourg"] and places_for("all") is None
+    assert place_keys("Luxembourg") == "luxembourg|europe" and place_keys("Global") == "global" and place_keys(None) == ""
+    labels = [v for v, _ in place_options(["Luxembourg", "Europe", "Global", "France"])]
+    assert labels[:2] == ["all", "Europe"] and labels[-3:] == ["France", "Luxembourg", "Global"]
+
+    day = "2001-04-02"
+    ids = {}
+    for place in ("Luxembourg", "Europe", "United States", "Global", None):
+        ids[place] = insert_item({**dummy_item, "canonical_url": f"https://geo.example/{place}", "title": f"Geo {place}",
+                                  "ingested_date": day, "geography": place})
+    assert get_item_by_id(ids["Luxembourg"])["geography"] == "Luxembourg"
+    assert get_item_by_id(ids[None])["geography"] is None
+    in_europe = {i["id"] for i in get_items(date=day, places=places_for("Europe"))}
+    assert in_europe == {ids["Luxembourg"], ids["Europe"]}, "a region keeps its countries"
+    assert [i["id"] for i in get_items(date=day, places=places_for("United States"))] == [ids["United States"]]
+    assert get_item_stats(date=day, places=places_for("Global"))["total"] == 1
+    assert {"Luxembourg", "Europe", "United States", "Global"} <= set(get_geographies())
+
+    client = TestClient(main.app, base_url="http://testserver")
+    page = client.get(f"/feed?date={day}&place=Europe").text
+    assert "Geo Luxembourg" in page and "Geo United States" not in page and "Geo None" not in page
+    assert 'name="place"' in page and '<option value="Luxembourg"' in page
+    assert 'data-lucide="map-pin"' in page and 'data-place="luxembourg|europe"' in page
+    listed = client.get(f"/items?date={day}&place=Luxembourg")
+    assert "place=Luxembourg" in listed.headers["HX-Push-Url"] and "Geo Europe" not in listed.text
+    assert "Geo None" in client.get(f"/feed?date={day}").text, "all places by default, untagged ones too"
+    detail = client.get(f"/items/{ids['United States']}").text
+    assert "United States" in detail and "map-pin" in detail
+    assert "map-pin" not in client.get(f"/items/{ids[None]}").text, "older signals: no place shown"
+    print("✔ Geography verified (country, region or Global; Place filter with regions; chips; static data).")
+
+
+def test_newsletter_picks(dummy_item):
+    """A new issue starts with the period's top picks (views, then Useful minus Not useful votes, then score);
+    an admin adds at most MAX_ADDED by hand and can remove picks; the email links each signal to the app."""
+    import json
+    from fastapi.testclient import TestClient
+    from aidwatch import main
+    from aidwatch.db import (
+        delete_newsletter, get_newsletter, get_newsletters, insert_item, record_view, set_item_review, set_vote,
+    )
+    from aidwatch.newsletter import MAX_ADDED, interest_score, issue_items, render_markdown, top_picks
+
+    assert interest_score({"views": 3, "likes": 2, "dislikes": 1}) == 5 and interest_score({}) == 0
+    rows = [{"id": 1, "total_score": 90, "feedback": {"views": 0, "net": 0}},
+            {"id": 2, "total_score": 10, "feedback": {"views": 4, "likes": 1, "net": 1}},
+            {"id": 3, "total_score": 99, "feedback": {"views": 9, "dislikes": 3, "likes": 1, "net": -2}}]
+    assert [r["id"] for r in top_picks(rows, 2)] == [2, 1], "read and useful first; mostly Not useful never"
+
+    day = "2001-03-05"   # a period of its own, so signals from other tests do not compete
+    ids = []
+    for n in range(9):
+        ids.append(insert_item({**dummy_item, "canonical_url": f"https://picks.example/{n}", "title": f"Pick {n}",
+                                "ingested_date": day, "published_at": f"{day}T08:00:00", "total_score": 50.0 + n,
+                                "story_id": None}))
+    for viewer in range(6):
+        record_view(ids[0], f"visitor:{viewer}")          # the most read: interest 6
+    for viewer in range(3):
+        record_view(ids[1], f"visitor:{viewer}")
+    set_vote(ids[1], "user", 1)                            # read and found useful: 3 + 2
+    set_vote(ids[2], "user", 1)
+    set_vote(ids[8], "user", -1)                           # best score, but found not useful
+    set_item_review(ids[7], "rejected")                   # rejected: never in an issue
+
+    saved = {k: os.environ.get(k) for k in ("ADMIN_USERNAME", "ADMIN_PASSWORD", "APP_URL")}
+    os.environ.update({"ADMIN_USERNAME": "admin", "ADMIN_PASSWORD": "a-much-longer-passphrase",
+                       "APP_URL": "https://watch.example.com/"})
+    same_site = {"origin": "http://testserver"}
+    try:
+        client = TestClient(main.app, base_url="http://testserver")
+        client.post("/login", data={"username": "admin", "password": "a-much-longer-passphrase"}, headers=same_site)
+        assert "Top 5" in client.get("/newsletters").text
+        client.post("/newsletters", data={"date_from": day, "date_to": day, "top": "3"}, headers=same_site)
+        issue = get_newsletter(get_newsletters()[0]["id"])
+        picked = issue_items(issue)
+        assert [i["item_id"] for i in picked] == [ids[0], ids[1], ids[2]], "views + 2 per vote, then score"
+        assert all(i["pick"] == "auto" for i in picked)
+        page = client.get(f"/newsletters/{issue['id']}").text
+        assert "Top pick" in page and 'id="nl-search"' in page and f"of {MAX_ADDED}" in page
+        assert "Pick 6" in page and "Pick 7" not in page, "the period's other signals, never a rejected one"
+
+        # Remove one pick, add four by hand: only MAX_ADDED are kept, with a message
+        def save(item_ids):
+            return client.post(f"/newsletters/{issue['id']}", headers=same_site, follow_redirects=False, data={
+                "title": "Picks", "intro": "", "item_id": [str(i) for i in item_ids],
+                "item_title": ["" for _ in item_ids], "item_summary": ["" for _ in item_ids]})
+        save([ids[0], ids[2], ids[3], ids[4], ids[5], ids[6]])
+        entries = issue_items(get_newsletter(issue["id"]))
+        assert [(e["item_id"], e["pick"]) for e in entries] == \
+            [(ids[0], "auto"), (ids[2], "auto"), (ids[3], "manual"), (ids[4], "manual"), (ids[5], "manual")]
+        assert f"At most {MAX_ADDED} signals can be added by hand" in client.get(f"/newsletters/{issue['id']}").text
+        save([ids[0], ids[7]])
+        assert [e["item_id"] for e in issue_items(get_newsletter(issue["id"]))] == [ids[0]], "rejected refused"
+
+        # The email and the exports link each signal to the app (APP_URL, else the address the admin uses)
+        html = client.get(f"/newsletters/{issue['id']}/export.html").text
+        assert f'href="https://watch.example.com/signal/{ids[0]}"' in html and "Open AI &amp; Data Watch" in html
+        assert f"https://watch.example.com/signal/{ids[0]}" in client.get(f"/newsletters/{issue['id']}/export.md").text
+        os.environ.pop("APP_URL")
+        assert f'href="http://testserver/signal/{ids[0]}"' in client.get(f"/newsletters/{issue['id']}/export.html").text
+        assert "/signal/" not in render_markdown(get_newsletter(issue["id"])), "no address known: no link"
+        delete_newsletter(issue["id"])
+    finally:
+        for key, value in saved.items():
+            os.environ.pop(key, None)
+            if value is not None:
+                os.environ[key] = value
+    print("✔ Newsletter picks verified (top picks by interest, added by hand up to the limit, links to the app).")
 
 
 def test_feedback(dummy_item):
@@ -595,7 +809,7 @@ def test_feedback(dummy_item):
         detail = user.get(f"/items/{liked_id}").text
         assert 'hx-post="/items/%d/vote"' % liked_id in detail and 'aria-pressed="false"' in detail
         voted = user.post(f"/items/{liked_id}/vote", data={"vote": "up"}, headers=same_site)
-        assert voted.status_code == 200 and 'vote-up vote-pop" aria-pressed="true"' in voted.text and "100% liked" in voted.text
+        assert voted.status_code == 200 and 'vote-up vote-pop" aria-pressed="true"' in voted.text and "100% found it useful" in voted.text and "lightbulb" in voted.text and "thumbs-up" not in voted.text
         again = user.post(f"/items/{liked_id}/vote", data={"vote": "up"}, headers=same_site).text
         assert 'aria-pressed="true"' not in again, "the same vote again takes it back"
         user.post(f"/items/{liked_id}/vote", data={"vote": "down"}, headers=same_site)
@@ -636,7 +850,7 @@ def test_feedback(dummy_item):
         ranked = [i["id"] for i in get_items(sort="liked", limit=500)]
         assert ranked[0] == liked_id and ranked[-1] == other_id
         feed = admin.get("/feed?period=all&sort=liked").text
-        assert "Most liked" in feed and feed.index("Liked one") < feed.index(dummy_item["title"]), "before better scores"
+        assert "Most useful" in feed and feed.index("Liked one") < feed.index(dummy_item["title"]), "before better scores"
         assert f'id="card-votes-{liked_id}"' in feed, "the admin votes on cards too"
         set_item_review(liked_id, "pending")
         assert "data-feedback-chip" in admin.get("/review").text
@@ -653,7 +867,7 @@ def test_feedback(dummy_item):
             os.environ.pop(key, None)
             if value is not None:
                 os.environ[key] = value
-    print("✔ Feedback verified (user login, likes and dislikes, one view per viewer, Most liked, counts on cards).")
+    print("✔ Feedback verified (user login, Useful / Not useful, one view per viewer, Most useful, counts on cards).")
 
 
 def test_security(dummy_item):
@@ -786,6 +1000,7 @@ def test_security(dummy_item):
         # Review: Reject asks for a reason, the reason is kept and shown; the page has keyboard shortcuts
         review_page = client.get("/review").text
         assert 'data-reason="duplicate"' in review_page and "js/pages/review.js" in review_page
+        assert "In the feed" in review_page and "Approve" not in review_page
         assert "Keyboard shortcuts" in review_page and 'data-reason="low_score"' not in review_page
         done = client.post(f"/items/{xss_id}/review", data={"status": "rejected", "reason": "promotional",
                                                             "chip_apart": "1"}, headers=same_site)
@@ -1756,18 +1971,14 @@ def test_navigation():
         feed_btn = feed_btn[feed_btn.index('popovertarget="nav-more" class'):]
         feed_btn = feed_btn[:feed_btn.index("</button>")]
         assert "text-fg-3" in feed_btn and ">More<" in feed_btn and "chevron-up" not in feed_btn
-        assert page.count('class="nav-review-count') == 3
+        assert "nav-review-count" not in page, "nothing waits for approval, so Review has no badge"
         assert "js/nav.js" in page
     finally:
         for key, value in saved_env.items():
             os.environ.pop(key, None)
             if value is not None:
                 os.environ[key] = value
-
-    # A status change on Review refreshes every copy of the badge at once
-    badge = templates.env.from_string('{% from "macros/nav.html" import review_badge %}{{ review_badge(4, oob=true) }}').render()
-    assert 'hx-swap-oob="outerHTML:.nav-review-count"' in badge and ">4<" in badge and "hidden" not in badge
-    print("✔ Navigation verified (header pills, side menu, bottom bar with More, shared Review badge).")
+    print("✔ Navigation verified (header pills, side menu, bottom bar with More).")
 
 
 def test_run_choices():
@@ -2003,7 +2214,7 @@ def test_static_site():
     assert static_site.site_link("/static/css/base.css?v=1", "/PAF-v2/") == "/PAF-v2/static/css/base.css?v=1"
     assert static_site.site_link("/signal/3", "/x/") == "/x/signal/3/" and static_site.site_link("https://a.b/c", "/x/") == "https://a.b/c"
     assert static_site.page_file("/review?status=rejected") == "review/rejected/index.html"
-    assert static_site.page_file("/review?status=pending") == "review/index.html"
+    assert static_site.page_file("/review") == static_site.page_file("/review?status=feed") == "review/index.html"
     assert static_site.site_link("/prospects.csv?x=1", "/x/", {"index.html"}) == static_site.MISSING
 
     out = Path(tempfile.mkdtemp()) / "site"

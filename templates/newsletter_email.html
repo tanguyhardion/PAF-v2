@@ -28,13 +28,19 @@
       </h2>
       <p style="margin:0 0 10px;font-size:15px;line-height:1.6;color:#3f3f46;">{{ item.summary }}</p>
       <a href="{{ item.url }}" style="font-size:13px;font-weight:600;color:#4d7c0f;text-decoration:none;">Read the source →</a>
+      {% if app_url %}<span style="color:#d4d4d8;">&nbsp;·&nbsp;</span><a href="{{ app_url }}/signal/{{ item.item_id }}" style="font-size:13px;font-weight:600;color:#4d7c0f;text-decoration:none;">Read in AI &amp; Data Watch →</a>{% endif %}
     </div>
     {% endfor %}
     {% else %}
     <div style="padding:20px 32px;border-top:1px solid #e4e4e7;font-size:15px;color:#71717a;">This issue has no signal yet.</div>
     {% endfor %}
-    <div style="padding:18px 32px 24px;border-top:1px solid #e4e4e7;font-size:12px;line-height:1.5;color:#a1a1aa;">
-      Summaries are AI-generated from the linked articles and reviewed before publication.
+    {% if app_url %}
+    <div style="padding:20px 32px 4px;border-top:1px solid #e4e4e7;text-align:center;">
+      <a href="{{ app_url }}/feed" style="display:inline-block;padding:10px 20px;border-radius:999px;background:#86BC25;font-size:14px;font-weight:600;color:#000000;text-decoration:none;">Open AI &amp; Data Watch</a>
+    </div>
+    {% endif %}
+    <div style="padding:18px 32px 24px;{{ '' if app_url else 'border-top:1px solid #e4e4e7;' }}font-size:12px;line-height:1.5;color:#a1a1aa;">
+      The signals the team read and found most useful this period. Summaries are AI-generated from the linked articles.
     </div>
   </div>
 </body>

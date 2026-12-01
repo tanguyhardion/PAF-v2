@@ -55,7 +55,7 @@
 
   const form = document.getElementById('filter-form');
   if (!form) return;
-  const DEFAULTS = { query: '', period: 'latest', theme: 'all', industry: 'all', min_score: '0', sort: 'score' };
+  const DEFAULTS = { query: '', period: 'latest', theme: 'all', industry: 'all', place: 'all', min_score: '0', sort: 'score' };
   const cards = Array.from(document.querySelectorAll('[data-card]'));
   const list = cards.length ? cards[0].parentElement : null;
   const label = document.querySelector('[data-count-label]');
@@ -90,12 +90,14 @@
       const ok = (!from || d.day >= from)
         && (v.theme === 'all' || d.theme === v.theme)
         && (v.industry === 'all' || d.industry === v.industry)
+        // A region keeps its countries too: data-place lists the card's place and its region ("luxembourg|europe")
+        && (v.place === 'all' || (d.place || '').split('|').includes(v.place.toLowerCase()))
         && Number(d.score) >= Number(v.min_score || 0)
         && words.every((w) => d.text.includes(w));
       c.hidden = !ok;
       if (ok) shown += 1;
     });
-    // Sort: best score, most liked (likes minus dislikes, then score), or by publication date (undated last)
+    // Sort: best score, most useful (useful minus not useful, then score), or by publication date (undated last)
     const key = (c) => (v.sort === 'score' ? Number(c.dataset.score) : c.dataset.published || '');
     const sorted = cards.slice().sort((a, b) => {
       if (v.sort === 'score') return key(b) - key(a);

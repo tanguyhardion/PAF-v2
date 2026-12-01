@@ -1,22 +1,24 @@
-{# Review status + approve / reject buttons for one signal; a click swaps this block in place.
-   Reject opens a menu of reasons (REJECT_REASONS); a rejected signal shows why.
+{# Take a signal out of the feed (Reject, with a reason from REJECT_REASONS) or put it back; a click swaps this
+   block in place. A rejected signal shows why.
    With `chip_apart` (Review page cards) the status chip lives in the card's top right instead, and is
    refreshed out of band. Keyboard shortcuts on the Review page: static/js/pages/review.js. #}
-{% set status_styles = {'pending': 'chip-warning', 'approved': 'chip-success', 'rejected': 'chip-danger'} %}
 {% set extra = ', "chip_apart": "1"' if chip_apart else '' %}
 <div id="review-actions-{{ item.id }}" class="flex flex-wrap items-center gap-1.5" data-review-actions>
-  {% if not chip_apart %}
-  <span class="chip {{ status_styles.get(item.review_status, '') }}">{{ item.review_status | title }}</span>
-  {% endif %}
-  {% if item.review_status == 'rejected' and item.reject_reason %}
-  <span class="chip" title="Why it was rejected">{{ reject_reasons.get(item.reject_reason, 'Other') }}</span>
-  {% endif %}
-  {% for action, label, icon in [('rejected', 'Reject', 'x'), ('approved', 'Approve', 'check'), ('pending', 'Back to pending', 'undo-2')] if action != item.review_status %}
-    {% if action == 'rejected' %}
+  {% if not chip_apart %}{% include "partials/review_status_chip.html" %}{% endif %}
+  {% if item.review_status == 'rejected' %}
+    {% if item.reject_reason %}<span class="chip" title="Why it was rejected">{{ reject_reasons.get(item.reject_reason, 'Other') }}</span>{% endif %}
+    <button type="button" hx-post="/items/{{ item.id }}/review"
+            hx-vals='{"status": "approved"{{ extra }}}'
+            hx-target="#review-actions-{{ item.id }}" hx-swap="outerHTML" data-review="restore"
+            title="Put back in the feed{{ ' (U)' if chip_apart }}"
+            class="h-8 px-3 inline-flex items-center gap-1.5 rounded-full text-xs font-medium text-fg-3 hover:text-fg bg-ink/5 hover:bg-ink/10 transition-colors">
+      <i data-lucide="undo-2" class="w-3.5 h-3.5"></i>Put back
+    </button>
+  {% else %}
     <details class="reject-menu relative" data-reject-menu>
       <summary class="h-8 px-3 inline-flex items-center gap-1.5 rounded-full text-xs font-medium text-fg-3 hover:text-fg bg-ink/5 hover:bg-ink/10 transition-colors cursor-pointer list-none"
                title="{{ 'Reject (R), then pick a reason' if chip_apart else 'Reject, then pick a reason' }}">
-        <i data-lucide="x" class="w-3.5 h-3.5"></i>{{ label }}<i data-lucide="chevron-down" class="w-3 h-3"></i>
+        <i data-lucide="x" class="w-3.5 h-3.5"></i>Reject<i data-lucide="chevron-down" class="w-3 h-3"></i>
       </summary>
       <div class="ctl-menu absolute right-0 top-full mt-1 z-20 w-52" role="menu" aria-label="Reason for rejecting">
         {% for key, text in reject_reasons.items() if key != 'low_score' %}
@@ -29,25 +31,14 @@
         {% endfor %}
       </div>
     </details>
-    {% else %}
-    <button type="button" hx-post="/items/{{ item.id }}/review"
-            hx-vals='{"status": "{{ action }}"{{ extra }}}'
-            hx-target="#review-actions-{{ item.id }}" hx-swap="outerHTML" data-review="{{ action }}"
-            {% if chip_apart %}title="{{ label }} ({{ 'A' if action == 'approved' else 'U' }})"{% endif %}
-            class="h-8 px-3 inline-flex items-center gap-1.5 rounded-full text-xs font-medium transition-colors
-                   {{ 'bg-brand text-black hover:bg-brand-hover' if action == 'approved' else 'text-fg-3 hover:text-fg bg-ink/5 hover:bg-ink/10' }}">
-      <i data-lucide="{{ icon }}" class="w-3.5 h-3.5"></i>{{ label }}
-    </button>
-    {% endif %}
-  {% endfor %}
+  {% endif %}
 </div>
 {% if chip_apart and oob_counts %}
   {% with oob = true %}{% include "partials/review_status_chip.html" %}{% endwith %}
 {% endif %}
 {% if oob_counts %}
-  {# After a status change: refresh the counters on the Review tabs and in the header #}
+  {# After a change: refresh the counters on the Review tabs #}
   {% for status, n in oob_counts.items() %}
     <span id="review-count-{{ status }}" hx-swap-oob="true" class="font-mono text-xs text-fg-4">{{ n }}</span>
   {% endfor %}
-  {% from "macros/nav.html" import review_badge %}{{ review_badge(oob_counts.pending, oob=true) }}
 {% endif %}

@@ -11,8 +11,9 @@ from urllib.parse import quote, urlparse
 
 from aidwatch.auth import current_username, is_admin
 from aidwatch.db import (
-    get_item_by_id, get_item_stats, get_items, get_latest_item_date, set_vote,
+    get_geographies, get_item_by_id, get_item_stats, get_items, get_latest_item_date, set_vote,
 )
+from aidwatch.geography import place_options, places_for
 from aidwatch.feedback import VOTES, attach_feedback, count_view
 from aidwatch.stories import attach_coverage
 from aidwatch.web.context import tag_options
@@ -22,15 +23,15 @@ router = APIRouter()
 
 PERIODS = {"latest": "Latest day", "7d": "Last 7 days", "all": "All time"}
 SCORE_THRESHOLDS = {"0": "Any", "50": "50+", "70": "70+", "85": "85+"}
-SORTS = {"score": "Best score", "newest": "Newest first", "oldest": "Oldest first", "liked": "Most liked"}
+SORTS = {"score": "Best score", "newest": "Newest first", "oldest": "Oldest first", "liked": "Most useful"}
 # Why the Brief button came back to the feed instead of opening a brief (see routes/briefs.py)
 BRIEF_ERRORS = ("empty", "failed", "busy", "limit")
 PAGE_SIZE = 50          # signals per page; "Load more" fetches the next page
 DATE_SORTS = ("newest", "oldest")
 
 # A filter left at its default is not written in the address
-FILTER_DEFAULTS = {"query": "", "theme": "all", "industry": "all", "period": "latest", "min_score": "0",
-                   "sort": "score", "date": ""}
+FILTER_DEFAULTS = {"query": "", "theme": "all", "industry": "all", "place": "all", "period": "latest",
+                   "min_score": "0", "sort": "score", "date": ""}
 
 
 def resolve_period(period: Optional[str]) -> dict:
@@ -45,13 +46,14 @@ def resolve_period(period: Optional[str]) -> dict:
 
 def feed_filters(query: Optional[str] = None, theme: Optional[str] = None, industry: Optional[str] = None,
                  period: Optional[str] = None, min_score: Optional[Any] = None, sort: Optional[str] = None,
-                 date: Optional[str] = None) -> Dict[str, str]:
+                 date: Optional[str] = None, place: Optional[str] = None) -> Dict[str, str]:
     """The feed's filters as given in an address or a form, cleaned: unknown values fall back to the defaults."""
     score = str(min_score or "0").split(".")[0]
     return {
         "query": " ".join((query or "").split())[:200],
         "theme": theme or "all",
         "industry": industry or "all",
+        "place": " ".join((place or "all").split())[:60],
         "period": period if period in PERIODS else "latest",
         "min_score": score if score in SCORE_THRESHOLDS else "0",
         "sort": sort if sort in SORTS else "score",
@@ -73,6 +75,7 @@ def item_filters(filters: Dict[str, str]) -> Dict[str, Any]:
         "theme": filters["theme"],
         "industry": filters["industry"],
         "min_score": float(filters["min_score"]),
+        "places": places_for(filters.get("place", "all")),
         "hide_rejected": True,
         "one_per_story": True,   # a story several sources covered shows once, as its lead
         **window,
@@ -83,7 +86,7 @@ def describe_filters(filters: Dict[str, str]) -> str:
     """'"DORA" · Last 7 days · Regulation & Supervision', for a brief's subtitle."""
     parts = [f"“{filters['query']}”"] if filters["query"] else []
     parts.append(filters["date"] or PERIODS[filters["period"]])
-    parts += [filters[k] for k in ("theme", "industry") if filters[k] != "all"]
+    parts += [filters[k] for k in ("theme", "industry", "place") if filters.get(k, "all") != "all"]
     if filters["min_score"] != "0":
         parts.append(f"score {SCORE_THRESHOLDS[filters['min_score']]}")
     return " · ".join(parts)
@@ -91,7 +94,7 @@ def describe_filters(filters: Dict[str, str]) -> str:
 
 def _page(filters: Dict[str, str], offset: int, username: Optional[str] = None) -> Dict[str, Any]:
     """One page of the filtered list, plus what the template needs to offer the next one.
-    `username` marks the votes this user cast, for the like / dislike buttons on the cards."""
+    `username` marks the votes this user cast, for the Useful / Not useful buttons on the cards."""
     args = item_filters(filters)
     rows = get_items(limit=PAGE_SIZE + 1, offset=offset, sort=filters["sort"], **args)
     items, has_more = attach_feedback(attach_coverage(rows[:PAGE_SIZE]), username), len(rows) > PAGE_SIZE
@@ -119,9 +122,10 @@ async def index(
     min_score: Optional[str] = Query(None),
     sort: Optional[str] = Query(None),
     date: Optional[str] = Query(None),
+    place: Optional[str] = Query(None),
     brief_error: Optional[str] = Query(None),
 ):
-    filters = feed_filters(query, theme, industry, period, min_score, sort, date)
+    filters = feed_filters(query, theme, industry, period, min_score, sort, date, place)
     tags = tag_options()
     return templates.TemplateResponse(
         request=request,
@@ -133,6 +137,7 @@ async def index(
             "brief_error": brief_error if brief_error in BRIEF_ERRORS else None,
             "themes": tags["themes"],
             "industries": tags["industries"],
+            "places": place_options(get_geographies()),
             "periods": PERIODS,
             "score_thresholds": SCORE_THRESHOLDS,
             "sorts": SORTS,
@@ -151,9 +156,10 @@ async def list_items(
     min_score: Optional[str] = Query(None),
     period: Optional[str] = Query(None),
     sort: Optional[str] = Query(None),
+    place: Optional[str] = Query(None),
     offset: int = Query(0, ge=0),
 ):
-    filters = feed_filters(query, theme, industry, period, min_score, sort, date)
+    filters = feed_filters(query, theme, industry, period, min_score, sort, date, place)
     page = _page(filters, offset, current_username(request))
     if offset:
         # "Load more": only the next cards (and the next button)
@@ -213,7 +219,7 @@ async def signal_page(request: Request, item_id: int):
 
 @router.post("/items/{item_id}/vote", response_class=HTMLResponse)
 async def vote(request: Request, item_id: int, vote: str = Form(...), place: str = Form("detail")):
-    """Like or dislike a signal (logged-in users and the admin). Voting the same way again takes the vote back.
+    """Mark a signal Useful or Not useful (logged-in users and the admin). Voting the same way again takes the vote back.
     `place` is where the buttons were: "card" (a feed card) or the detail view, whose answer also refreshes the
     signal's card when the detail was opened over the feed."""
     username = current_username(request)

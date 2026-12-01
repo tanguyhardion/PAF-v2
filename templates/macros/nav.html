@@ -10,26 +10,21 @@
 {% set NAV_ITEMS = [
   {'key': 'overview', 'href': '/', 'label': 'Overview', 'icon': 'sparkles', 'admin': false},
   {'key': 'feed', 'href': '/feed', 'label': 'Feed', 'icon': 'newspaper', 'admin': false},
-  {'key': 'prospects', 'href': '/prospects', 'label': 'Prospects', 'icon': 'telescope', 'admin': true},
-  {'key': 'review', 'href': '/review', 'label': 'Review', 'icon': 'list-checks', 'admin': true, 'badge': true},
+  {'key': 'prospects', 'href': '/prospects', 'label': 'Prospects', 'icon': 'telescope', 'admin': true, 'module': 'prospects'},
+  {'key': 'review', 'href': '/review', 'label': 'Review', 'icon': 'list-checks', 'admin': true},
   {'key': 'newsletters', 'href': '/newsletters', 'label': 'Newsletter', 'icon': 'mail', 'admin': true},
   {'key': 'runs', 'href': '/runs', 'label': 'Runs', 'icon': 'history', 'admin': true},
   {'key': 'settings', 'href': '/settings', 'label': 'Settings', 'icon': 'settings', 'admin': true},
 ] %}
 
-{# Pending Review count. Every copy carries the class, so one out-of-band swap (oob=true) refreshes them all #}
-{% macro review_badge(n, oob=false) -%}
-<span class="nav-review-count font-mono text-[11px] leading-4 px-1.5 rounded-full bg-brand text-black {{ 'hidden' if not n }}"{% if oob %} hx-swap-oob="outerHTML:.nav-review-count"{% endif %}>{{ n }}</span>
-{%- endmacro %}
-
 {% macro _current(item, active) %}{% if item.key == active %} aria-current="page"{% endif %}{% endmacro %}
 
-{% macro header_nav(items, active, pending_n) %}
+{% macro header_nav(items, active) %}
 <nav class="nav-inline hidden sm:flex items-center gap-1 w-max" data-nav-inline data-pills="nav" aria-label="Main">
   {% for item in items %}
   {% set on = item.key == active %}
   <a href="{{ item.href }}" class="pill inline-flex items-center gap-1.5 px-3 py-2 rounded-full text-[13px] font-medium whitespace-nowrap transition-colors {{ 'text-canvas' if on else 'text-fg-3 hover:text-fg hover:bg-ink/5' }}"{{ _current(item, active) }}>
-    {% if on %}<span class="pill-thumb bg-fg"></span>{% endif %}<span class="pill-label"><i data-lucide="{{ item.icon }}" class="w-4 h-4 shrink-0"></i><span class="nav-pill-text">{{ item.label }}</span>{% if item.badge %}{{ review_badge(pending_n) }}{% endif %}</span>
+    {% if on %}<span class="pill-thumb bg-fg"></span>{% endif %}<span class="pill-label"><i data-lucide="{{ item.icon }}" class="w-4 h-4 shrink-0"></i><span class="nav-pill-text">{{ item.label }}</span></span>
   </a>
   {% endfor %}
 </nav>
@@ -43,13 +38,13 @@
 {% endmacro %}
 
 {# A vertical list of links, shared by the side menu and the "More" list #}
-{% macro _menu_links(items, active, pending_n) %}
+{% macro _menu_links(items, active) %}
 {% for item in items %}
 {% set on = item.key == active %}
 <a href="{{ item.href }}" class="flex items-center gap-3 h-11 px-3 rounded-full text-sm font-medium transition-colors {{ 'bg-ink/5 text-fg' if on else 'text-fg-3 hover:text-fg hover:bg-ink/5' }}"{{ _current(item, active) }}>
   <i data-lucide="{{ item.icon }}" class="w-[18px] h-[18px] shrink-0"></i>
   <span class="flex-1">{{ item.label }}</span>
-  {% if item.badge %}{{ review_badge(pending_n) }}{% endif %}
+
 </a>
 {% endfor %}
 {% endmacro %}
@@ -62,7 +57,7 @@
 </form>
 {% endmacro %}
 
-{% macro nav_drawer(items, active, pending_n, admin) %}
+{% macro nav_drawer(items, active, admin) %}
 <div id="nav-drawer" popover class="nav-drawer" aria-label="Menu">
   <div class="flex items-center justify-between h-14 pl-3 pr-1 mb-2">
     <span class="flex items-center gap-2.5 text-[15px] font-semibold tracking-tight text-fg">
@@ -73,12 +68,12 @@
       <i data-lucide="x" class="w-4 h-4"></i>
     </button>
   </div>
-  <nav class="flex flex-col gap-0.5" aria-label="Main">{{ _menu_links(items, active, pending_n) }}</nav>
+  <nav class="flex flex-col gap-0.5" aria-label="Main">{{ _menu_links(items, active) }}</nav>
   {% if admin %}<div class="mt-auto pt-3 border-t border-ink/5">{{ _logout() }}</div>{% endif %}
 </div>
 {% endmacro %}
 
-{% macro bottom_nav(items, active, pending_n, admin) %}
+{% macro bottom_nav(items, active, admin) %}
 {% set shown = items if items | length <= 5 else items[:4] %}
 {% set more = [] if items | length <= 5 else items[4:] %}
 {% set more_on = more | selectattr('key', 'equalto', active) | list | length > 0 %}
@@ -87,7 +82,7 @@
   {% set on = item.key == active %}
   <a href="{{ item.href }}" class="pill bottom-nav-item {{ 'text-fg' if on else 'text-fg-3' }}"{{ _current(item, active) }}>
     {% if on %}<span class="pill-thumb"></span>{% endif %}<span class="pill-label">
-      <span class="relative"><i data-lucide="{{ item.icon }}" class="w-5 h-5"></i>{% if item.badge %}{{ review_badge(pending_n) }}{% endif %}</span>{{ item.label }}
+      <span class="relative"><i data-lucide="{{ item.icon }}" class="w-5 h-5"></i></span>{{ item.label }}
     </span>
   </a>
   {% endfor %}
@@ -104,7 +99,7 @@
 </nav>
 {% if more %}
 <div id="nav-more" popover class="nav-more">
-  <nav class="flex flex-col gap-0.5" aria-label="More pages">{{ _menu_links(more, active, pending_n) }}</nav>
+  <nav class="flex flex-col gap-0.5" aria-label="More pages">{{ _menu_links(more, active) }}</nav>
   {% if admin %}<div class="mt-1 pt-1 border-t border-ink/5">{{ _logout() }}</div>{% endif %}
 </div>
 {% endif %}

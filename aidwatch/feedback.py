@@ -1,12 +1,13 @@
 """
-Reader feedback on signals: likes, dislikes and views.
+Reader feedback on signals: "Useful" / "Not useful" votes and views.
 
-- **Votes:** a logged-in user (or the admin) likes or dislikes a signal, one vote each; voting the same way again
-  takes the vote back. Visitors are asked to log in.
+- **Votes:** a logged-in user (or the admin) marks a signal Useful or Not useful, one vote each; voting the same
+  way again takes the vote back. Visitors are asked to log in. Stored as +1 / -1 and counted as `likes` /
+  `dislikes`; the app only ever shows the words of VOTE_CHOICES.
 - **Views:** a signal's detail view or page counts one view per viewer: the user name when logged in, otherwise
   a random key kept in the visitor's session. The static site's build counts nothing.
-- **Score:** `net` (likes minus dislikes) orders the feed's "Most liked" sort; `approval` is the share of
-  likes among votes, shown once a signal has any. Review shows both, to help decide what to approve.
+- **Score:** `net` (useful minus not useful) orders the feed's "Most useful" sort; `approval` is the share of
+  Useful among votes, shown once a signal has any. Review shows both, to help decide what to reject.
 """
 
 import secrets
@@ -18,6 +19,12 @@ from aidwatch.auth import current_username
 from aidwatch.db import get_feedback_counts, get_vote, record_view
 
 VOTES = {"up": 1, "down": -1, "clear": 0}
+# The two buttons, as every template shows them (one list, so the words and icons stay the same everywhere):
+# key posted, stored value, icon (lucide), label, and the `feedback` count it shows
+VOTE_CHOICES = [
+    {"key": "up", "value": 1, "icon": "lightbulb", "label": "Useful", "count": "likes"},
+    {"key": "down", "value": -1, "icon": "lightbulb-off", "label": "Not useful", "count": "dislikes"},
+]
 EMPTY = {"likes": 0, "dislikes": 0, "views": 0}
 
 

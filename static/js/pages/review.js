@@ -1,7 +1,7 @@
 /*
  * Review page (templates/review.html): keyboard shortcuts.
- * J / K next and previous card, A approve, R reasons menu (1-9 picks one), U back to pending, O open the source,
- * Esc close the menu, ? show the list. An approval or a rejection moves on to the next card.
+ * J / K next and previous card, R reasons menu (1-9 picks one), U put back in the feed, O open the source,
+ * Esc close the menu, ? show the list. A rejection moves on to the next card.
  * The buttons themselves are htmx (partials/review_actions.html); this only clicks them.
  */
 (function () {
@@ -65,8 +65,7 @@
     switch (key.toLowerCase()) {
       case 'j': move(1); break;
       case 'k': move(-1); break;
-      case 'a': if (!current) select(cards()[0]); if (act('[data-review="approved"]')) move(1); break;
-      case 'u': act('[data-review="pending"]'); break;
+      case 'u': act('[data-review="restore"]'); break;
       case 'r': {
         if (!current) select(cards()[0]);
         const details = current && current.querySelector('[data-reject-menu]');

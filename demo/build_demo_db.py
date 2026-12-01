@@ -294,7 +294,7 @@ def newsletter(overview) -> None:
     from aidwatch.stories import one_per_story
     today = datetime.now()
     date_from, date_to = (today - timedelta(days=6)).strftime("%Y-%m-%d"), today.strftime("%Y-%m-%d")
-    items = [snapshot_item(i) for i in one_per_story(db.get_approved_items(date_from, date_to))]
+    items = [snapshot_item(i) for i in one_per_story(db.get_feed_items(date_from, date_to))]
     if not items:
         print("Newsletter: no approved signal, none made")
         return

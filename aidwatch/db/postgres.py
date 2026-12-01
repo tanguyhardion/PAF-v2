@@ -154,14 +154,14 @@ class PostgresBackend(_Backend):
                     summary, theme, industry, tier_score, relevance_score, recency_score,
                     total_score, score_breakdown_json, raw_text, created_at,
                     date_source, found_at, found_via,
-                    relevance_rationale, client_implication, eminence_angle, content_type, entities
+                    relevance_rationale, client_implication, eminence_angle, content_type, entities, geography
                 ) VALUES (
                     %(canonical_url)s, %(title)s, %(source_name)s, %(published_at)s, %(ingested_date)s,
                     %(summary)s, %(theme)s, %(industry)s, %(tier_score)s, %(relevance_score)s,
                     %(recency_score)s, %(total_score)s, %(score_breakdown_json)s, %(raw_text)s,
                     %(created_at)s, %(date_source)s, %(found_at)s, %(found_via)s,
                     %(relevance_rationale)s, %(client_implication)s, %(eminence_angle)s, %(content_type)s,
-                    %(entities)s
+                    %(entities)s, %(geography)s
                 )
                 RETURNING id
             """, item_data)
@@ -177,7 +177,8 @@ class PostgresBackend(_Backend):
         finally:
             self._put_conn(conn)
 
-    def _item_where(self, query, theme, industry, date, min_score, date_from, review_status, hide_rejected):
+    def _item_where(self, query, theme, industry, date, min_score, date_from, review_status, hide_rejected,
+                    places=None):
         """The WHERE clause (with %s placeholders) and its parameters for a feed filter."""
         conditions: List[str] = []
         params: List[Any] = []
@@ -210,6 +211,10 @@ class PostgresBackend(_Backend):
             params.append(review_status)
         elif hide_rejected:
             conditions.append("review_status != 'rejected'")
+        if places:
+            # The Place filter: a region with its countries, a country, or Global (geography.places_for)
+            conditions.append(f"geography IN ({', '.join('%s' for _ in places)})")
+            params.extend(places)
 
         return (f"WHERE {' AND '.join(conditions)}" if conditions else ""), params
 
@@ -227,8 +232,10 @@ class PostgresBackend(_Backend):
         hide_rejected: bool = False,
         sort: str = "score",
         one_per_story: bool = False,
+        places: Optional[List[str]] = None,
     ) -> List[Dict[str, Any]]:
-        where, params = self._item_where(query, theme, industry, date, min_score, date_from, review_status, hide_rejected)
+        where, params = self._item_where(query, theme, industry, date, min_score, date_from, review_status, hide_rejected,
+                                         places)
         conn = self._get_conn()
         try:
             c = conn.cursor()
@@ -243,8 +250,9 @@ class PostgresBackend(_Backend):
             self._put_conn(conn)
 
     def get_item_stats(self, query, theme, industry, date, min_score, date_from, review_status, hide_rejected,
-                       one_per_story=False) -> Dict[str, Any]:
-        where, params = self._item_where(query, theme, industry, date, min_score, date_from, review_status, hide_rejected)
+                       one_per_story=False, places=None) -> Dict[str, Any]:
+        where, params = self._item_where(query, theme, industry, date, min_score, date_from, review_status, hide_rejected,
+                                         places)
         conn = self._get_conn()
         try:
             c = conn.cursor()

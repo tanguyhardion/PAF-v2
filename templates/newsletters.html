@@ -1,16 +1,17 @@
 {% extends "base.html" %}
+{% from "macros/controls.html" import dropdown %}
 
 {% block content %}
 <div class="space-y-8">
   <div>
     <h1 class="text-3xl sm:text-4xl font-semibold tracking-[-0.035em] text-fg">Newsletter</h1>
-    <p class="text-[15px] text-fg-3 mt-2">Compose an issue from approved signals, edit it, then export it or email it. Nothing is emailed until you press Send.</p>
+    <p class="text-[15px] text-fg-3 mt-2">An issue starts with the signals the team read and found most useful. Add a few by hand, edit it, then export it or email it. Nothing is emailed until you press Send.</p>
   </div>
 
   <!-- New issue -->
   <form method="post" action="/newsletters" class="card rounded-3xl p-6 space-y-4">
     <h2 class="text-base font-semibold text-fg tracking-[-0.01em]">New issue</h2>
-    <div class="grid grid-cols-1 sm:grid-cols-[1fr_auto_auto] gap-3">
+    <div class="grid grid-cols-1 sm:grid-cols-[1fr_auto_auto_auto] gap-3">
       <label class="block text-xs text-fg-4 space-y-1.5">
         <span>Title (optional)</span>
         <input type="text" name="title" class="field" placeholder="AI &amp; Data Watch · this week">
@@ -23,11 +24,14 @@
         <span>to</span>
         <input type="date" name="date_to" value="{{ default_to }}" required class="field">
       </label>
+      <div class="block text-xs text-fg-4 space-y-1.5">
+        <span class="block">Top picks</span>
+        {{ dropdown("top", top_choices, default_top, aria="Number of top picks") }}
+      </div>
     </div>
     <div class="flex flex-wrap items-center justify-between gap-3">
-      <p class="text-xs text-fg-4">
-        The issue starts with every approved signal of the period.
-        {% if approved_count %}<span class="font-mono text-fg-3">{{ approved_count }}</span> approved in total.{% else %}No signal is approved yet: <a href="/review" class="underline underline-offset-2 hover:text-fg">review some first</a>.{% endif %}
+      <p class="text-xs text-fg-4 max-w-xl">
+        Picks rank the period's signals by views, Useful and Not useful votes, then score. You can then add up to {{ max_added }} more by hand and remove any pick. For a monthly issue, start 30 days back.
       </p>
       <button type="submit" class="inline-flex items-center gap-2 h-9 px-4 text-[13px] font-semibold rounded-full bg-brand hover:bg-brand-hover text-black transition-colors">
         <i data-lucide="plus" class="w-4 h-4"></i>Create draft

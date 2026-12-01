@@ -11,7 +11,10 @@ from aidwatch import demo_db
 from aidwatch.auth import current_username, is_admin, is_logged_in
 from aidwatch.config import TIER_HINTS, TIER_LABELS, format_language_keywords, format_offers, format_targets, tier_label
 from aidwatch.llm.base import parse_entities
-from aidwatch.db import REJECT_REASONS, get_ingestion_runs, get_review_counts
+from aidwatch.db import REJECT_REASONS, get_ingestion_runs
+from aidwatch.feedback import VOTE_CHOICES
+from aidwatch.geography import place_keys
+from aidwatch.web.context import prospects_shown
 from aidwatch.prospects import country_name
 from aidwatch.scheduler import get_scheduler_status, schedule_timezone
 from aidwatch.share import citation, signal_path
@@ -208,16 +211,18 @@ templates.env.filters.update({
     "citation": citation,
     # "tier_1" -> "Primary"
     "tier_label": tier_label,
+    # "Luxembourg" -> "luxembourg|europe", the places a card belongs to for the static site's Place filter
+    "place_keys": place_keys,
 })
 
 templates.env.globals.update({
     # Every template can check `is_admin(request)` to show or hide admin controls
     "is_admin": is_admin,
+    # The Useful / Not useful buttons: key, value, icon, label (feedback.py)
+    "vote_choices": VOTE_CHOICES,
     # Users and admins: `is_logged_in(request)` shows the vote buttons, `current_username(request)` who it is
     "is_logged_in": is_logged_in,
     "current_username": current_username,
-    # Pending count for the Review badge in the header (admins only)
-    "pending_review_count": lambda: get_review_counts()["pending"],
     # Live run state for the header's Run now button, so every page renders it correctly on load
     "run_status": get_scheduler_status,
     # Footer for visitors, who cannot open the Runs page
@@ -237,6 +242,8 @@ templates.env.globals.update({
     "tier_hints": TIER_HINTS,
     # The zone the daily run time is read in, e.g. "Europe/Luxembourg"
     "schedule_timezone": schedule_timezone,
+    # Whether the Prospect Watch module is shown: its menu entry and Run now choices (Settings)
+    "prospects_shown": prospects_shown,
     # True while this request shows the demo database instead of the real one (demo_db.py)
     "demo_database": demo_db.active,
 })

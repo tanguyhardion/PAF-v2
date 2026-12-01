@@ -207,7 +207,7 @@ class IngestionPipeline:
         2. Pre-parses (canonical URL, max age of the source, dedupe against DB).
         3. LLM analysis (with provider/model fallback).
         4. Scoring & DB storage.
-        The overview is written later, after review, from approved signals.
+        New signals go straight to the feed; an admin writes the overview later (briefing.py).
 
         `progress`, if given, is called with partial state updates as the run advances.
         """
@@ -231,8 +231,7 @@ class IngestionPipeline:
             candidates = self._collect_candidates(report, log_error, stats)
             items_ingested = self._process_candidates(candidates, report, log_error, llm_usage, stats)
 
-            # No overview here: a run's new signals are still pending review. An admin writes one from approved
-            # signals and publishes it (see aidwatch/briefing.py)
+            # No overview here: an admin writes one from the feed's signals and publishes it (aidwatch/briefing.py)
             status = "SUCCESS"
         except Exception as e:
             logger.exception("Ingestion run crashed")
@@ -426,6 +425,7 @@ class IngestionPipeline:
                 "eminence_angle": llm_result.get("eminence_angle") or None,
                 "content_type": llm_result["content_type"],
                 "entities": json.dumps(llm_result.get("entities") or [], ensure_ascii=False),
+                "geography": llm_result.get("geography") or None,
             }
 
             inserted_id = insert_item(db_item, self.db_path)

@@ -6,6 +6,7 @@
 {% from "partials/score.html" import ring, band %}
 {% from "macros/dates.html" import published, provenance_chips with context %}
 {% from "macros/share.html" import copy_button %}
+{% from "macros/signal.html" import place_chip %}
 {% set permalink = (request.base_url|string).rstrip('/') ~ signal_path(item.id) %}
 {% set mentions = item.entities|entities %}
 <!-- Header -->
@@ -82,6 +83,7 @@
       <span class="chip chip-brand">{{ item.theme }}</span>
       <span class="chip">{{ item.industry }}</span>
       {% if item.content_type %}<span class="chip" title="Kind of item">{{ item.content_type }}</span>{% endif %}
+      {{ place_chip(item) }}
     </div>
   </div>
   {% if in_modal %}
@@ -148,7 +150,7 @@
   <!-- Other sources that reported the same story -->
   {% include "partials/story_coverage.html" %}
 
-  <!-- Reader feedback: likes, dislikes, views (feedback.py) -->
+  <!-- Reader feedback: Useful / Not useful, views (feedback.py) -->
   {% if item.feedback %}{% include "partials/feedback.html" %}{% endif %}
 
   <!-- Source and sharing -->

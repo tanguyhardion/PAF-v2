@@ -25,10 +25,10 @@
 
   {% if error == 'failed' %}
   <div class="card rounded-2xl px-5 py-3 text-sm text-fg-2">
-    Could not write the overview: no signal of that period is approved yet (approve some in <a href="/review" class="underline underline-offset-2 hover:text-fg">Review</a>), or every AI model failed.
+    Could not write the overview: no signal of that period is in the feed, or every AI model failed.
   </div>
   {% elif error == 'unpublishable' %}
-  <div class="card rounded-2xl px-5 py-3 text-sm text-fg-2">Not published: this overview was withdrawn, or one of its signals is no longer approved. Write a new one.</div>
+  <div class="card rounded-2xl px-5 py-3 text-sm text-fg-2">Not published: this overview was withdrawn, or one of its signals was rejected. Write a new one.</div>
   {% elif error == 'busy' %}
   <div class="card rounded-2xl px-5 py-3 text-sm text-fg-2">An overview is already being written. Reload this page in a minute.</div>
   {% endif %}
@@ -82,9 +82,9 @@
     </div>
     <p class="text-base font-semibold text-fg">No overview yet</p>
     {% if is_admin(request) %}
-    <p class="text-sm text-fg-3 mt-1 max-w-sm mx-auto">Approve signals in <a href="/review" class="underline underline-offset-2 hover:text-fg">Review</a>, then pick a period and hit <span class="font-medium text-fg-2">Write overview</span>. Publish it to show it here for everyone.</p>
+    <p class="text-sm text-fg-3 mt-1 max-w-sm mx-auto">Pick a period and hit <span class="font-medium text-fg-2">Write overview</span>. Publish it to show it here for everyone.</p>
     {% else %}
-    <p class="text-sm text-fg-3 mt-1 max-w-sm mx-auto">An overview of the reviewed signals will appear here once it is published.</p>
+    <p class="text-sm text-fg-3 mt-1 max-w-sm mx-auto">An overview of the latest signals will appear here once it is published.</p>
     {% endif %}
   </div>
   {% endif %}

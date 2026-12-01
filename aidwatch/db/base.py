@@ -31,6 +31,9 @@ ITEM_SORTS = {
     # Most liked first: likes minus dislikes (feedback.py), then the score
     "liked": "(SELECT COALESCE(SUM(f.vote), 0) FROM item_feedback f WHERE f.item_id = id) DESC, total_score DESC, id DESC",
 }
+# Worked out in Python when the feed loads (ranking.py), not by an ORDER BY: the score fading with age, plus votes,
+# clicks through to the article and views
+RANKED_SORT = "recommended"
 
 # The feed list's header for a filter: how many signals, how many score 80+, and the span of publication dates
 # (undated items are left out of the span)
@@ -226,7 +229,7 @@ class _Backend(ABC):
                 counts[row["review_status"]] = row["n"]
         return counts
 
-    # ── Feedback: likes, dislikes and views (feedback.py) ───────────────────
+    # ── Feedback: likes, dislikes, views and clicks through (feedback.py) ───
     def init_feedback_tables(self) -> None:
         # One vote per user and signal: +1 like, -1 dislike (no row: no vote)
         self._query("""
@@ -243,6 +246,14 @@ class _Backend(ABC):
                 item_id    INTEGER NOT NULL,
                 viewer     TEXT NOT NULL,
                 viewed_at  TEXT NOT NULL,
+                PRIMARY KEY (item_id, viewer)
+            )""", mode="none")
+        # One click through to the original article per viewer and signal
+        self._query("""
+            CREATE TABLE IF NOT EXISTS item_clicks (
+                item_id     INTEGER NOT NULL,
+                viewer      TEXT NOT NULL,
+                clicked_at  TEXT NOT NULL,
                 PRIMARY KEY (item_id, viewer)
             )""", mode="none")
 
@@ -263,8 +274,12 @@ class _Backend(ABC):
         self._query("INSERT INTO item_views (item_id, viewer, viewed_at) VALUES (?, ?, ?) "
                     "ON CONFLICT (item_id, viewer) DO NOTHING", (item_id, viewer, now), "none")
 
+    def record_click(self, item_id: int, viewer: str, now: str) -> None:
+        self._query("INSERT INTO item_clicks (item_id, viewer, clicked_at) VALUES (?, ?, ?) "
+                    "ON CONFLICT (item_id, viewer) DO NOTHING", (item_id, viewer, now), "none")
+
     def get_feedback_counts(self, item_ids: List[int]) -> Dict[int, Dict[str, int]]:
-        """{item id: {"likes", "dislikes", "views"}} for the signals that have any."""
+        """{item id: {"likes", "dislikes", "views", "clicks"}} for the signals that have any."""
         if not item_ids:
             return {}
         marks = ", ".join("?" for _ in item_ids)
@@ -278,7 +293,27 @@ class _Backend(ABC):
         for r in self._query(f"SELECT item_id, COUNT(*) AS views FROM item_views WHERE item_id IN ({marks}) "
                              "GROUP BY item_id", tuple(item_ids)):
             counts.setdefault(int(r["item_id"]), {})["views"] = int(r["views"] or 0)
+        for r in self._query(f"SELECT item_id, COUNT(*) AS clicks FROM item_clicks WHERE item_id IN ({marks}) "
+                             "GROUP BY item_id", tuple(item_ids)):
+            counts.setdefault(int(r["item_id"]), {})["clicks"] = int(r["clicks"] or 0)
         return counts
+
+    # ── The Recommended order (ranking.py) ──────────────────────────────────
+    def get_rank_rows(self, query, theme, industry, date, min_score, date_from, review_status, hide_rejected,
+                      one_per_story=False, places=None) -> List[Dict[str, Any]]:
+        """What ranking.order needs for every signal a feed filter keeps: id, score and publication date."""
+        where, params = self._item_where(query, theme, industry, date, min_score, date_from, review_status, hide_rejected,
+                                         places)
+        return self._query(f"SELECT id, total_score, published_at, date_source FROM {items_source(where, one_per_story)}",
+                           tuple(params))
+
+    def get_items_by_ids(self, item_ids: List[int]) -> List[Dict[str, Any]]:
+        """These signals, in the order given."""
+        if not item_ids:
+            return []
+        rows = self._query(f"SELECT * FROM items WHERE id IN ({', '.join('?' for _ in item_ids)})", tuple(item_ids))
+        by_id = {int(r["id"]): r for r in rows}
+        return [by_id[i] for i in item_ids if i in by_id]
 
     # ── Overviews (LLM-written summary of a period) ─────────────────────────
     def init_briefing_tables(self) -> None:

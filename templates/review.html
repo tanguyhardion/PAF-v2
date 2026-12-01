@@ -46,7 +46,7 @@
     <div class="space-y-2.5">
       {% for item in items %}
         <article class="review-card card rounded-3xl p-5 sm:p-6" tabindex="-1" data-review-card
-                 data-source-url="{{ item.canonical_url }}">
+                 data-source-url="{{ article_href(item) }}">
           <div class="flex items-start gap-4">
             <div class="pt-0.5">{{ ring(item.total_score, title='Overall score out of 100') }}</div>
             <div class="flex-1 min-w-0 space-y-3">
@@ -58,7 +58,7 @@
                   {% with chip_apart = true %}{% include "partials/review_status_chip.html" %}{% endwith %}
                 </div>
                 <h3 class="text-base font-semibold text-fg leading-snug tracking-[-0.015em]">
-                  <a href="{{ item.canonical_url }}" target="_blank" rel="noopener noreferrer" class="hover:underline underline-offset-4">{{ item.title }}</a>
+                  <a href="{{ article_href(item) }}" target="_blank" rel="noopener noreferrer" class="hover:underline underline-offset-4">{{ item.title }}</a>
                 </h3>
                 <p class="mt-1.5 text-sm text-fg-3 leading-relaxed">{{ item.summary }}</p>
                 {{ rationale(item) }}

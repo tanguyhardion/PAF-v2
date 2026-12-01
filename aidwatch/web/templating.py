@@ -17,7 +17,7 @@ from aidwatch.geography import place_keys
 from aidwatch.web.context import prospects_shown
 from aidwatch.prospects import country_name
 from aidwatch.scheduler import get_scheduler_status, schedule_timezone
-from aidwatch.share import citation, signal_path
+from aidwatch.share import article_path, citation, signal_path
 
 templates = Jinja2Templates(directory="templates")
 
@@ -215,6 +215,14 @@ templates.env.filters.update({
     "place_keys": place_keys,
 })
 
+def article_href(item: dict) -> str:
+    """Where "Read the original" points: through the app, which counts the click (feedback.py); on the static site,
+    which has no server, straight to the article."""
+    if templates.env.globals.get("static_export"):
+        return item.get("canonical_url") or ""
+    return article_path(item["id"])
+
+
 templates.env.globals.update({
     # Every template can check `is_admin(request)` to show or hide admin controls
     "is_admin": is_admin,
@@ -231,6 +239,8 @@ templates.env.globals.update({
     "static": static_url,
     # Permanent address of a signal: {{ signal_path(item.id) }}
     "signal_path": signal_path,
+    # Link to a signal's original article, counting the click: {{ article_href(item) }}
+    "article_href": article_href,
     # Why a signal was rejected: key -> label (the menu leaves out the bulk action's "low_score")
     "reject_reasons": REJECT_REASONS,
     # True only while static_site.py renders the read-only site: no server behind the pages, so no htmx calls

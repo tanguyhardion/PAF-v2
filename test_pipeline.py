@@ -113,6 +113,9 @@ def run_tests():
     # 11b. Likes, dislikes and views; the user login
     test_feedback(dummy_item)
 
+    # 11b2. The feed's Recommended order: score fading with age, votes, clicks through and views
+    test_recommended(dummy_item)
+
     # 11c. Newsletter: top picks by interest, a few added by hand, links back to the app
     test_newsletter_picks(dummy_item)
 
@@ -683,6 +686,87 @@ def test_geography(dummy_item):
     print("✔ Geography verified (country, region or Global; Place filter with regions; chips; static data).")
 
 
+def test_recommended(dummy_item):
+    """Recommended (the feed's default sort): the stored score fading with age, plus Useful votes, clicks through to
+    the original article (counted by /go/<id>) and views. Scores never change; nothing is hidden."""
+    from datetime import datetime, timedelta, timezone
+    from fastapi.testclient import TestClient
+    from aidwatch import main, ranking
+    from aidwatch.db import get_feedback_counts, get_item_by_id, get_items, insert_item, set_item_review, set_vote
+
+    # The arithmetic: half the score after HALF_LIFE_DAYS; undated counts as that old; the boost is capped
+    now = datetime(2026, 12, 1, 12, tzinfo=timezone.utc)
+    fresh = {"total_score": 80, "published_at": now.isoformat(), "date_source": "article"}
+    assert ranking.rank(fresh, None, now) == 80
+    old = {**fresh, "published_at": (now - timedelta(days=ranking.HALF_LIFE_DAYS)).isoformat()}
+    assert ranking.rank(old, None, now) == 40
+    assert ranking.rank({**fresh, "date_source": "unknown"}, None, now) == 40, "undated never looks new"
+    assert ranking.rank({**fresh, "published_at": "2026-12-01T12:00:00"}, None, now) == 80, "naive = UTC"
+    assert ranking.rank(fresh, {"likes": 1}, now) == 80 + ranking.VOTE_POINTS
+    assert ranking.rank(fresh, {"dislikes": 1}, now) == 80 - ranking.VOTE_POINTS
+    assert ranking.rank(fresh, {"clicks": 1}, now) == 80 + ranking.CLICK_POINTS
+    assert ranking.rank(fresh, {"views": 1}, now) == 80 + ranking.VIEW_POINTS
+    assert ranking.boost({"likes": 50, "clicks": 50}) == ranking.MAX_BOOST
+    assert ranking.boost({"dislikes": 50}) == -ranking.MAX_BOOST
+    assert ranking.order([{**fresh, "id": 1}, {**fresh, "id": 2}], {}, now) == [2, 1], "ties: newest first"
+
+    # Four signals on one day: an old high score, a fresh middling one, a lower one the team liked and read,
+    # and one the team found Not useful
+    day, today = "2001-05-03", datetime.now(timezone.utc)
+
+    def add(name, score, age_days):
+        return insert_item({**dummy_item, "canonical_url": f"https://rank.example/{name}", "title": f"Rank {name}",
+                            "ingested_date": day, "total_score": score,
+                            "published_at": (today - timedelta(days=age_days)).isoformat()})
+    old_id, fresh_id = add("old", 90, 30), add("fresh", 60, 0)
+    liked_id, disliked_id = add("liked", 50, 0), add("disliked", 65, 0)
+    set_vote(liked_id, "user", 1)
+    set_vote(disliked_id, "user", -1)
+
+    # A click through: counted once per viewer, then redirected to the article itself
+    client = TestClient(main.app, base_url="http://testserver")
+    went = client.get(f"/go/{liked_id}", follow_redirects=False)
+    assert went.status_code == 302 and went.headers["location"] == "https://rank.example/liked"
+    client.get(f"/go/{liked_id}", follow_redirects=False)
+    TestClient(main.app, base_url="http://testserver").get(f"/go/{liked_id}", follow_redirects=False)
+    assert get_feedback_counts([liked_id])[liked_id]["clicks"] == 2, "once per viewer"
+    assert client.get("/go/999999", follow_redirects=False).status_code == 404
+    bad_id = insert_item({**dummy_item, "canonical_url": "javascript:alert(1)", "title": "Rank bad",
+                          "ingested_date": "2001-05-04"})
+    assert client.get(f"/go/{bad_id}", follow_redirects=False).status_code == 404, "only web addresses"
+    set_item_review(bad_id, "rejected")
+    rejected_id = insert_item({**dummy_item, "canonical_url": "https://rank.example/rejected", "title": "Rank rejected",
+                               "ingested_date": "2001-05-04"})
+    set_item_review(rejected_id, "rejected")
+    assert client.get(f"/go/{rejected_id}", follow_redirects=False).status_code == 404, "visitors: not a rejected one"
+
+    # liked 50 + 8 (vote) + 4 x log2(3) (clicks) = 64 > fresh 60 > disliked 65 - 8 = 57 > old 90 x 0.5^(30/14) = 20
+    order = [i["id"] for i in get_items(date=day, sort="recommended", limit=10)]
+    assert order == [liked_id, fresh_id, disliked_id, old_id], order
+    assert [i["id"] for i in get_items(date=day, sort="recommended", limit=2, offset=2)] == [disliked_id, old_id]
+    assert [i["id"] for i in get_items(date=day, sort="score", limit=10)] == [old_id, disliked_id, fresh_id, liked_id]
+    assert get_item_by_id(liked_id)["total_score"] == 50, "the score itself never changes"
+
+    # The feed: Recommended by default (left out of the address), with its explanation next to the Sort
+    feed = client.get(f"/feed?date={day}").text
+    titles = ["Rank liked", "Rank fresh", "Rank disliked", "Rank old"]
+    assert sorted(titles, key=feed.index) == titles, "Recommended is the default"
+    assert '<option value="recommended" selected>Recommended</option>' in feed
+    assert "What the Recommended sort does" in feed and "info-tip-end" in feed and "scores never change" in feed
+    by_score = client.get(f"/feed?date={day}&sort=score").text
+    assert by_score.index("Rank old") < by_score.index("Rank liked"), "Best score is still there"
+    listed = client.get(f"/items?date={day}&sort=recommended")
+    assert "sort=" not in listed.headers["HX-Push-Url"], "the default is left out of the address"
+    assert 'data-rank="' in feed
+
+    # The detail view links through /go/ and shows how many read the original
+    detail = client.get(f"/items/{liked_id}").text
+    assert f'href="/go/{liked_id}"' in detail and "2 read the original" in detail
+    assert "How the score is calculated" in detail, "the score tooltip uses the same info_tip"
+    assert "read the original" not in client.get(f"/items/{fresh_id}").text, "hidden while nobody clicked"
+    print("✔ Recommended verified (score fading with age, votes, clicks through counted by /go/, views; default sort).")
+
+
 def test_newsletter_picks(dummy_item):
     """A new issue starts with the period's top picks (views, then Useful minus Not useful votes, then score);
     an admin adds at most MAX_ADDED by hand and can remove picks; the email links each signal to the app."""
@@ -783,7 +867,7 @@ def test_feedback(dummy_item):
                                 "total_score": 41.0})
         other_id = insert_item({**dummy_item, "canonical_url": "https://example.com/feedback-b", "title": "Other one",
                                 "total_score": 99.0})
-        assert summarise({}) == {"likes": 0, "dislikes": 0, "views": 0, "net": 0, "approval": None}
+        assert summarise({}) == {"likes": 0, "dislikes": 0, "views": 0, "clicks": 0, "net": 0, "approval": None}
 
         # Visitors: counts and a link to log in; a view counts once per session
         visitor = TestClient(main.app, base_url="http://testserver")
@@ -2232,6 +2316,7 @@ def test_static_site():
         assert "fictional demo data" in page, "note"
         assert "ago</span>" not in page, "age"
     assert feed_page.count("data-card ") == len(static_site.DEMO_SIGNALS) and 'data-href="/PAF-v2/signal/' in feed_page
+    assert 'data-rank="' in feed_page and "/go/" not in signal, "no server: straight to the article"
     assert "Writing brief" not in feed_page and 'data-count-label' in feed_page
     assert 'data-copy="https://example.github.io/PAF-v2/signal/1"' in signal
     # The app is left as it was, and an unrelated folder is never wiped

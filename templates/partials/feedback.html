@@ -1,5 +1,6 @@
 {#
-  Useful / Not useful buttons (feedback.VOTE_CHOICES) and the view count of one signal, in its detail view (partials/signal_detail.html).
+  Useful / Not useful buttons (feedback.VOTE_CHOICES), the view count and the clicks through to the original article
+  of one signal, in its detail view (partials/signal_detail.html).
   A vote replaces this block with the new counts (POST /items/<id>/vote). Visitors get a link to log in instead;
   the static site only shows the counts. Needs `item` with `feedback` and `my_vote` (feedback.attach_feedback).
 #}
@@ -28,6 +29,11 @@
   <span class="inline-flex items-center gap-1.5 text-xs text-fg-4" title="People who opened this signal">
     <i data-lucide="eye" class="w-3.5 h-3.5"></i>{{ fb.views }} view{{ '' if fb.views == 1 else 's' }}
   </span>
+  {% if fb.clicks %}
+  <span class="inline-flex items-center gap-1.5 text-xs text-fg-4" title="People who opened the original article">
+    · <i data-lucide="external-link" class="w-3.5 h-3.5"></i>{{ fb.clicks }} read the original
+  </span>
+  {% endif %}
   {% if fb.approval is not none %}
   <span class="text-xs text-fg-4" title="Share of Useful among votes">· {{ fb.approval }}% found it useful</span>
   {% endif %}

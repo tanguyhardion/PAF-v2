@@ -23,7 +23,7 @@
     {# On the static site (static_site.py) there is no server: static/js/static-site.js filters the cards instead #}
     <form id="filter-form" action="/feed" method="get"
           {% if not static_export %}hx-get="/items" hx-target="#items-container" hx-indicator="#items-skeleton" hx-trigger="change, keyup delay:300ms from:#search-input, review-changed from:body"{% endif %}
-          class="flex flex-col md:flex-row md:items-center gap-2">
+          class="relative flex flex-col md:flex-row md:items-center gap-2">
       <!-- Full-Text Search -->
       {# Enter in the search box submits with this first button (a plain reload of /feed with the filters),
          not with the Brief button below #}
@@ -41,6 +41,7 @@
         {{ dropdown("place", places, filters.place, label="Place") }}
         {{ dropdown("min_score", score_thresholds, filters.min_score, label="Score") }}
         {{ dropdown("sort", sorts, filters.sort, label="Sort") }}
+        {% include "partials/recommended_tip.html" %}
         {# Writes a cited brief from the signals these filters show (topic_brief.py); a plain post, as it takes a while #}
         {% if not static_export %}
         <button type="submit" formaction="/briefs" formmethod="post" data-busy-label="Writing brief…"

@@ -16,7 +16,7 @@
 {% macro card_attrs(item) -%}
   {% if static_export %}data-href="{{ signal_path(item.id) }}"{% else %}hx-get="/items/{{ item.id }}" hx-target="#modal-container" hx-swap="innerHTML"{% endif %}
   data-card data-theme="{{ item.theme }}" data-industry="{{ item.industry }}" data-place="{{ item.geography|place_keys }}" data-score="{{ item.total_score|round|int }}"
-  data-net="{{ item.feedback.net if item.feedback else 0 }}" data-day="{{ item.ingested_date }}" data-published="{{ item.published_at if item.date_source != 'unknown' }}"
+  data-net="{{ item.feedback.net if item.feedback else 0 }}" data-rank="{{ item.rank if item.rank is defined else 0 }}" data-day="{{ item.ingested_date }}" data-published="{{ item.published_at if item.date_source != 'unknown' }}"
   data-text="{{ [item.title, item.summary, item.source_name, item.theme, item.industry, item.entities or '']|join(' ')|lower }}"
 {%- endmacro %}
 

@@ -6,7 +6,7 @@ from typing import Any, Dict, Optional
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, Form, Query, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, RedirectResponse
 from urllib.parse import quote, urlparse
 
 from aidwatch.auth import current_username, is_admin
@@ -14,7 +14,7 @@ from aidwatch.db import (
     get_geographies, get_item_by_id, get_item_stats, get_items, get_latest_item_date, set_vote,
 )
 from aidwatch.geography import place_options, places_for
-from aidwatch.feedback import VOTES, attach_feedback, count_view
+from aidwatch.feedback import VOTES, attach_feedback, count_click, count_view
 from aidwatch.stories import attach_coverage
 from aidwatch.web.context import tag_options
 from aidwatch.web.templating import item_day_label, parse_json, templates
@@ -23,7 +23,10 @@ router = APIRouter()
 
 PERIODS = {"latest": "Latest day", "7d": "Last 7 days", "all": "All time"}
 SCORE_THRESHOLDS = {"0": "Any", "50": "50+", "70": "70+", "85": "85+"}
-SORTS = {"score": "Best score", "newest": "Newest first", "oldest": "Oldest first", "liked": "Most useful"}
+# "recommended" is worked out when the feed loads (ranking.py); the others are ORDER BY clauses (db.base.ITEM_SORTS)
+SORTS = {"recommended": "Recommended", "score": "Best score", "newest": "Newest first", "oldest": "Oldest first",
+         "liked": "Most useful"}
+DEFAULT_SORT = "recommended"
 # Why the Brief button came back to the feed instead of opening a brief (see routes/briefs.py)
 BRIEF_ERRORS = ("empty", "failed", "busy", "limit")
 PAGE_SIZE = 50          # signals per page; "Load more" fetches the next page
@@ -31,7 +34,7 @@ DATE_SORTS = ("newest", "oldest")
 
 # A filter left at its default is not written in the address
 FILTER_DEFAULTS = {"query": "", "theme": "all", "industry": "all", "place": "all", "period": "latest",
-                   "min_score": "0", "sort": "score", "date": ""}
+                   "min_score": "0", "sort": DEFAULT_SORT, "date": ""}
 
 
 def resolve_period(period: Optional[str]) -> dict:
@@ -56,7 +59,7 @@ def feed_filters(query: Optional[str] = None, theme: Optional[str] = None, indus
         "place": " ".join((place or "all").split())[:60],
         "period": period if period in PERIODS else "latest",
         "min_score": score if score in SCORE_THRESHOLDS else "0",
-        "sort": sort if sort in SORTS else "score",
+        "sort": sort if sort in SORTS else DEFAULT_SORT,
         "date": (date or "").strip()[:10],
     }
 
@@ -185,6 +188,18 @@ def _visible_item(request: Request, item_id: int, view: bool = False) -> Optiona
     if view:
         count_view(request, item_id)
     return attach_feedback([item], current_username(request))[0]
+
+
+@router.get("/go/{item_id}")
+async def go_to_article(request: Request, item_id: int):
+    """Counts a click through to the original article (feedback.py, used by the Recommended order), then
+    redirects there. Only to the signal's own stored address, and only one this viewer may see."""
+    item = get_item_by_id(item_id)
+    url = (item or {}).get("canonical_url") or ""
+    if not item or (item["review_status"] == "rejected" and not is_admin(request))             or urlparse(url).scheme not in ("http", "https"):
+        return HTMLResponse("<div class='p-4 text-red-500'>Item not found.</div>", status_code=404)
+    count_click(request, item_id)
+    return RedirectResponse(url, status_code=302)
 
 
 @router.get("/items/{item_id}", response_class=HTMLResponse)

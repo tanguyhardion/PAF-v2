@@ -1,5 +1,5 @@
 {#
-  Form control macros. Import with:  {% from "macros/controls.html" import dropdown %}
+  Form control macros. Import with:  {% from "macros/controls.html" import dropdown, info_tip %}
 
   dropdown: the one dropdown of the app. It renders a native <select> (the form value, and a working fallback
   without JavaScript) that static/js/controls.js upgrades into the styled trigger and menu (static/css/controls.css).
@@ -12,6 +12,14 @@
     block     true to fill the container's width (table cells)
     aria      accessible name when there is no visible label
     attrs     extra attributes, written as-is (e.g. 'onchange="this.form.submit()"')
+
+  info_tip: the one explanation tooltip of the app: a small (i) button that shows a panel on hover or focus
+  (.info-tip in static/css/components.css). The panel's content is the call's body:
+      {% call info_tip("How the score is calculated", text="score") %}…{% endcall %}
+
+    aria      accessible name of the button
+    text      a word shown before the icon (none: the icon alone)
+    align     "end" opens the panel leftwards, for a button near the right of a row
 #}
 {% macro dropdown(name, options, selected=none, label=none, size=none, block=false, aria=none, attrs='') -%}
 {%- set pairs = options.items() if options is mapping else options -%}
@@ -24,4 +32,13 @@
     <option value="{{ value }}"{{ ' selected' if value == selected }}>{{ text }}</option>
   {%- endfor %}
 </select>
+{%- endmacro %}
+
+{% macro info_tip(aria, text=none, align=none) -%}
+<div class="info-tip{{ ' info-tip-end' if align == 'end' }}">
+  <button type="button" class="info-tip-btn" aria-label="{{ aria }}">
+    {%- if text %}<span>{{ text }}</span>{% endif %}<i data-lucide="info" class="w-3 h-3"></i>
+  </button>
+  <div class="info-tip-panel" role="tooltip">{{ caller() }}</div>
+</div>
 {%- endmacro %}

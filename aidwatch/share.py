@@ -32,6 +32,11 @@ def citation(item: Dict[str, Any]) -> str:
     return f"{title}. {source}, {citation_date(item)}." + (f" {url}" if url else "")
 
 
+def article_path(item_id: int) -> str:
+    """The app's link to a signal's original article: it counts the click, then redirects (feedback.py)."""
+    return f"/go/{int(item_id)}"
+
+
 def signal_path(item_id: int) -> str:
     """The permanent address of one signal, relative to the app's root."""
     return f"/signal/{int(item_id)}"

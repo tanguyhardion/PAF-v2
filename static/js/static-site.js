@@ -55,7 +55,7 @@
 
   const form = document.getElementById('filter-form');
   if (!form) return;
-  const DEFAULTS = { query: '', period: 'latest', theme: 'all', industry: 'all', place: 'all', min_score: '0', sort: 'score' };
+  const DEFAULTS = { query: '', period: 'latest', theme: 'all', industry: 'all', place: 'all', min_score: '0', sort: 'recommended' };
   const cards = Array.from(document.querySelectorAll('[data-card]'));
   const list = cards.length ? cards[0].parentElement : null;
   const label = document.querySelector('[data-count-label]');
@@ -97,9 +97,11 @@
       c.hidden = !ok;
       if (ok) shown += 1;
     });
-    // Sort: best score, most useful (useful minus not useful, then score), or by publication date (undated last)
+    // Sort: recommended (the rank worked out when the site was built, ranking.py), best score, most useful
+    // (useful minus not useful, then score), or by publication date (undated last)
     const key = (c) => (v.sort === 'score' ? Number(c.dataset.score) : c.dataset.published || '');
     const sorted = cards.slice().sort((a, b) => {
+      if (v.sort === 'recommended') return Number(b.dataset.rank) - Number(a.dataset.rank);
       if (v.sort === 'score') return key(b) - key(a);
       if (v.sort === 'liked') {
         return (Number(b.dataset.net) - Number(a.dataset.net)) || (Number(b.dataset.score) - Number(a.dataset.score));

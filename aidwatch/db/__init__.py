@@ -19,7 +19,7 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 from aidwatch import demo_db
-from aidwatch.db.base import ITEM_ANALYSIS_FIELDS, ITEM_SORTS, REJECT_REASONS, REVIEW_STATUSES, _Backend
+from aidwatch.db.base import ITEM_ANALYSIS_FIELDS, ITEM_SORTS, RANKED_SORT, REJECT_REASONS, REVIEW_STATUSES, _Backend
 from aidwatch.db.postgres import PostgresBackend
 from aidwatch.db.sqlite import SQLiteBackend
 from aidwatch.security import is_production
@@ -127,6 +127,11 @@ def record_view(item_id: int, viewer: str) -> None:
     get_backend().record_view(item_id, viewer, datetime.now().isoformat())
 
 
+def record_click(item_id: int, viewer: str) -> None:
+    """A click through to the original article, counted once per viewer and signal."""
+    get_backend().record_click(item_id, viewer, datetime.now().isoformat())
+
+
 def get_feedback_counts(item_ids: List[int]) -> Dict[int, Dict[str, int]]:
     return get_backend().get_feedback_counts(item_ids)
 
@@ -207,10 +212,18 @@ def get_items(
     places: Optional[List[str]] = None,
 ) -> List[Dict[str, Any]]:
     """review_status keeps one status; hide_rejected drops rejected signals (the public feed).
-    sort is one of ITEM_SORTS: best score first (default), newest or oldest publication first.
+    sort is one of ITEM_SORTS: best score first (default), newest or oldest publication first, most useful;
+    or RANKED_SORT, "recommended": the score fading with age plus the team's votes and reading (ranking.py).
     one_per_story keeps only the lead of each story among the signals the filters keep (stories.py).
     places keeps the signals tagged with one of these places (geography.places_for)."""
-    return get_backend(db_path).get_items(
+    backend = get_backend(db_path)
+    if sort == RANKED_SORT:
+        from aidwatch import ranking
+        rows = backend.get_rank_rows(query, theme, industry, date, min_score, date_from, review_status, hide_rejected,
+                                     one_per_story, places)
+        ids = ranking.order(rows, backend.get_feedback_counts([int(r["id"]) for r in rows]))
+        return backend.get_items_by_ids(ids[offset:offset + limit])
+    return backend.get_items(
         query, theme, industry, date, min_score, limit, offset, date_from, review_status, hide_rejected,
         sort if sort in ITEM_SORTS else "score", one_per_story, places,
     )

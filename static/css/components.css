@@ -242,6 +242,14 @@
   transition: opacity 0.15s, transform 0.15s, visibility 0.15s;
 }
 .info-tip:hover .info-tip-panel, .info-tip:focus-within .info-tip-panel { opacity: 1; visibility: visible; transform: none; }
+/* Opens leftwards, for a button near the right of a row (the feed's Sort) */
+.info-tip-end .info-tip-panel { left: auto; right: -0.5rem; width: min(20rem, calc(100vw - 3rem)); }
+/* On small screens the button may wrap anywhere in its row: the panel spans the nearest positioned container
+   instead (the feed's filter form), so it never runs off the screen */
+@media (max-width: 767px) {
+  .info-tip-end { position: static; }
+  .info-tip-end .info-tip-panel { left: 0; right: 0; width: auto; }
+}
 
 /* ── Loading skeleton ── */
 .skeleton {

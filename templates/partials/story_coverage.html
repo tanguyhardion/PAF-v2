@@ -21,7 +21,7 @@
         </div>
         <a href="{{ signal_path(other.id) }}" class="block mt-0.5 text-sm text-fg-2 hover:text-fg truncate">{{ other.title }}</a>
       </div>
-      <a href="{{ other.canonical_url }}" target="_blank" rel="noopener noreferrer" class="copy-btn !px-2.5"
+      <a href="{{ article_href(other) }}" target="_blank" rel="noopener noreferrer" class="copy-btn !px-2.5"
          title="Read the original article" aria-label="Read the original article from {{ other.source_name }}">
         <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
       </a>

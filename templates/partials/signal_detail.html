@@ -149,6 +149,9 @@
   <!-- Reader feedback: Useful / Not useful, views (feedback.py) -->
   {% if item.feedback %}{% include "partials/feedback.html" %}{% endif %}
 
+  <!-- Next-step flags, shared with the team (next_steps.py) -->
+  {% if item.steps is defined %}{% include "partials/next_steps.html" %}{% endif %}
+
   <!-- Source and sharing -->
   <div class="flex flex-wrap items-center gap-2">
     <a href="{{ article_href(item) }}" target="_blank" rel="noopener noreferrer"

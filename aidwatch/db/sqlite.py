@@ -150,7 +150,7 @@ class SQLiteBackend(_Backend):
             conn.close()
 
     def _item_where(self, query, theme, industry, date, min_score, date_from, review_status, hide_rejected,
-                    places=None):
+                    places=None, steps=None):
         """The WHERE clause and its parameters for a feed filter, shared by get_items and get_item_stats."""
         conditions: List[str] = []
         params: List[Any] = []
@@ -184,6 +184,10 @@ class SQLiteBackend(_Backend):
             # The Place filter: a region with its countries, a country, or Global (geography.places_for)
             conditions.append(f"items.geography IN ({', '.join('?' for _ in places)})")
             params.extend(places)
+        if steps:
+            # The Next step filter: signals someone flagged with one of these (next_steps.steps_for)
+            conditions.append(f"items.id IN (SELECT item_id FROM item_flags WHERE flag IN ({', '.join('?' for _ in steps)}))")
+            params.extend(steps)
 
         return (f"WHERE {' AND '.join(conditions)}" if conditions else ""), params
 
@@ -202,9 +206,10 @@ class SQLiteBackend(_Backend):
         sort: str = "score",
         one_per_story: bool = False,
         places: Optional[List[str]] = None,
+        steps: Optional[List[str]] = None,
     ) -> List[Dict[str, Any]]:
         where, params = self._item_where(query, theme, industry, date, min_score, date_from, review_status, hide_rejected,
-                                         places)
+                                         places, steps)
         sql = f"""
             SELECT * FROM {items_source(where, one_per_story)}
             ORDER BY {ITEM_SORTS.get(sort, ITEM_SORTS["score"])}
@@ -213,9 +218,9 @@ class SQLiteBackend(_Backend):
         return self._query(sql, (*params, limit, offset))
 
     def get_item_stats(self, query, theme, industry, date, min_score, date_from, review_status, hide_rejected,
-                       one_per_story=False, places=None) -> Dict[str, Any]:
+                       one_per_story=False, places=None, steps=None) -> Dict[str, Any]:
         where, params = self._item_where(query, theme, industry, date, min_score, date_from, review_status, hide_rejected,
-                                         places)
+                                         places, steps)
         return self._query(f"SELECT {ITEM_STATS_COLUMNS} FROM {items_source(where, one_per_story)}", tuple(params), "one")
 
     def get_latest_item_date(self) -> Optional[str]:

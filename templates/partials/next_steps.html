@@ -1,0 +1,41 @@
+{#
+  "Next step" flags of one signal (next_steps.py), in its detail view (partials/signal_detail.html): a toggle button
+  per flag for logged-in users, then who flagged what, so the team can find each other. Visitors see who flagged it
+  and a link to log in; the static site only shows it. A click replaces this block (POST /items/<id>/step).
+  Needs `item` with `steps` and `my_steps` (feedback.attach_feedback).
+#}
+{% set steps = item.steps or {} %}
+{% set mine = item.my_steps or [] %}
+<div id="next-steps-{{ item.id }}" class="space-y-2" data-next-steps>
+  <p class="text-[11px] font-medium text-fg-4 inline-flex items-center gap-1.5">
+    <i data-lucide="signpost" class="w-3.5 h-3.5"></i>Next step: flag it for the team
+  </p>
+  <div class="flex flex-wrap items-center gap-2">
+    {% for s in next_steps %}
+    {% set names = steps.get(s.key, []) %}
+    {% if is_logged_in(request) and not static_export %}
+    {% set on = s.key in mine %}
+    <button type="button" class="copy-btn step-btn" aria-pressed="{{ 'true' if on else 'false' }}"
+            hx-post="/items/{{ item.id }}/step" hx-vals='{"step": "{{ s.key }}"}' hx-target="#next-steps-{{ item.id }}" hx-swap="outerHTML"
+            title="{{ ('You flagged it. Click to take it back') if on else s.hint }}">
+      <i data-lucide="{{ s.icon }}" class="w-3.5 h-3.5"></i><span>{{ s.label }}</span>{% if names %}<span class="vote-n">{{ names|length }}</span>{% endif %}
+    </button>
+    {% else %}
+    <span class="copy-btn step-btn step-static" title="{{ s.hint }}">
+      <i data-lucide="{{ s.icon }}" class="w-3.5 h-3.5"></i><span>{{ s.label }}</span>{% if names %}<span class="vote-n">{{ names|length }}</span>{% endif %}
+    </span>
+    {% endif %}
+    {% endfor %}
+    {% if not is_logged_in(request) and not static_export %}
+    <a href="/login?next={{ signal_path(item.id) | urlencode }}" class="text-xs text-fg-4 hover:text-fg-2 underline underline-offset-2">Log in to flag</a>
+    {% endif %}
+  </div>
+  {% if steps %}
+  <ul class="space-y-1 text-xs text-fg-3" data-step-names>
+    {% for s in next_steps if steps.get(s.key) %}
+    <li class="flex items-start gap-1.5"><i data-lucide="{{ s.icon }}" class="w-3.5 h-3.5 mt-px shrink-0 text-fg-4"></i>
+      <span><span class="font-medium text-fg-2">{{ steps[s.key]|join(', ') }}</span> · {{ s.label }}</span></li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+</div>

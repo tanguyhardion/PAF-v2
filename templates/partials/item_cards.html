@@ -5,7 +5,7 @@
 #}
 {% from "partials/score.html" import ring %}
 {% from "macros/dates.html" import published, provenance_chips with context %}
-{% from "macros/signal.html" import rationale, coverage_chip, card_votes, place_chip %}
+{% from "macros/signal.html" import rationale, coverage_chip, card_votes, place_chip, steps_chip %}
 {% macro source_mark(name) -%}
   {% set idx = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'.find((name or '?')[0]|upper) %}
   <span class="source-mark" style="--h: {{ ((idx if idx >= 0 else 7) * 37 + (name or '')|length * 53) % 360 }}" aria-hidden="true">{{ (name or '?')[0]|upper }}</span>
@@ -15,13 +15,14 @@
    own page. The data-* values let static/js/static-site.js filter and sort the cards without a server. #}
 {% macro card_attrs(item) -%}
   {% if static_export %}data-href="{{ signal_path(item.id) }}"{% else %}hx-get="/items/{{ item.id }}" hx-target="#modal-container" hx-swap="innerHTML"{% endif %}
-  data-card data-theme="{{ item.theme }}" data-industry="{{ item.industry }}" data-place="{{ item.geography|place_keys }}" data-score="{{ item.total_score|round|int }}"
+  data-card data-theme="{{ item.theme }}" data-industry="{{ item.industry }}" data-place="{{ item.geography|place_keys }}" data-steps="{{ item.steps|step_keys }}" data-score="{{ item.total_score|round|int }}"
   data-net="{{ item.feedback.net if item.feedback else 0 }}" data-rank="{{ item.rank if item.rank is defined else 0 }}" data-day="{{ item.ingested_date }}" data-published="{{ item.published_at if item.date_source != 'unknown' }}"
   data-text="{{ [item.title, item.summary, item.source_name, item.theme, item.industry, item.entities or '']|join(' ')|lower }}"
 {%- endmacro %}
 
 {# Logged-in users vote right on the card; visitors and the static site see the same buttons, which do nothing #}
 {% macro card_feedback(item) -%}
+  {{ steps_chip(item) }}
   {% if item.feedback %}{{ card_votes(item, readonly=static_export or not is_logged_in(request), login_hint=not static_export) }}{% endif %}
 {%- endmacro %}
 

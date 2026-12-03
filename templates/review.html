@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from "partials/score.html" import ring %}
-{% from "macros/signal.html" import rationale, feedback_chip %}
+{% from "macros/signal.html" import rationale, feedback_chip, steps_chip %}
 
 {% block content %}
 <div class="space-y-8">
@@ -64,7 +64,7 @@
                 {{ rationale(item) }}
                 {# What readers thought of it, to help decide #}
                 {% if item.feedback and (item.feedback.likes or item.feedback.dislikes or item.feedback.views) %}
-                <div class="mt-2">{{ feedback_chip(item) }}</div>
+                <div class="mt-2 flex flex-wrap gap-2">{{ feedback_chip(item) }}{{ steps_chip(item) }}</div>
                 {% endif %}
               </div>
               <div class="flex flex-wrap items-center justify-between gap-3">

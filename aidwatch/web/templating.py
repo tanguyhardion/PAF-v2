@@ -14,6 +14,7 @@ from aidwatch.llm.base import parse_entities
 from aidwatch.db import REJECT_REASONS, get_ingestion_runs
 from aidwatch.feedback import VOTE_CHOICES
 from aidwatch.geography import place_keys
+from aidwatch.next_steps import NEXT_STEPS, step_keys
 from aidwatch.web.context import prospects_shown
 from aidwatch.prospects import country_name
 from aidwatch.scheduler import get_scheduler_status, schedule_timezone
@@ -213,6 +214,8 @@ templates.env.filters.update({
     "tier_label": tier_label,
     # "Luxembourg" -> "luxembourg|europe", the places a card belongs to for the static site's Place filter
     "place_keys": place_keys,
+    # {"write": [...], "info": [...]} -> "write|info", the flags a card carries for the static site's filter
+    "step_keys": step_keys,
 })
 
 def article_href(item: dict) -> str:
@@ -228,6 +231,8 @@ templates.env.globals.update({
     "is_admin": is_admin,
     # The Useful / Not useful buttons: key, value, icon, label (feedback.py)
     "vote_choices": VOTE_CHOICES,
+    # The next-step flags: key, icon, label, hint (next_steps.py)
+    "next_steps": NEXT_STEPS,
     # Users and admins: `is_logged_in(request)` shows the vote buttons, `current_username(request)` who it is
     "is_logged_in": is_logged_in,
     "current_username": current_username,

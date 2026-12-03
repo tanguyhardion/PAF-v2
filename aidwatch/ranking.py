@@ -4,6 +4,7 @@ stored score, which stays what the AI and the source say (scorer.py).
 
     rank  = score × 0.5 ^ (age in days / HALF_LIFE_DAYS) + boost
     boost = VOTE_POINTS per net Useful vote
+          + FLAG_POINTS per next-step flag ("I'd write about it", "Worth digging into", "I have info")
           + CLICK_POINTS × log2(1 + readers who opened the original article)
           + VIEW_POINTS × log2(1 + readers who opened the signal in the app),
             held within ±MAX_BOOST
@@ -21,6 +22,7 @@ from typing import Any, Dict, Iterable, List, Optional
 
 HALF_LIFE_DAYS = 14.0
 VOTE_POINTS = 8.0
+FLAG_POINTS = 4.0
 CLICK_POINTS = 4.0
 VIEW_POINTS = 1.5
 MAX_BOOST = 25.0
@@ -45,6 +47,7 @@ def boost(counts: Optional[Dict[str, int]]) -> float:
     c = counts or {}
     net = int(c.get("likes") or 0) - int(c.get("dislikes") or 0)
     points = (VOTE_POINTS * net
+              + FLAG_POINTS * int(c.get("flags") or 0)
               + CLICK_POINTS * math.log2(1 + int(c.get("clicks") or 0))
               + VIEW_POINTS * math.log2(1 + int(c.get("views") or 0)))
     return max(-MAX_BOOST, min(MAX_BOOST, points))

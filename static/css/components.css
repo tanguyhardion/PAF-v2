@@ -115,7 +115,11 @@
 /* ── Useful / Not useful buttons: see partials/feedback.html. A vote you cast is pressed ── */
 .vote-btn[aria-pressed="true"] { color: rgb(var(--brand-fg)); background-color: rgb(var(--brand) / 0.14); }
 .vote-btn.vote-down[aria-pressed="true"] { color: rgb(225 29 72); background-color: rgb(244 63 94 / 0.12); }
-.vote-btn .vote-n, [data-feedback] .vote-n { font-variant-numeric: tabular-nums; font-weight: 600; }
+.vote-btn .vote-n, [data-feedback] .vote-n, .step-btn .vote-n { font-variant-numeric: tabular-nums; font-weight: 600; }
+/* Next-step flags (partials/next_steps.html): one the user set is highlighted; read-only ones do nothing */
+.step-btn[aria-pressed="true"] { color: rgb(var(--brand-fg)); background-color: rgb(var(--brand) / 0.14); }
+.step-static { cursor: default; }
+.step-static:hover { color: rgb(var(--fg-3)); background-color: rgb(var(--ink) / 0.05); }
 .vote-btn { position: relative; }
 .vote-btn svg { transition: transform 0.25s cubic-bezier(.34, 1.56, .64, 1); }
 .vote-btn.vote-up:hover svg { transform: rotate(-14deg) scale(1.1); }

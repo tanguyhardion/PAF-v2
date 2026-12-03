@@ -27,6 +27,20 @@
   {% endif %}
 {%- endmacro %}
 
+{# The next-step flags a signal carries (next_steps.py), on feed and Review cards: one icon and count per flag, the
+   names in the tooltip. Always rendered (empty when none) so a flag set in the detail view can refresh it
+   (`oob`). Needs `item.steps` (feedback.attach_feedback). #}
+{% macro steps_chip(item, oob=false) -%}
+  {% set steps = item.steps or {} %}
+  <span id="card-steps-{{ item.id }}" class="contents" data-steps-chip{% if oob %} hx-swap-oob="true"{% endif %}>
+    {% if steps %}
+    <span class="chip !py-0.5" title="{% for s in next_steps if steps.get(s.key) %}{{ s.label }}: {{ steps[s.key]|join(', ') }}{{ '. ' if not loop.last }}{% endfor %}">
+      <i data-lucide="signpost" class="w-3 h-3"></i>{% for s in next_steps if steps.get(s.key) %}<i data-lucide="{{ s.icon }}" class="w-3 h-3{{ ' ml-1' if not loop.first }}"></i>{{ steps[s.key]|length }}{% endfor %}
+    </span>
+    {% endif %}
+  </span>
+{%- endmacro %}
+
 {# Useful / Not useful votes and views on a Review card (feedback.py), read-only. Feed cards show card_votes instead
    to logged-in users. Nothing is shown while a signal has no feedback. Needs `item.feedback` (feedback.attach_feedback). #}
 {% macro feedback_chip(item) -%}

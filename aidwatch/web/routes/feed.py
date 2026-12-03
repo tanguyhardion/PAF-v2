@@ -11,9 +11,10 @@ from urllib.parse import quote, urlparse
 
 from aidwatch.auth import current_username, is_admin
 from aidwatch.db import (
-    get_geographies, get_item_by_id, get_item_stats, get_items, get_latest_item_date, set_vote,
+    get_geographies, get_item_by_id, get_item_stats, get_items, get_latest_item_date, set_flag, set_vote,
 )
 from aidwatch.geography import place_options, places_for
+from aidwatch.next_steps import NEXT_STEPS, STEP_FILTERS, STEP_KEYS, steps_for
 from aidwatch.feedback import VOTES, attach_feedback, count_click, count_view
 from aidwatch.stories import attach_coverage
 from aidwatch.web.context import tag_options
@@ -33,7 +34,7 @@ PAGE_SIZE = 50          # signals per page; "Load more" fetches the next page
 DATE_SORTS = ("newest", "oldest")
 
 # A filter left at its default is not written in the address
-FILTER_DEFAULTS = {"query": "", "theme": "all", "industry": "all", "place": "all", "period": "latest",
+FILTER_DEFAULTS = {"query": "", "theme": "all", "industry": "all", "place": "all", "step": "all", "period": "latest",
                    "min_score": "0", "sort": DEFAULT_SORT, "date": ""}
 
 
@@ -49,7 +50,7 @@ def resolve_period(period: Optional[str]) -> dict:
 
 def feed_filters(query: Optional[str] = None, theme: Optional[str] = None, industry: Optional[str] = None,
                  period: Optional[str] = None, min_score: Optional[Any] = None, sort: Optional[str] = None,
-                 date: Optional[str] = None, place: Optional[str] = None) -> Dict[str, str]:
+                 date: Optional[str] = None, place: Optional[str] = None, step: Optional[str] = None) -> Dict[str, str]:
     """The feed's filters as given in an address or a form, cleaned: unknown values fall back to the defaults."""
     score = str(min_score or "0").split(".")[0]
     return {
@@ -57,6 +58,7 @@ def feed_filters(query: Optional[str] = None, theme: Optional[str] = None, indus
         "theme": theme or "all",
         "industry": industry or "all",
         "place": " ".join((place or "all").split())[:60],
+        "step": step if step in STEP_FILTERS else "all",
         "period": period if period in PERIODS else "latest",
         "min_score": score if score in SCORE_THRESHOLDS else "0",
         "sort": sort if sort in SORTS else DEFAULT_SORT,
@@ -79,6 +81,7 @@ def item_filters(filters: Dict[str, str]) -> Dict[str, Any]:
         "industry": filters["industry"],
         "min_score": float(filters["min_score"]),
         "places": places_for(filters.get("place", "all")),
+        "steps": steps_for(filters.get("step", "all")),
         "hide_rejected": True,
         "one_per_story": True,   # a story several sources covered shows once, as its lead
         **window,
@@ -90,6 +93,8 @@ def describe_filters(filters: Dict[str, str]) -> str:
     parts = [f"“{filters['query']}”"] if filters["query"] else []
     parts.append(filters["date"] or PERIODS[filters["period"]])
     parts += [filters[k] for k in ("theme", "industry", "place") if filters.get(k, "all") != "all"]
+    if filters.get("step", "all") != "all":
+        parts.append(f"flagged: {STEP_FILTERS[filters['step']]}")
     if filters["min_score"] != "0":
         parts.append(f"score {SCORE_THRESHOLDS[filters['min_score']]}")
     return " · ".join(parts)
@@ -126,9 +131,10 @@ async def index(
     sort: Optional[str] = Query(None),
     date: Optional[str] = Query(None),
     place: Optional[str] = Query(None),
+    step: Optional[str] = Query(None),
     brief_error: Optional[str] = Query(None),
 ):
-    filters = feed_filters(query, theme, industry, period, min_score, sort, date, place)
+    filters = feed_filters(query, theme, industry, period, min_score, sort, date, place, step)
     tags = tag_options()
     return templates.TemplateResponse(
         request=request,
@@ -141,6 +147,7 @@ async def index(
             "themes": tags["themes"],
             "industries": tags["industries"],
             "places": place_options(get_geographies()),
+            "step_filters": STEP_FILTERS,
             "periods": PERIODS,
             "score_thresholds": SCORE_THRESHOLDS,
             "sorts": SORTS,
@@ -160,9 +167,10 @@ async def list_items(
     period: Optional[str] = Query(None),
     sort: Optional[str] = Query(None),
     place: Optional[str] = Query(None),
+    step: Optional[str] = Query(None),
     offset: int = Query(0, ge=0),
 ):
-    filters = feed_filters(query, theme, industry, period, min_score, sort, date, place)
+    filters = feed_filters(query, theme, industry, period, min_score, sort, date, place, step)
     page = _page(filters, offset, current_username(request))
     if offset:
         # "Load more": only the next cards (and the next button)
@@ -230,6 +238,28 @@ async def signal_page(request: Request, item_id: int):
         status_code=200 if item else 404,
     )
 
+
+
+@router.post("/items/{item_id}/step", response_class=HTMLResponse)
+async def flag_next_step(request: Request, item_id: int, step: str = Form(...)):
+    """Turn one of this user's next-step flags on or off (next_steps.py): "I'd write about it", "Worth digging into",
+    "I have info". Logged-in users and the admin; the answer also refreshes the signal's card when the detail view
+    was opened over the feed."""
+    username = current_username(request)
+    if not username:
+        target = "/login?next=" + quote(f"/signal/{item_id}")
+        return HTMLResponse("Log in to flag a next step.", status_code=401, headers={"HX-Redirect": target})
+    if step not in STEP_KEYS:
+        return HTMLResponse("Unknown next step.", status_code=400)
+    item = _visible_item(request, item_id)
+    if not item:
+        return HTMLResponse("Item not found.", status_code=404)
+    set_flag(item_id, username, step, step not in item.get("my_steps", []))
+    current_path = urlparse(request.headers.get("hx-current-url", "")).path
+    return templates.TemplateResponse(request=request, name="partials/next_steps_response.html", context={
+        "item": _visible_item(request, item_id),
+        "sync_card": current_path == "/feed",
+    })
 
 
 @router.post("/items/{item_id}/vote", response_class=HTMLResponse)

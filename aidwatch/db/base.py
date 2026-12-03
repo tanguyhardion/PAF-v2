@@ -256,6 +256,15 @@ class _Backend(ABC):
                 clicked_at  TEXT NOT NULL,
                 PRIMARY KEY (item_id, viewer)
             )""", mode="none")
+        # "Next step" flags (next_steps.py): each user turns each flag on or off for a signal
+        self._query("""
+            CREATE TABLE IF NOT EXISTS item_flags (
+                item_id     INTEGER NOT NULL,
+                username    TEXT NOT NULL,
+                flag        TEXT NOT NULL,
+                flagged_at  TEXT NOT NULL,
+                PRIMARY KEY (item_id, username, flag)
+            )""", mode="none")
 
     def set_vote(self, item_id: int, username: str, vote: int, now: str) -> None:
         if vote == 0:
@@ -278,8 +287,26 @@ class _Backend(ABC):
         self._query("INSERT INTO item_clicks (item_id, viewer, clicked_at) VALUES (?, ?, ?) "
                     "ON CONFLICT (item_id, viewer) DO NOTHING", (item_id, viewer, now), "none")
 
+    def set_flag(self, item_id: int, username: str, flag: str, on: bool, now: str) -> None:
+        if not on:
+            self._query("DELETE FROM item_flags WHERE item_id = ? AND username = ? AND flag = ?",
+                        (item_id, username, flag), "none")
+            return
+        self._query("INSERT INTO item_flags (item_id, username, flag, flagged_at) VALUES (?, ?, ?, ?) "
+                    "ON CONFLICT (item_id, username, flag) DO NOTHING", (item_id, username, flag, now), "none")
+
+    def get_flags(self, item_ids: List[int]) -> Dict[int, Dict[str, List[str]]]:
+        """{item id: {flag: [user names, earliest first]}} for the signals that have any."""
+        if not item_ids:
+            return {}
+        flags: Dict[int, Dict[str, List[str]]] = {}
+        for r in self._query(f"SELECT item_id, flag, username FROM item_flags WHERE item_id IN "
+                             f"({', '.join('?' for _ in item_ids)}) ORDER BY flagged_at, username", tuple(item_ids)):
+            flags.setdefault(int(r["item_id"]), {}).setdefault(r["flag"], []).append(r["username"])
+        return flags
+
     def get_feedback_counts(self, item_ids: List[int]) -> Dict[int, Dict[str, int]]:
-        """{item id: {"likes", "dislikes", "views", "clicks"}} for the signals that have any."""
+        """{item id: {"likes", "dislikes", "views", "clicks", "flags"}} for the signals that have any."""
         if not item_ids:
             return {}
         marks = ", ".join("?" for _ in item_ids)
@@ -296,14 +323,17 @@ class _Backend(ABC):
         for r in self._query(f"SELECT item_id, COUNT(*) AS clicks FROM item_clicks WHERE item_id IN ({marks}) "
                              "GROUP BY item_id", tuple(item_ids)):
             counts.setdefault(int(r["item_id"]), {})["clicks"] = int(r["clicks"] or 0)
+        for r in self._query(f"SELECT item_id, COUNT(*) AS flags FROM item_flags WHERE item_id IN ({marks}) "
+                             "GROUP BY item_id", tuple(item_ids)):
+            counts.setdefault(int(r["item_id"]), {})["flags"] = int(r["flags"] or 0)
         return counts
 
     # ── The Recommended order (ranking.py) ──────────────────────────────────
     def get_rank_rows(self, query, theme, industry, date, min_score, date_from, review_status, hide_rejected,
-                      one_per_story=False, places=None) -> List[Dict[str, Any]]:
+                      one_per_story=False, places=None, steps=None) -> List[Dict[str, Any]]:
         """What ranking.order needs for every signal a feed filter keeps: id, score and publication date."""
         where, params = self._item_where(query, theme, industry, date, min_score, date_from, review_status, hide_rejected,
-                                         places)
+                                         places, steps)
         return self._query(f"SELECT id, total_score, published_at, date_source FROM {items_source(where, one_per_story)}",
                            tuple(params))
 

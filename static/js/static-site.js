@@ -55,7 +55,7 @@
 
   const form = document.getElementById('filter-form');
   if (!form) return;
-  const DEFAULTS = { query: '', period: 'latest', theme: 'all', industry: 'all', place: 'all', min_score: '0', sort: 'recommended' };
+  const DEFAULTS = { query: '', period: 'latest', theme: 'all', industry: 'all', place: 'all', step: 'all', min_score: '0', sort: 'recommended' };
   const cards = Array.from(document.querySelectorAll('[data-card]'));
   const list = cards.length ? cards[0].parentElement : null;
   const label = document.querySelector('[data-count-label]');
@@ -92,6 +92,8 @@
         && (v.industry === 'all' || d.industry === v.industry)
         // A region keeps its countries too: data-place lists the card's place and its region ("luxembourg|europe")
         && (v.place === 'all' || (d.place || '').split('|').includes(v.place.toLowerCase()))
+        // Next step: "any" keeps every flagged card; a flag keeps the cards carrying it (data-steps="write|info")
+        && (v.step === 'all' || (v.step === 'any' ? !!d.steps : (d.steps || '').split('|').includes(v.step)))
         && Number(d.score) >= Number(v.min_score || 0)
         && words.every((w) => d.text.includes(w));
       c.hidden = !ok;

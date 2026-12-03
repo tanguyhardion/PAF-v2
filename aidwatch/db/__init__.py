@@ -127,6 +127,16 @@ def record_view(item_id: int, viewer: str) -> None:
     get_backend().record_view(item_id, viewer, datetime.now().isoformat())
 
 
+def set_flag(item_id: int, username: str, flag: str, on: bool) -> None:
+    """Turn one of this user's next-step flags on or off for a signal (next_steps.py)."""
+    get_backend().set_flag(item_id, username, flag, on, datetime.now().isoformat())
+
+
+def get_flags(item_ids: List[int]) -> Dict[int, Dict[str, List[str]]]:
+    """{item id: {flag: [user names]}} for the signals that have any."""
+    return get_backend().get_flags(item_ids)
+
+
 def record_click(item_id: int, viewer: str) -> None:
     """A click through to the original article, counted once per viewer and signal."""
     get_backend().record_click(item_id, viewer, datetime.now().isoformat())
@@ -210,22 +220,24 @@ def get_items(
     sort: str = "score",
     one_per_story: bool = False,
     places: Optional[List[str]] = None,
+    steps: Optional[List[str]] = None,
 ) -> List[Dict[str, Any]]:
     """review_status keeps one status; hide_rejected drops rejected signals (the public feed).
     sort is one of ITEM_SORTS: best score first (default), newest or oldest publication first, most useful;
     or RANKED_SORT, "recommended": the score fading with age plus the team's votes and reading (ranking.py).
     one_per_story keeps only the lead of each story among the signals the filters keep (stories.py).
-    places keeps the signals tagged with one of these places (geography.places_for)."""
+    places keeps the signals tagged with one of these places (geography.places_for).
+    steps keeps the signals someone flagged with one of these next steps (next_steps.steps_for)."""
     backend = get_backend(db_path)
     if sort == RANKED_SORT:
         from aidwatch import ranking
         rows = backend.get_rank_rows(query, theme, industry, date, min_score, date_from, review_status, hide_rejected,
-                                     one_per_story, places)
+                                     one_per_story, places, steps)
         ids = ranking.order(rows, backend.get_feedback_counts([int(r["id"]) for r in rows]))
         return backend.get_items_by_ids(ids[offset:offset + limit])
     return backend.get_items(
         query, theme, industry, date, min_score, limit, offset, date_from, review_status, hide_rejected,
-        sort if sort in ITEM_SORTS else "score", one_per_story, places,
+        sort if sort in ITEM_SORTS else "score", one_per_story, places, steps,
     )
 
 
@@ -240,12 +252,13 @@ def get_item_stats(
     hide_rejected: bool = False,
     one_per_story: bool = False,
     places: Optional[List[str]] = None,
+    steps: Optional[List[str]] = None,
     **_ignored: Any,
 ) -> Dict[str, Any]:
     """For the same filters as get_items: {"total", "top" (scoring 80+), "first_published", "last_published"}.
     Paging and sort arguments are accepted and ignored, so callers can pass one set of filters to both."""
     stats = get_backend().get_item_stats(query, theme, industry, date, min_score, date_from, review_status, hide_rejected,
-                                         one_per_story, places)
+                                         one_per_story, places, steps)
     stats = dict(stats or {})
     return {**stats, "total": int(stats.get("total") or 0), "top": int(stats.get("top") or 0)}
 

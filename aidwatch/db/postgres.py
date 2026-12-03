@@ -178,7 +178,7 @@ class PostgresBackend(_Backend):
             self._put_conn(conn)
 
     def _item_where(self, query, theme, industry, date, min_score, date_from, review_status, hide_rejected,
-                    places=None):
+                    places=None, steps=None):
         """The WHERE clause (with %s placeholders) and its parameters for a feed filter."""
         conditions: List[str] = []
         params: List[Any] = []
@@ -215,6 +215,10 @@ class PostgresBackend(_Backend):
             # The Place filter: a region with its countries, a country, or Global (geography.places_for)
             conditions.append(f"geography IN ({', '.join('%s' for _ in places)})")
             params.extend(places)
+        if steps:
+            # The Next step filter: signals someone flagged with one of these (next_steps.steps_for)
+            conditions.append(f"id IN (SELECT item_id FROM item_flags WHERE flag IN ({', '.join('%s' for _ in steps)}))")
+            params.extend(steps)
 
         return (f"WHERE {' AND '.join(conditions)}" if conditions else ""), params
 
@@ -233,9 +237,10 @@ class PostgresBackend(_Backend):
         sort: str = "score",
         one_per_story: bool = False,
         places: Optional[List[str]] = None,
+        steps: Optional[List[str]] = None,
     ) -> List[Dict[str, Any]]:
         where, params = self._item_where(query, theme, industry, date, min_score, date_from, review_status, hide_rejected,
-                                         places)
+                                         places, steps)
         conn = self._get_conn()
         try:
             c = conn.cursor()
@@ -250,9 +255,9 @@ class PostgresBackend(_Backend):
             self._put_conn(conn)
 
     def get_item_stats(self, query, theme, industry, date, min_score, date_from, review_status, hide_rejected,
-                       one_per_story=False, places=None) -> Dict[str, Any]:
+                       one_per_story=False, places=None, steps=None) -> Dict[str, Any]:
         where, params = self._item_where(query, theme, industry, date, min_score, date_from, review_status, hide_rejected,
-                                         places)
+                                         places, steps)
         conn = self._get_conn()
         try:
             c = conn.cursor()

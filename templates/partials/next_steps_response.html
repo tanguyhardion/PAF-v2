@@ -1,0 +1,7 @@
+{#
+  The answer to a next-step flag (POST /items/<id>/step): the detail view's block with the new flags. When the detail
+  view was opened over the feed, the signal's card follows (`sync_card`, an out-of-band swap of its chip).
+#}
+{% from "macros/signal.html" import steps_chip %}
+{% include "partials/next_steps.html" %}
+{% if sync_card %}{{ steps_chip(item, oob=true) }}{% endif %}

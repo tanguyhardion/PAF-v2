@@ -116,6 +116,9 @@ def run_tests():
     # 11b2. The feed's Recommended order: score fading with age, votes, clicks through and views
     test_recommended(dummy_item)
 
+    # 11b3. Next-step flags shared with the team (write about it, dig deeper, I have info)
+    test_next_steps(dummy_item)
+
     # 11c. Newsletter: top picks by interest, a few added by hand, links back to the app
     test_newsletter_picks(dummy_item)
 
@@ -767,6 +770,96 @@ def test_recommended(dummy_item):
     print("✔ Recommended verified (score fading with age, votes, clicks through counted by /go/, views; default sort).")
 
 
+def test_next_steps(dummy_item):
+    """Logged-in users flag what they would do with a signal; everyone sees who flagged what; the feed filters by
+    flag; each flag moves a signal up the Recommended order."""
+    from fastapi.testclient import TestClient
+    from aidwatch import main, ranking
+    from aidwatch.db import get_flags, get_item_stats, get_items, insert_item
+    from aidwatch.next_steps import STEP_KEYS, step_keys, steps_for
+    from aidwatch.web.routes.feed import describe_filters, feed_filters
+
+    assert STEP_KEYS == ("write", "dig", "info")
+    assert steps_for("any") == list(STEP_KEYS) and steps_for("dig") == ["dig"] and steps_for("all") is None
+    assert steps_for("nonsense") is None and feed_filters(step="nonsense")["step"] == "all"
+    assert step_keys({"info": ["a"], "write": ["b"]}) == "write|info" and step_keys(None) == ""
+    assert "flagged: Worth digging into" in describe_filters(feed_filters(step="dig"))
+    assert ranking.boost({"flags": 2}) == 2 * ranking.FLAG_POINTS
+
+    keys = ("SESSION_SECRET", "ADMIN_PASSWORD", "USER_USERNAME", "USER_PASSWORD", "REQUIRE_LOGIN")
+    saved_env = {k: os.environ.get(k) for k in keys}
+    for k in ("USER_USERNAME", "USER_PASSWORD", "REQUIRE_LOGIN"):
+        os.environ.pop(k, None)
+    os.environ.update(SESSION_SECRET="s" * 40, ADMIN_PASSWORD="steps-test-passphrase")
+    same_site = {"origin": "http://testserver"}
+    try:
+        day = "2001-06-07"
+        flagged_id = insert_item({**dummy_item, "canonical_url": "https://steps.example/a", "title": "Steps flagged",
+                                  "ingested_date": day, "total_score": 50.0})
+        plain_id = insert_item({**dummy_item, "canonical_url": "https://steps.example/b", "title": "Steps plain",
+                                "ingested_date": day, "total_score": 52.0})
+
+        # Visitors: no flagging, a link to log in
+        visitor = TestClient(main.app, base_url="http://testserver")
+        refused = visitor.post(f"/items/{flagged_id}/step", data={"step": "write"}, headers=same_site)
+        assert refused.status_code == 401 and refused.headers["hx-redirect"].startswith("/login?next=")
+        assert "Log in to flag" in visitor.get(f"/items/{flagged_id}").text
+
+        # A user and the admin flag it; the same flag again takes it back; several flags at once
+        user = TestClient(main.app, base_url="http://testserver")
+        user.post("/login", data={"username": "user", "password": "user"}, headers=same_site)
+        admin = TestClient(main.app, base_url="http://testserver")
+        admin.post("/login", data={"username": "admin", "password": "steps-test-passphrase"}, headers=same_site)
+        detail = user.get(f"/items/{flagged_id}").text
+        assert 'hx-post="/items/%d/step"' % flagged_id in detail and "I&#39;d write about it" in detail
+        flagged = user.post(f"/items/{flagged_id}/step", data={"step": "write"}, headers=same_site)
+        assert flagged.status_code == 200 and 'step-btn" aria-pressed="true"' in flagged.text
+        assert "user</span> · I&#39;d write about it" in flagged.text, "everyone sees who flagged what"
+        user.post(f"/items/{flagged_id}/step", data={"step": "dig"}, headers=same_site)
+        user.post(f"/items/{flagged_id}/step", data={"step": "dig"}, headers=same_site)   # taken back
+        admin.post(f"/items/{flagged_id}/step", data={"step": "write"}, headers=same_site)
+        admin.post(f"/items/{flagged_id}/step", data={"step": "info"}, headers=same_site)
+        assert get_flags([flagged_id])[flagged_id] == {"write": ["user", "admin"], "info": ["admin"]}
+        assert user.post(f"/items/{flagged_id}/step", data={"step": "maybe"}, headers=same_site).status_code == 400
+        assert user.post("/items/999999/step", data={"step": "write"}, headers=same_site).status_code == 404
+        assert user.post(f"/items/{flagged_id}/step", data={"step": "write"}).status_code == 403, "cross-site check"
+        user.post(f"/items/{flagged_id}/step", data={"step": "write"}, headers=same_site)   # the user takes it back
+        user.post(f"/items/{flagged_id}/step", data={"step": "write"}, headers=same_site)   # and sets it again
+
+        # Seen by a visitor too: names in the detail, counts on the card
+        seen = visitor.get(f"/items/{flagged_id}").text
+        assert "admin, user</span> · I&#39;d write about it" in seen or "user, admin</span> · I&#39;d write about it" in seen
+        assert "hx-post=\"/items/%d/step\"" % flagged_id not in seen, "visitors cannot flag"
+        feed = visitor.get(f"/feed?date={day}").text
+        card = feed.split(f'id="card-steps-{flagged_id}"')[1].split("</span>\n  </span>")[0]
+        assert 'data-lucide="pen-line"' in card and 'data-lucide="message-square-plus"' in card
+        assert 'data-steps="write|info"' in feed and f'id="card-steps-{plain_id}"' in feed
+
+        # The feed's Next step filter, in the address; its counts follow
+        assert [i["id"] for i in get_items(date=day, steps=steps_for("any"))] == [flagged_id]
+        assert get_items(date=day, steps=steps_for("dig")) == []
+        assert get_item_stats(date=day, steps=steps_for("info"))["total"] == 1
+        only = visitor.get(f"/items?date={day}&step=write")
+        assert "step=write" in only.headers["HX-Push-Url"] and "Steps plain" not in only.text and "Steps flagged" in only.text
+        assert '<option value="any">Any flag</option>' in feed and 'aria-label="Next step"' in feed
+
+        # Recommended: the flagged signal passes the plain one despite its lower score
+        assert [i["id"] for i in get_items(date=day, sort="recommended")] == [flagged_id, plain_id]
+        assert "next step" in feed, "the Recommended tooltip says so"
+
+        # Flagged in the detail view over the feed: the card's chip follows
+        synced = admin.post(f"/items/{plain_id}/step", data={"step": "dig"},
+                            headers={**same_site, "HX-Current-URL": "http://testserver/feed"}).text
+        assert f'id="card-steps-{plain_id}"' in synced and 'hx-swap-oob="true"' in synced
+        assert "Steps flagged" in admin.get("/review").text and "data-steps-chip" in admin.get("/review").text
+    finally:
+        for key, value in saved_env.items():
+            os.environ.pop(key, None)
+            if value is not None:
+                os.environ[key] = value
+    print("✔ Next steps verified (flags per user, shared names, card chips, Next step filter, Recommended boost).")
+
+
 def test_newsletter_picks(dummy_item):
     """A new issue starts with the period's top picks (views, then Useful minus Not useful votes, then score);
     an admin adds at most MAX_ADDED by hand and can remove picks; the email links each signal to the app."""
@@ -867,7 +960,8 @@ def test_feedback(dummy_item):
                                 "total_score": 41.0})
         other_id = insert_item({**dummy_item, "canonical_url": "https://example.com/feedback-b", "title": "Other one",
                                 "total_score": 99.0})
-        assert summarise({}) == {"likes": 0, "dislikes": 0, "views": 0, "clicks": 0, "net": 0, "approval": None}
+        assert summarise({}) == {"likes": 0, "dislikes": 0, "views": 0, "clicks": 0, "flags": 0, "net": 0,
+                                 "approval": None}
 
         # Visitors: counts and a link to log in; a view counts once per session
         visitor = TestClient(main.app, base_url="http://testserver")

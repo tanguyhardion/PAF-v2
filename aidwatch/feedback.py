@@ -28,7 +28,7 @@ VOTE_CHOICES = [
     {"key": "up", "value": 1, "icon": "lightbulb", "label": "Useful", "count": "likes"},
     {"key": "down", "value": -1, "icon": "lightbulb-off", "label": "Not useful", "count": "dislikes"},
 ]
-EMPTY = {"likes": 0, "dislikes": 0, "views": 0, "clicks": 0}
+EMPTY = {"likes": 0, "dislikes": 0, "views": 0, "clicks": 0, "flags": 0}
 
 
 def summarise(counts: Dict[str, int]) -> Dict[str, Any]:
@@ -39,9 +39,11 @@ def summarise(counts: Dict[str, int]) -> Dict[str, Any]:
 
 
 def attach_feedback(items: List[Dict[str, Any]], username: Optional[str] = None) -> List[Dict[str, Any]]:
-    """Add `feedback` to each signal, its Recommended `rank` (ranking.py), and `my_vote` (1, -1 or 0) when a user
-    is given."""
+    """Add `feedback` to each signal, its next-step flags (`steps`, next_steps.py), its Recommended `rank`
+    (ranking.py), and `my_vote` (1, -1 or 0) and `my_steps` when a user is given."""
+    from aidwatch.next_steps import attach_steps
     from aidwatch.ranking import rank
+    attach_steps(items, username)
     counts = get_feedback_counts([int(i["id"]) for i in items])
     for item in items:
         item["feedback"] = summarise(counts.get(int(item["id"]), {}))

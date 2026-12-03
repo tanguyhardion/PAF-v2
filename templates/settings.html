@@ -414,16 +414,16 @@
 
     <!-- Section 7: Prospect Watch -->
     {% set pw = config.prospects %}
-    <div class="card rounded-3xl p-6 sm:p-7 space-y-5">
+    <div id="prospect-watch" class="card rounded-3xl p-6 sm:p-7 space-y-5 scroll-mt-24">
       <div class="flex items-center justify-between gap-3 pb-1">
         <div class="flex items-center gap-3">
           <span class="grid place-items-center w-8 h-8 rounded-xl bg-brand/15 text-brand-fg"><i data-lucide="radar" class="w-4 h-4"></i></span>
           <h2 class="text-base font-semibold text-fg tracking-[-0.01em]">Prospect Watch</h2>
         </div>
         <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <label class="inline-flex items-center gap-2 text-[13px] text-fg-2 cursor-pointer" title="Off: the Prospects page, its menu entry and its Run now choices are hidden, here and on the static site">
+          <label class="inline-flex items-center gap-2 text-[13px] text-fg-2 cursor-pointer" title="Off: Prospect Watch is hidden from everyone, admins included: no tile on the toolbox home, no entry in the tool switcher, no Run now choice, here and on the static site">
             <input type="checkbox" name="show_prospects" value="1" {{ 'checked' if config.show_prospects }}>
-            Show in the app
+            Show in the toolbox
           </label>
           <label class="inline-flex items-center gap-2 text-[13px] text-fg-2 cursor-pointer">
             <input type="checkbox" name="prospects_enabled" value="1" {{ 'checked' if pw.enabled }}>
@@ -432,7 +432,7 @@
         </div>
       </div>
       {% if not config.show_prospects %}
-      <p class="text-[13px] text-fg-3">Hidden from the app: no Prospects page, menu entry or Run now choice. Tick <span class="font-medium text-fg-2">Show in the app</span> and save to bring it back.</p>
+      <p class="text-[13px] text-fg-3">Hidden from everyone, admins included: no tile on the toolbox home, no entry in the tool switcher, no Run now choice. Tick <span class="font-medium text-fg-2">Show in the toolbox</span> and save to bring it back.</p>
       {% endif %}
       {# The settings stay in the form while hidden, so saving the page keeps them #}
       <div class="space-y-5" {{ 'hidden' if not config.show_prospects }}>

@@ -130,12 +130,12 @@ def load_demo(db_path: str, admin: bool = False) -> None:
 
 
 def page_file(path: str) -> str:
-    """Where a page of the app is saved: "/" -> index.html, "/feed" -> feed/index.html,
-    "/?id=3" -> overview/3/index.html, "/signal/7" -> signal/7/index.html."""
+    """Where a page of the app is saved: "/" -> index.html (the toolbox home), "/feed" -> feed/index.html,
+    "/overview?id=3" -> overview/3/index.html, "/signal/7" -> signal/7/index.html."""
     parts = urlsplit(path)
     query = parse_qs(parts.query)
     overview_id = query.get("id")
-    if parts.path in ("/", "/overview") and overview_id:
+    if parts.path == "/overview" and overview_id:
         return f"overview/{overview_id[0]}/index.html"
     # Review tabs: "/review?status=rejected" -> review/rejected/index.html (the feed tab is the Review page itself)
     status = (query.get("status") or ["feed"])[0]
@@ -231,7 +231,7 @@ def _render(out: str, base: str, site_url: str, db: Optional[str], work: str, ad
     init_db(db)
     templates.env.globals["static_export"] = True
     templates.env.globals["static_built"] = datetime.now(timezone.utc).strftime("%d %b %Y")
-    shown = prospects_shown()   # the Prospect Watch module (Settings, "Show in the app")
+    shown = prospects_shown()   # the Prospect Watch module (Settings, "Show in the toolbox")
     templates.env.globals["static_note"] = (
         ("Read-only preview with sample data: real articles from November 2026"
          + ("; the companies in Prospects are fictional, each modelled on a real event." if shown else ".") if sample
@@ -250,9 +250,9 @@ def _render(out: str, base: str, site_url: str, db: Optional[str], work: str, ad
         if client.get("/review", follow_redirects=False).status_code != 200:
             raise RuntimeError("could not render the pages as an admin")
 
-    pages = ["/", "/feed?period=all"]
+    pages = ["/", "/overview", "/feed?period=all"]
     briefings = get_briefings(limit=50)
-    pages += [f"/?id={b['id']}" for b in briefings[1:]]   # the latest is the home page
+    pages += [f"/overview?id={b['id']}" for b in briefings[1:]]   # the latest is /overview itself
     signals = get_items(limit=100000, hide_rejected=not admin)
     pages += [f"/signal/{i['id']}" for i in signals]
     if admin:

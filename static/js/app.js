@@ -162,8 +162,8 @@
     const box = document.getElementById('run-button-container');
     if (box && window.htmx) window.htmx.trigger(box, 'run-status-refresh');
   }
-  /* ── Anchored popovers ([popover][data-anchor="#id"], e.g. the run menu): opened just under the element,
-     right edges aligned ── */
+  /* ── Anchored popovers ([popover][data-anchor="#id"]: the run menu, the tool switcher): opened just under the
+     element, right edges aligned, or left edges with data-anchor-align="start" ── */
 
   document.addEventListener('beforetoggle', (e) => {
     const pop = e.target;
@@ -172,7 +172,11 @@
     if (!anchor) return;
     const box = anchor.getBoundingClientRect();
     pop.style.top = `${Math.round(box.bottom + 8)}px`;
-    pop.style.right = `${Math.max(12, Math.round(window.innerWidth - box.right))}px`;
+    if (pop.dataset.anchorAlign === 'start') {
+      pop.style.left = `${Math.max(12, Math.round(box.left))}px`;
+    } else {
+      pop.style.right = `${Math.max(12, Math.round(window.innerWidth - box.right))}px`;
+    }
   }, true);
 
   window.addEventListener('pageshow', (e) => { if (e.persisted) refreshRunStatus(); });

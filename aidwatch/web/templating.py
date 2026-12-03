@@ -14,6 +14,7 @@ from aidwatch.llm.base import parse_entities
 from aidwatch.db import REJECT_REASONS, get_ingestion_runs
 from aidwatch.feedback import VOTE_CHOICES
 from aidwatch.geography import place_keys
+from aidwatch.modules import current_module, module_pages, visible_modules
 from aidwatch.next_steps import NEXT_STEPS, step_keys
 from aidwatch.web.context import prospects_shown
 from aidwatch.prospects import country_name
@@ -143,6 +144,11 @@ def last_feed_update() -> Optional[str]:
     return None
 
 
+def toolbox_modules(admin: bool) -> list:
+    """The tools this person sees (aidwatch/modules.py), for the header's switcher and the toolbox home."""
+    return visible_modules(admin, prospects_shown())
+
+
 def pub_date(value) -> str:
     dt = _published(value)
     return dt.strftime("%Y-%m-%d") if dt else "—"
@@ -259,6 +265,10 @@ templates.env.globals.update({
     "schedule_timezone": schedule_timezone,
     # Whether the Prospect Watch module is shown: its menu entry and Run now choices (Settings)
     "prospects_shown": prospects_shown,
+    # The toolbox's tools (modules.py): those this person sees, the one a page belongs to, its pages
+    "toolbox_modules": toolbox_modules,
+    "current_module": current_module,
+    "module_pages": module_pages,
     # True while this request shows the demo database instead of the real one (demo_db.py)
     "demo_database": demo_db.active,
 })

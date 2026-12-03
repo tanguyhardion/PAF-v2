@@ -65,7 +65,7 @@
       <h3 class="text-[13px] font-medium text-fg-3 px-1 pt-4">Earlier overviews</h3>
       <div class="space-y-0.5">
         {% for h in history %}
-        <a href="/?id={{ h.id }}" aria-current="{{ 'true' if h.id == briefing.id else 'false' }}"
+        <a href="/overview?id={{ h.id }}" aria-current="{{ 'true' if h.id == briefing.id else 'false' }}"
            class="block px-3 py-2 rounded-xl text-[13px] text-fg-2 hover:text-fg hover:bg-ink/[0.04] aria-[current=true]:bg-surface aria-[current=true]:text-fg">
           <span class="block truncate font-medium">{{ h.title }}</span>
           <span class="text-xs text-fg-4">{{ periods.get(h.period, h.period) }} · <span class="font-mono">{{ h.date_to }}</span>{% if is_admin(request) and h.status in ('draft', 'withdrawn') %} · {{ h.status | title }}{% endif %}</span>

@@ -6,7 +6,7 @@ from aidwatch.config import load_config
 
 
 def prospects_shown() -> bool:
-    """Whether the Prospect Watch module is shown (Settings, "Show in the app")."""
+    """Whether the Prospect Watch module is shown (Settings, "Show in the toolbox")."""
     return load_config().show_prospects
 
 

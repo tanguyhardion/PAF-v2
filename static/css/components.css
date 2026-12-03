@@ -242,10 +242,10 @@
   text-align: left; border-radius: 1rem;
   background-color: rgb(var(--surface)); color: rgb(var(--ink));
   box-shadow: 0 0 0 1px rgb(var(--ink) / 0.08), 0 12px 32px rgb(0 0 0 / 0.18);
-  opacity: 0; visibility: hidden; transform: translateY(-4px);
-  transition: opacity 0.15s, transform 0.15s, visibility 0.15s;
+  opacity: 0; visibility: hidden;
+  transition: opacity 0.15s, visibility 0.15s;
 }
-.info-tip:hover .info-tip-panel, .info-tip:focus-within .info-tip-panel { opacity: 1; visibility: visible; transform: none; }
+.info-tip:hover .info-tip-panel, .info-tip:focus-within .info-tip-panel { opacity: 1; visibility: visible; }
 /* Opens leftwards, for a button near the right of a row (the feed's Sort) */
 .info-tip-end .info-tip-panel { left: auto; right: -0.5rem; width: min(20rem, calc(100vw - 3rem)); }
 /* On small screens the button may wrap anywhere in its row: the panel spans the nearest positioned container
@@ -515,8 +515,9 @@ textarea.field { line-height: 1.6; }
   .nav-drawer, .nav-more, .nav-drawer:popover-open, .nav-more:popover-open { transform: none; }
 }
 
-/* ── Run menu (partials/run_menu.html): what Run now starts. app.js sets top/right under its button ── */
-.run-menu {
+/* ── Anchored menus: Run now's choices (partials/run_menu.html) and the tool switcher (macros/nav.html).
+   app.js places them under their button: right edges aligned, or left ones with .pop-menu-start ── */
+.pop-menu {
   position: fixed; inset: auto; margin: 0; border: 0; color: inherit;
   width: min(17rem, calc(100vw - 1.5rem)); padding: 0.375rem; border-radius: 1.25rem;
   background-color: rgb(var(--surface));
@@ -524,11 +525,25 @@ textarea.field { line-height: 1.6; }
   opacity: 0; transform: scale(0.96); transform-origin: top right;
   transition: opacity 0.15s var(--ease-out), transform 0.2s var(--ease-out), overlay 0.2s allow-discrete, display 0.2s allow-discrete;
 }
-.run-menu:popover-open { opacity: 1; transform: none; }
+.pop-menu:popover-open { opacity: 1; transform: none; }
+.pop-menu-start { width: min(21rem, calc(100vw - 1.5rem)); transform-origin: top left; }
 @starting-style {
-  .run-menu:popover-open { opacity: 0; transform: scale(0.96); }
+  .pop-menu:popover-open { opacity: 0; transform: scale(0.96); }
 }
-:root.dark .run-menu { background-color: rgb(var(--elevated)); }
+:root.dark .pop-menu { background-color: rgb(var(--elevated)); }
 @media (prefers-reduced-motion: reduce) {
-  .run-menu, .run-menu:popover-open { transform: none; }
+  .pop-menu, .pop-menu:popover-open { transform: none; }
 }
+
+/* ── Toolbox (aidwatch/modules.py): tool icons, and the home page's tiles (toolbox.html).
+   Hover changes colours only: nothing moves (no translate), and the News Watch gradient stays ── */
+.tool-icon { display: inline-grid; place-items: center; flex-shrink: 0; color: #0b0b0c; }
+.tool-icon-news { background-color: rgb(var(--brand)); }
+.tool-icon-prospects { background-color: rgb(56 189 248); }
+.tool-icon-home { background-color: rgb(var(--ink) / 0.06); color: rgb(var(--fg-3)); }
+.tool-tile { transition: background-color 0.15s ease, box-shadow 0.2s ease; }
+.tool-tile:hover { background-color: rgb(var(--surface-hover)); box-shadow: 0 14px 34px -18px rgb(0 0 0 / 0.35); }
+:root.dark .tool-tile:hover { box-shadow: 0 14px 34px -18px rgb(0 0 0 / 0.8); }
+.tool-tile-news { background-image: linear-gradient(140deg, rgb(var(--brand) / 0.12), transparent 58%); }
+.tool-tile .tile-open svg { transition: color 0.15s; }
+.tool-tile-add { box-shadow: inset 0 0 0 1.5px rgb(var(--ink) / 0.12); }

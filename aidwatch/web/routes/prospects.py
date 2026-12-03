@@ -1,5 +1,5 @@
 """Prospect Watch (admin only): prospect pipeline data stays internal, so every page and action needs a login.
-While the module is hidden (Settings, "Show in the app"), every route here answers 404."""
+While the module is hidden (Settings, "Show in the toolbox"), every route here answers 404."""
 
 import csv
 import html

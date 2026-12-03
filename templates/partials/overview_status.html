@@ -2,7 +2,7 @@
 {% if waiting_draft %}
 <div class="card rounded-2xl px-5 py-3 text-sm text-fg-2 flex flex-wrap items-center justify-between gap-3">
   <span><span class="chip chip-warning !py-0.5 mr-1.5">Draft</span>A newer overview is waiting to be checked and published: <span class="font-medium text-fg">{{ waiting_draft.title }}</span></span>
-  <a href="/?id={{ waiting_draft.id }}" class="h-8 px-3 inline-flex items-center gap-1.5 rounded-full text-xs font-medium text-fg-2 bg-ink/5 hover:bg-ink/10">Open the draft</a>
+  <a href="/overview?id={{ waiting_draft.id }}" class="h-8 px-3 inline-flex items-center gap-1.5 rounded-full text-xs font-medium text-fg-2 bg-ink/5 hover:bg-ink/10">Open the draft</a>
 </div>
 {% endif %}
 {% if briefing %}

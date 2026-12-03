@@ -1,6 +1,6 @@
-"""Overview, the home page: the LLM-written article that sums up a period, with its cited sources.
+"""Overview, News Watch's first page: the LLM-written article that sums up a period, with its cited sources.
 Admins write one from approved signals (a draft), check it and publish it; visitors only see published ones.
-/overview stays as an alias of / for older links."""
+It was the home page before the toolbox; old "/?id=N" links are redirected here (routes/toolbox.py)."""
 
 import threading
 from typing import Optional
@@ -21,7 +21,6 @@ router = APIRouter()
 _writing = threading.Lock()
 
 
-@router.get("/", response_class=HTMLResponse)
 @router.get("/overview", response_class=HTMLResponse)
 async def overview_page(request: Request, id: Optional[int] = Query(None), error: Optional[str] = Query(None)):
     admin = is_admin(request)
@@ -54,22 +53,22 @@ def is_published(briefing: dict) -> bool:
 @router.post("/overview/{briefing_id}/publish", dependencies=[Depends(require_admin)])
 async def overview_publish(briefing_id: int):
     if not publish_briefing(briefing_id):
-        return RedirectResponse(f"/?id={briefing_id}&error=unpublishable", status_code=303)
-    return RedirectResponse(f"/?id={briefing_id}", status_code=303)
+        return RedirectResponse(f"/overview?id={briefing_id}&error=unpublishable", status_code=303)
+    return RedirectResponse(f"/overview?id={briefing_id}", status_code=303)
 
 
 @router.post("/overview/{briefing_id}/unpublish", dependencies=[Depends(require_admin)])
 async def overview_unpublish(briefing_id: int):
     if get_briefing(briefing_id):
         unpublish_briefing(briefing_id)
-    return RedirectResponse(f"/?id={briefing_id}", status_code=303)
+    return RedirectResponse(f"/overview?id={briefing_id}", status_code=303)
 
 
 @router.post("/overview/generate", dependencies=[Depends(require_admin)])
 def write_overview(period: str = Form("7d")):
     # A plain (sync) route: FastAPI runs it in a worker thread, so the slow LLM call does not block other pages
     if not _writing.acquire(blocking=False):
-        return RedirectResponse("/?error=busy", status_code=303)
+        return RedirectResponse("/overview?error=busy", status_code=303)
     try:
         briefing = generate_briefing(period)
     except Exception:
@@ -77,5 +76,5 @@ def write_overview(period: str = Form("7d")):
     finally:
         _writing.release()
     if not briefing:
-        return RedirectResponse("/?error=failed", status_code=303)
-    return RedirectResponse(f"/?id={briefing['id']}", status_code=303)
+        return RedirectResponse("/overview?error=failed", status_code=303)
+    return RedirectResponse(f"/overview?id={briefing['id']}", status_code=303)

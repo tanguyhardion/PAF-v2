@@ -1,9 +1,16 @@
 <!DOCTYPE html>
 <html lang="en" class="h-full">
 <head>
+  {% set admin = is_admin(request) %}
+  {% set logged_in = is_logged_in(request) %}
+  {# The toolbox (aidwatch/modules.py): the tool this page belongs to, none on the toolbox home and login #}
+  {% set tools = toolbox_modules(admin) %}
+  {% set tool = current_module(active_page, request.query_params.get('tool'), tools) %}
+  {% set nav_items = module_pages(tool, admin) %}
+  {% set nav_active = active_page %}
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <title>AI & Data Watch</title>
+  <title>{{ tool.name ~ ' · ' if tool }}Toolbox</title>
   <link rel="icon" type="image/svg+xml" href="{{ static('favicon.svg') }}">
   <!-- Theme bootstrap: explicit choice wins, otherwise follow the device preference (runs before paint to avoid a flash) -->
   <script>
@@ -28,46 +35,55 @@
   {% block head %}{% endblock %}
 </head>
 <body class="h-full flex flex-col pb-24 sm:pb-0 font-sans antialiased bg-canvas text-fg-2">
-  {% from "macros/nav.html" import NAV_ITEMS, header_nav, burger, nav_drawer, bottom_nav %}
-  {% set admin = is_admin(request) %}
-  {% set logged_in = is_logged_in(request) %}
-  {% set nav_items = NAV_ITEMS if admin else NAV_ITEMS | rejectattr('admin') | list %}
-  {# Pages of a hidden module (Prospect Watch, Settings) are left out #}
-  {% if not prospects_shown() %}{% set nav_items = nav_items | rejectattr('module', 'equalto', 'prospects') | list %}{% endif %}
-  {% set nav_active = active_page or 'overview' %}
-  <!-- Header / Navigation: floating bar. The pills collapse into a side menu when they no longer fit
-       (static/js/nav.js); on phones a bottom bar takes over (macros/nav.html) -->
+  {% from "macros/nav.html" import header_nav, burger, nav_drawer, bottom_nav, tool_switcher %}
+  <!-- Header: the logo (the toolbox home), the tool switcher, the tool's pages, then the actions.
+       The pills collapse into a side menu when they no longer fit (static/js/nav.js); on phones a bottom bar
+       takes over (macros/nav.html) -->
   <header class="sticky top-0 z-30 px-3 sm:px-4 pt-3">
     <div class="max-w-6xl mx-auto h-14 pl-3 pr-2 flex items-center gap-2 rounded-full bg-surface/75 backdrop-blur-xl shadow-[0_1px_2px_rgb(0_0_0/0.04),0_8px_24px_-12px_rgb(0_0_0/0.12)] dark:shadow-[0_8px_24px_-12px_rgb(0_0_0/0.8)]" data-nav>
-      {{ burger() }}
-      <a href="/" class="logo-link flex items-center gap-2.5 shrink-0 mr-2 lg:mr-4 text-fg" aria-label="AI & Data Watch home">
+      {% if tool %}{{ burger() }}{% endif %}
+      <a href="/" class="logo-link flex items-center gap-2.5 shrink-0 text-fg" aria-label="Toolbox home" title="All tools">
         {% with logo_class='w-8 h-8 shrink-0' %}{% include "partials/logo.svg" %}{% endwith %}
-        <span class="text-[15px] font-semibold tracking-tight text-fg whitespace-nowrap">
-          <span class="sm:hidden">AI&amp;D Watch</span>
-          <span class="hidden sm:inline">AI &amp; Data Watch</span>
+        {% if not tool %}
+        <span class="flex flex-col leading-tight whitespace-nowrap">
+          <span class="text-[15px] font-semibold tracking-tight text-fg">Toolbox</span>
+          <span class="hidden sm:block text-[11px] font-medium text-fg-4">AI, Data &amp; Intelligent Automation</span>
         </span>
+        {% endif %}
       </a>
-      <div class="nav-slot relative flex-1 min-w-0 self-stretch flex items-center">
+      {% if tool %}
+      <span class="hidden sm:inline text-lg font-light text-fg-4" aria-hidden="true">/</span>
+      {{ tool_switcher(tool, tools) }}
+      <div class="nav-slot relative flex-1 min-w-0 self-stretch hidden sm:flex items-center ml-1 lg:ml-2">
         {{ header_nav(nav_items, nav_active) }}
       </div>
+      {% else %}
+      <div class="flex-1"></div>
+      {% endif %}
 
       <!-- Actions & Trigger -->
-      <div class="flex items-center shrink-0 gap-0.5 sm:gap-1.5">
+      <div class="flex items-center shrink-0 gap-0.5 sm:gap-1.5 ml-auto">
         <button type="button" onclick="toggleTheme()" id="theme-toggle"
                 class="grid place-items-center w-8 sm:w-9 h-9 text-fg-3 hover:text-fg rounded-full hover:bg-ink/5 transition-colors"
                 title="Toggle light/dark theme" aria-label="Toggle light/dark theme">
           <i data-lucide="sun" class="w-4 h-4 hidden dark:block"></i>
           <i data-lucide="moon" class="w-4 h-4 block dark:hidden"></i>
         </button>
+        {% if admin and not tool %}
+        <a href="/settings" class="grid place-items-center w-9 h-9 text-fg-3 hover:text-fg rounded-full hover:bg-ink/5 transition-colors" title="Settings, including which tools are shown" aria-label="Settings">
+          <i data-lucide="settings" class="w-4 h-4"></i>
+        </a>
+        {% endif %}
         {% if logged_in %}
-        {# On phones, admins log out from the bottom bar's "More" list; users have no "More", so keep it here #}
-        <form method="post" action="/logout"{% if admin %} class="hidden sm:block"{% endif %}>
+        {# On phones, admins log out from the bottom bar's "More" list inside a tool; users have no "More", and the
+           toolbox home has no bottom bar, so keep it here then #}
+        <form method="post" action="/logout"{% if admin and tool %} class="hidden sm:block"{% endif %}>
           <button type="submit" class="grid place-items-center w-9 h-9 text-fg-3 hover:text-fg rounded-full hover:bg-ink/5 transition-colors" title="Log out ({{ current_username(request) }})" aria-label="Log out">
             <i data-lucide="log-out" class="w-4 h-4"></i>
           </button>
         </form>
         {% endif %}
-        {% if admin %}
+        {% if admin and tool %}
         {# Rendered from the live run state on every page; refreshed by polling, and at once when the page
            is shown again from the back/forward cache or the tab becomes visible #}
         <div id="run-button-container" hx-get="/run/status"
@@ -85,7 +101,7 @@
       </div>
     </div>
   </header>
-  {{ nav_drawer(nav_items, nav_active, logged_in) }}
+  {% if tool %}{{ nav_drawer(nav_items, nav_active, logged_in, tool) }}{% endif %}
   <script src="{{ static("js/nav.js") }}"></script>
 
   <!-- Main Container -->
@@ -96,7 +112,7 @@
   {% if not admin %}{% include "partials/last_updated.html" %}{% endif %}
   {% if static_export %}<p class="pb-6 -mt-2 text-center text-xs text-fg-4">{{ static_note }}</p>{% endif %}
 
-  {{ bottom_nav(nav_items, nav_active, logged_in) }}
+  {% if tool %}{{ bottom_nav(nav_items, nav_active, logged_in) }}{% endif %}
 
   <!-- Modal Target -->
   <div id="modal-container"></div>

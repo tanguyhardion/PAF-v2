@@ -103,6 +103,7 @@ def run_tests():
     test_prospect_followup(cfg, test_db)
     test_settings_cleanup()
     test_navigation()
+    test_toolbox()
     test_run_choices()
     test_demo_database()
     test_setup_check()
@@ -190,7 +191,13 @@ def test_hidden_prospects():
         assert client.post("/prospects/run", headers={"origin": "http://testserver"}).status_code == 404
         settings = client.get("/settings").text
         assert re.search(r'name="show_prospects" value="1"\s*>', settings), "the switch is off"
-        assert "Hidden from the app" in settings and 'name="prospects_countries"' in settings, "settings kept"
+        assert "Hidden from everyone, admins included" in settings and 'name="prospects_countries"' in settings, "settings kept"
+        assert "Show in the toolbox" in settings and 'id="prospect-watch"' in settings
+        # Hidden from admins too: no tile on the toolbox home, no entry in the tool switcher
+        home = client.get("/").text
+        assert "Prospect Watch" not in home and 'href="/prospects"' not in home and "News Watch" in home
+        tool_menu = page[page.index('id="tool-menu"'):]
+        assert "Prospect Watch" not in tool_menu[:tool_menu.index("</div>\n")]
         # Saving Settings with the box ticked shows the module again
         from starlette.datastructures import FormData
         assert config_from_form(FormData([("show_prospects", "1")])).show_prospects
@@ -1140,9 +1147,10 @@ def test_security(dummy_item):
         assert client.post("/login", data=login, headers=same_site).status_code == 429
         auth_routes.login_throttle = LoginThrottle()
 
-        # The overview is the home page; the feed and its partial live under /feed and /items
+        # The toolbox is the home page; the Overview, the feed and its partial live under /overview, /feed, /items
         home = client.get("/")
-        assert home.status_code == 200 and 'href="/feed"' in home.text and "Overview" in home.text
+        assert home.status_code == 200 and 'href="/feed"' in home.text and "News Watch" in home.text
+        assert "Overview" in client.get("/overview").text
         # Prospects and Runs are admin only; visitors see when the feed was last updated instead
         assert 'href="/prospects"' not in home.text and 'href="/runs"' not in home.text
         assert "Last updated" in home.text or "Not updated yet" in home.text
@@ -1172,7 +1180,7 @@ def test_security(dummy_item):
         assert "Sources" in client.get("/runs").text and client.get("/runs/health").status_code == 200
         draft_page = client.get(f"/?id={draft_id}").text
         assert "Secret draft title" in draft_page and "/publish" in draft_page
-        assert "Secret draft title" in client.get("/").text   # the waiting draft is pointed out to admins
+        assert "Secret draft title" in client.get("/overview").text   # the waiting draft is pointed out to admins
         tested = client.post("/settings/sources/test", data={"kind": "feed", "rss_url[]": ""}, headers=same_site)
         assert tested.status_code == 200 and "Enter an address" in tested.text
         # Review: Reject asks for a reason, the reason is kept and shown; the page has keyboard shortcuts
@@ -1209,8 +1217,9 @@ def test_security(dummy_item):
         assert "Nothing is emailed until you press Send" in client.get("/newsletters").text
         delete_newsletter(issue["id"])
         delete_newsletter(old["id"])
-        admin_home = client.get("/").text
-        assert 'href="/prospects"' in admin_home and 'href="/runs"' in admin_home and "Last updated" not in admin_home
+        admin_home = client.get("/overview").text
+        assert 'href="/runs"' in admin_home and "Last updated" not in admin_home
+        assert 'href="/prospects"' in client.get("/").text   # Prospect Watch's tile (shown in the test config)
     finally:
         for key, value in saved.items():
             os.environ.pop(key, None)
@@ -2120,16 +2129,16 @@ def test_navigation():
     try:
         client = TestClient(main.app, base_url="http://testserver")
         visitor = client.get("/feed").text
-        # Visitors: two pages, which always fit; no "More"
-        assert links(visitor, "data-nav-inline", "</nav>") == ["/", "/feed"]
-        assert links(visitor, 'class="bottom-nav', "</nav>") == ["/", "/feed"]
+        # Visitors: News Watch's two public pages, which always fit; no "More"
+        assert links(visitor, "data-nav-inline", "</nav>") == ["/overview", "/feed"]
+        assert links(visitor, 'class="bottom-nav', "</nav>") == ["/overview", "/feed"]
         assert 'id="nav-more"' not in visitor and "/logout" not in visitor
         assert 'data-lucide="newspaper" class="w-4 h-4 shrink-0"></i><span class="nav-pill-text">Feed</span>' in visitor
 
         client.post("/login", data={"username": "admin", "password": "a-much-longer-passphrase"},
                     headers={"origin": "http://testserver"})
         page = client.get("/runs").text
-        every = ["/", "/feed", "/prospects", "/review", "/newsletters", "/runs", "/settings"]
+        every = ["/overview", "/feed", "/review", "/newsletters", "/runs", "/settings"]   # News Watch's pages
         assert links(page, "data-nav-inline", "</nav>") == every
         assert links(page, 'id="nav-drawer"', "</nav>") == every
         # Phone: four pages and "More", which holds the rest and Log out, and shows as current on Runs
@@ -2157,6 +2166,68 @@ def test_navigation():
             if value is not None:
                 os.environ[key] = value
     print("✔ Navigation verified (header pills, side menu, bottom bar with More).")
+
+
+def test_toolbox():
+    """The toolbox (item 10 of the 27 Nov meeting): a home page with a tile per tool, a tool switcher next to the
+    logo, each tool's own pages in the nav. Prospect Watch is for admins, and only while shown in Settings."""
+    import re
+    from fastapi.testclient import TestClient
+    from aidwatch import main
+    from aidwatch.modules import MODULES, current_module, visible_modules
+
+    assert [m["key"] for m in visible_modules(False, True)] == ["news"], "Prospect Watch is for admins"
+    assert [m["key"] for m in visible_modules(True, False)] == ["news"], "hidden for admins too"
+    assert [m["key"] for m in visible_modules(True, True)] == ["news", "prospects"]
+    assert current_module("feed", None, MODULES)["key"] == "news" and current_module("toolbox", None, MODULES) is None
+    assert current_module("settings", None, MODULES)["key"] == "news"
+    assert current_module("settings", "prospects", MODULES)["key"] == "prospects"
+    assert current_module("settings", "prospects", MODULES[:1])["key"] == "news", "a hidden tool is not taken"
+
+    saved_env = {k: os.environ.get(k) for k in ("SESSION_SECRET", "ADMIN_PASSWORD")}
+    os.environ.update(SESSION_SECRET="s" * 40, ADMIN_PASSWORD="a-much-longer-passphrase")
+    try:
+        client = TestClient(main.app, base_url="http://testserver")
+        # Visitors: News Watch only, no admin bits; the home has no tool nav and no switcher
+        home = client.get("/").text
+        assert "<title>Toolbox</title>" in home and "AI, Data &amp; Intelligent Automation Toolbox" in home
+        assert 'aria-label="Open News Watch"' in home and "Prospect Watch" not in home
+        assert "Room for the next tool" not in home and 'href="/settings"' not in home
+        assert 'id="tool-switcher"' not in home and 'class="bottom-nav' not in home and "run-button-container" not in home
+        assert "signals this week" in home and "last Overview" in home
+        moved = client.get("/?id=5", follow_redirects=False)
+        assert moved.status_code == 301 and moved.headers["location"] == "/overview?id=5", "old Overview links"
+        feed = client.get("/feed").text
+        assert "<title>News Watch · Toolbox</title>" in feed and 'id="tool-switcher"' in feed
+        assert 'aria-label="Toolbox home"' in feed and 'data-anchor-align="start"' in feed
+        menu = feed[feed.index('id="tool-menu"'):]
+        menu = menu[:menu.index("</div>\n")]
+        assert re.findall(r'<a href="([^"]+)"', menu) == ["/feed", "/"]
+
+        # Admins (Prospect Watch shown in the test config): both tools, Settings, room for the next one
+        client.post("/login", data={"username": "admin", "password": "a-much-longer-passphrase"},
+                    headers={"origin": "http://testserver"})
+        home = client.get("/").text
+        assert 'aria-label="Open Prospect Watch"' in home and "From an original idea by Mathis" in home
+        assert "companies followed" in home and 'href="/settings"' in home and "Room for the next tool" in home
+        assert "2 available" in home and "run-button-container" not in home
+        page = client.get("/prospects").text
+        assert "<title>Prospect Watch · Toolbox</title>" in page and "run-button-container" in page
+        nav = page[page.index("data-nav-inline"):]
+        nav = nav[:nav.index("</nav>")]
+        assert re.findall(r'<a href="([^"]+)"', nav) == ["/prospects", "/settings?tool=prospects#prospect-watch"]
+        menu = page[page.index('id="tool-menu"'):]
+        assert re.findall(r'<a href="([^"]+)"', menu[:menu.index("</div>\n")]) == ["/feed", "/prospects", "/"]
+        # One Settings page, framed by the tool it was opened from
+        assert "<title>Prospect Watch · Toolbox</title>" in client.get("/settings?tool=prospects").text
+        assert "<title>News Watch · Toolbox</title>" in client.get("/settings").text
+        assert "<title>Toolbox</title>" in client.get("/login").text
+    finally:
+        for key, value in saved_env.items():
+            os.environ.pop(key, None)
+            if value is not None:
+                os.environ[key] = value
+    print("✔ Toolbox verified (home tiles, tool switcher, each tool's nav, Prospect Watch for admins when shown).")
 
 
 def test_run_choices():
@@ -2386,7 +2457,8 @@ def test_static_site():
     from aidwatch.web.templating import templates
 
     assert static_site.page_file("/") == "index.html" and static_site.page_file("/feed?period=all") == "feed/index.html"
-    assert static_site.page_file("/?id=4") == "overview/4/index.html"
+    assert static_site.page_file("/overview?id=4") == "overview/4/index.html"
+    assert static_site.page_file("/overview") == "overview/index.html"
     assert static_site.page_file("/signal/7") == "signal/7/index.html"
     assert static_site.site_link("/feed?query=AI+Act&period=all", "/PAF-v2/") == "/PAF-v2/feed/?query=AI+Act&period=all"
     assert static_site.site_link("/static/css/base.css?v=1", "/PAF-v2/") == "/PAF-v2/static/css/base.css?v=1"
@@ -2399,12 +2471,13 @@ def test_static_site():
     counts = static_site.build(str(out), "/PAF-v2/", "https://example.github.io/PAF-v2/", admin=False)
     assert counts["signals"] == len(static_site.DEMO_SIGNALS) and counts["overviews"] == 1
     home, feed_page = (out / "index.html").read_text(), (out / "feed" / "index.html").read_text()
-    signal = (out / "signal" / "1" / "index.html").read_text()
+    overview, signal = (out / "overview" / "index.html").read_text(), (out / "signal" / "1" / "index.html").read_text()
     assert (out / ".nojekyll").exists() and (out / "static" / "js" / "static-site.js").exists()
-    assert "Supervisors turn to AI inventories" in home and "css/prose.css" in home and 'class="cite"' in home
-    assert 'href="/PAF-v2/feed/"' in home and 'href="/PAF-v2/signal/1/"' in home
+    assert "News Watch" in home and 'href="/PAF-v2/overview/"' in home, "the toolbox home"
+    assert "Supervisors turn to AI inventories" in overview and "css/prose.css" in overview and 'class="cite"' in overview
+    assert 'href="/PAF-v2/feed/"' in overview and 'href="/PAF-v2/signal/1/"' in overview
     # No server behind the pages: no htmx calls, no Brief, no login; cards carry what the browser filters on
-    for page in (home, feed_page, signal):
+    for page in (home, overview, feed_page, signal):
         assert "hx-get=" not in page and "hx-post=" not in page and "Log in" not in page and "/login" not in page
         assert "js/static-site.js" in page, "script"
         assert "fictional demo data" in page, "note"
@@ -2456,7 +2529,7 @@ def test_static_site():
     assert counts["signals"] == total and counts["overviews"] >= 1
     home = sample_out.joinpath("index.html").read_text(encoding="utf-8")
     assert "real articles from November 2026" in home and "fictional demo data" not in home
-    assert overview.replace("&", "&amp;") in home
+    assert overview.replace("&", "&amp;") in sample_out.joinpath("overview", "index.html").read_text(encoding="utf-8")
     assert company[0] in sample_out.joinpath("prospects", "index.html").read_text(encoding="utf-8")
     assert sample_out.joinpath("prospects", "company", company[1], "index.html").is_file()
     assert demo_db.DEMO_DB_PATH.read_bytes() == before, "the committed file is never changed by a build"

@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% from "macros/nav.html" import tool_icon %}
+
+{# The toolbox home (routes/toolbox.py): one tile per tool this person can open. Each tile links to its tool
+   (a link stretched over the tile, so its quick links stay real links); styles in components.css ("Toolbox") #}
+{% block content %}
+<div class="space-y-9 animate-fade-in pb-8">
+  <div class="grid gap-3.5">
+    <h1 class="text-[30px] sm:text-[44px] leading-[1.05] font-semibold tracking-[-0.035em] text-fg max-w-[16ch]">AI, Data &amp; Intelligent Automation Toolbox</h1>
+    <p class="text-base leading-relaxed text-fg-3 max-w-[58ch]">One app for the team's internal tools. Each tool has its own pages; the login, the look and the navigation are shared.</p>
+  </div>
+
+  <section aria-labelledby="tools-title">
+    <div class="flex items-baseline justify-between mx-1 mb-3">
+      <h2 id="tools-title" class="text-[13px] font-medium text-fg-3">Tools</h2>
+      <span class="text-xs text-fg-4">{{ tiles | length }} available</span>
+    </div>
+    <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      {% for t in tiles %}
+      <article class="tool-tile tool-tile-{{ t.key }} card relative flex flex-col gap-4 p-[22px] rounded-[28px]">
+        <a href="{{ t.href }}" class="absolute inset-0 rounded-[28px]" aria-label="Open {{ t.name }}"></a>
+        <div class="flex items-center justify-between gap-3">
+          {{ tool_icon(t, 'w-12 h-12 rounded-[15px]') }}
+          <span class="chip chip-brand !py-0.5">Live</span>
+        </div>
+        <div>
+          <h3 class="text-[19px] font-semibold tracking-[-0.02em] text-fg">{{ t.name }}</h3>
+          <p class="mt-1 text-sm leading-normal text-fg-3">{{ t.blurb }}</p>
+        </div>
+        <div class="grid grid-cols-3 gap-2">
+          {% for value, label in t.figures %}
+          <div class="px-3 py-2.5 rounded-2xl bg-ink/[0.04]">
+            <span class="block font-mono text-lg font-semibold tracking-[-0.02em] text-fg">{{ value }}</span>
+            <span class="text-[11.5px] leading-tight text-fg-4">{{ label }}</span>
+          </div>
+          {% endfor %}
+        </div>
+        {% if t.credit %}<p class="text-xs text-fg-4">{{ t.credit }}</p>{% endif %}
+        <div class="relative flex flex-wrap items-center gap-2 mt-auto pointer-events-none">
+          {% for icon, label, href in t.quick %}
+          <a href="{{ href }}" class="pointer-events-auto inline-flex items-center gap-1.5 h-8 px-3 rounded-full text-[12.5px] font-medium text-fg-2 bg-ink/5 hover:bg-ink/10 hover:text-fg transition-colors">
+            <i data-lucide="{{ icon }}" class="w-3.5 h-3.5"></i>{{ label }}
+          </a>
+          {% endfor %}
+          <span class="tile-open ml-auto inline-flex items-center gap-1.5 text-[13px] font-semibold text-brand-fg">Open<i data-lucide="arrow-right" class="w-4 h-4"></i></span>
+        </div>
+      </article>
+      {% endfor %}
+      {% if is_admin(request) %}
+      <article class="tool-tile-add flex flex-col justify-center gap-3 p-[22px] rounded-[28px]">
+        <span class="tool-icon tool-icon-home w-11 h-11 rounded-[13px]"><i data-lucide="plus" class="w-5 h-5"></i></span>
+        <div>
+          <h3 class="text-base font-semibold text-fg">Room for the next tool</h3>
+          <p class="mt-1 text-sm leading-normal text-fg-3">Another internal tool joins as a module: same login, same look, its own pages.</p>
+        </div>
+      </article>
+      {% endif %}
+    </div>
+  </section>
+</div>
+{% endblock %}

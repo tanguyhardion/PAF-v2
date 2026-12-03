@@ -1,13 +1,13 @@
 {# What Run now starts: news, Prospect Watch, or both (aidwatch.scheduler.RUN_CHOICES). A choice made here runs
    even when Prospect Watch is off in Settings; that switch only covers the daily scheduled run.
-   While the module is hidden (Settings, "Show in the app"), only News is offered.
+   While the module is hidden (Settings, "Show in the toolbox"), only News is offered.
    Placed under the button by app.js (data-anchor); styles in components.css ("Run menu"). #}
 {% set choices = [
   ('both', 'play', 'News and Prospect Watch', 'One after the other'),
   ('news', 'newspaper', 'News only', 'Sources and searches, for the feed'),
   ('prospects', 'telescope', 'Prospect Watch only', 'Company searches and tenders'),
 ] if prospects_shown() else [('news', 'newspaper', 'News', 'Sources and searches, for the feed')] %}
-<div id="run-menu" popover class="run-menu" data-anchor="#run-button-container" aria-label="Run now">
+<div id="run-menu" popover class="pop-menu" data-anchor="#run-button-container" aria-label="Run now">
   {% for value, icon, label, hint in choices %}
   <button type="button" name="jobs" value="{{ value }}"
           hx-post="/run" hx-target="#run-button-container"

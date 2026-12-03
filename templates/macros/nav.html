@@ -1,21 +1,44 @@
 {#
-  Main navigation, rendered three ways from one list (base.html):
+  Navigation of the tool a page belongs to (aidwatch/modules.py), rendered three ways from its pages (base.html):
   - header_nav: icon + text pills in the header. When they no longer fit, static/js/nav.js collapses them
     and the burger button opens nav_drawer, a side menu.
   - bottom_nav: on phones, a floating bar at the bottom. With more than five items, the first four are shown
     and the rest go in a "More" list.
-  Styles in static/css/components.css ("Navigation").
+  - tool_switcher: the tool's name next to the logo; it opens the list of tools and the toolbox home.
+  Styles in static/css/components.css ("Navigation", "Toolbox").
 #}
 
-{% set NAV_ITEMS = [
-  {'key': 'overview', 'href': '/', 'label': 'Overview', 'icon': 'sparkles', 'admin': false},
-  {'key': 'feed', 'href': '/feed', 'label': 'Feed', 'icon': 'newspaper', 'admin': false},
-  {'key': 'prospects', 'href': '/prospects', 'label': 'Prospects', 'icon': 'telescope', 'admin': true, 'module': 'prospects'},
-  {'key': 'review', 'href': '/review', 'label': 'Review', 'icon': 'list-checks', 'admin': true},
-  {'key': 'newsletters', 'href': '/newsletters', 'label': 'Newsletter', 'icon': 'mail', 'admin': true},
-  {'key': 'runs', 'href': '/runs', 'label': 'Runs', 'icon': 'history', 'admin': true},
-  {'key': 'settings', 'href': '/settings', 'label': 'Settings', 'icon': 'settings', 'admin': true},
-] %}
+{# A tool's square icon, in its colour; size classes from the caller #}
+{% macro tool_icon(tool, cls='w-7 h-7 rounded-lg') %}
+<span class="tool-icon tool-icon-{{ tool.key }} {{ cls }}"><i data-lucide="{{ tool.icon }}" class="w-[55%] h-[55%]"></i></span>
+{% endmacro %}
+
+{% macro tool_switcher(tool, tools) %}
+<button type="button" id="tool-switcher" popovertarget="tool-menu"
+        class="tool-switcher inline-flex items-center gap-1.5 min-w-0 h-10 pl-1.5 pr-2 rounded-full text-[14px] font-semibold text-fg whitespace-nowrap hover:bg-ink/5 transition-colors"
+        aria-label="{{ tool.name }}: switch tool" title="Switch tool">
+  {{ tool_icon(tool) }}<span class="truncate">{{ tool.name }}</span><i data-lucide="chevron-down" class="w-4 h-4 shrink-0 text-fg-4"></i>
+</button>
+<div id="tool-menu" popover class="pop-menu pop-menu-start" data-anchor="#tool-switcher" data-anchor-align="start" aria-label="Tools">
+  <p class="px-3 pt-2 pb-1.5 text-[11px] font-semibold uppercase tracking-[0.04em] text-fg-4">Tools</p>
+  {% for t in tools %}
+  {% set on = t.key == tool.key %}
+  <a href="{{ t.href }}" class="flex items-center gap-3 px-2.5 py-2 rounded-2xl transition-colors {{ 'bg-ink/5' if on else 'hover:bg-ink/5' }}"{% if on %} aria-current="true"{% endif %}>
+    {{ tool_icon(t, 'w-9 h-9 rounded-[10px]') }}
+    <span class="flex flex-col min-w-0 flex-1">
+      <span class="text-sm font-semibold text-fg">{{ t.name }}</span>
+      <span class="text-xs text-fg-3 truncate">{{ t.blurb }}</span>
+    </span>
+    {% if on %}<i data-lucide="check" class="w-4 h-4 shrink-0 text-brand-fg"></i>{% endif %}
+  </a>
+  {% endfor %}
+  <hr class="my-1.5 mx-2 border-0 h-px bg-ink/5">
+  <a href="/" class="flex items-center gap-3 px-2.5 py-2 rounded-2xl hover:bg-ink/5 transition-colors">
+    <span class="tool-icon tool-icon-home w-9 h-9 rounded-[10px]"><i data-lucide="layout-grid" class="w-4 h-4"></i></span>
+    <span class="flex flex-col"><span class="text-sm font-semibold text-fg">All tools</span><span class="text-xs text-fg-3">The toolbox home</span></span>
+  </a>
+</div>
+{% endmacro %}
 
 {% macro _current(item, active) %}{% if item.key == active %} aria-current="page"{% endif %}{% endmacro %}
 
@@ -57,11 +80,11 @@
 </form>
 {% endmacro %}
 
-{% macro nav_drawer(items, active, admin) %}
+{% macro nav_drawer(items, active, admin, tool) %}
 <div id="nav-drawer" popover class="nav-drawer" aria-label="Menu">
   <div class="flex items-center justify-between h-14 pl-3 pr-1 mb-2">
     <span class="flex items-center gap-2.5 text-[15px] font-semibold tracking-tight text-fg">
-      {% with logo_class='w-8 h-8 shrink-0' %}{% include "partials/logo.svg" %}{% endwith %}AI &amp; Data Watch
+      {{ tool_icon(tool, 'w-8 h-8 rounded-[10px]') }}{{ tool.name }}
     </span>
     <button type="button" popovertarget="nav-drawer" popovertargetaction="hide" aria-label="Close menu" title="Close"
             class="grid place-items-center w-9 h-9 text-fg-3 hover:text-fg rounded-full hover:bg-ink/5 transition-colors">

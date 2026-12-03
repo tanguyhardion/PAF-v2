@@ -537,9 +537,11 @@ textarea.field { line-height: 1.6; }
 
 /* ── Toolbox (aidwatch/modules.py): tool icons, and the home page's tiles (toolbox.html).
    Hover changes colours only: nothing moves (no translate), and the News Watch gradient stays ── */
-.tool-icon { display: inline-grid; place-items: center; flex-shrink: 0; color: #0b0b0c; }
-.tool-icon-news { background-color: rgb(var(--brand)); }
-.tool-icon-prospects { background-color: rgb(56 189 248); }
+/* Soft tint and a coloured icon, like the app's other icon chips, so a tool never competes with the logo */
+.tool-icon { display: inline-grid; place-items: center; flex-shrink: 0; }
+.tool-icon-news { background-color: rgb(var(--brand) / 0.14); color: rgb(var(--brand-fg)); }
+.tool-icon-prospects { background-color: rgb(56 189 248 / 0.14); color: rgb(2 132 199); }
+:root.dark .tool-icon-prospects { color: rgb(56 189 248); }
 .tool-icon-home { background-color: rgb(var(--ink) / 0.06); color: rgb(var(--fg-3)); }
 .tool-tile { transition: background-color 0.15s ease, box-shadow 0.2s ease; }
 .tool-tile:hover { background-color: rgb(var(--surface-hover)); box-shadow: 0 14px 34px -18px rgb(0 0 0 / 0.35); }

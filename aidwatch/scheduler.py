@@ -15,6 +15,10 @@ logger = logging.getLogger("aidwatch.scheduler")
 
 _scheduler: Optional[BackgroundScheduler] = None
 JOB_ID = "daily_aidwatch_ingestion"
+# A daily run missed while the machine slept (APScheduler allows 1 second by default) still starts when it wakes,
+# up to this late; runs missed together start once. Articles stay eligible for days (max_age_days), so a late run
+# loses nothing. A run missed while the app itself was stopped is not caught up.
+MISFIRE_GRACE_SECONDS = 12 * 3600
 
 # Only one ingestion (manual or scheduled) may run at a time.
 _run_lock = threading.Lock()
@@ -182,7 +186,9 @@ def init_scheduler(config: Optional[AppConfig] = None):
         trigger=trigger,
         id=JOB_ID,
         name="Daily AI&D Watch Ingestion",
-        replace_existing=True
+        replace_existing=True,
+        misfire_grace_time=MISFIRE_GRACE_SECONDS,
+        coalesce=True,
     )
     _scheduler.start()
     logger.info(f"AI&D Watch background scheduler started (cron: {cfg.schedule.hour:02d}:{cfg.schedule.minute:02d}).")

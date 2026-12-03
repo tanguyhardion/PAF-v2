@@ -5,7 +5,9 @@ Reader feedback on signals: "Useful" / "Not useful" votes, views and clicks thro
   way again takes the vote back. Visitors are asked to log in. Stored as +1 / -1 and counted as `likes` /
   `dislikes`; the app only ever shows the words of VOTE_CHOICES.
 - **Views:** a signal's detail view or page counts one view per viewer: the user name when logged in, otherwise
-  a random key kept in the visitor's session. The static site's build counts nothing.
+  a random key kept in the visitor's session. A visitor gets that key on their first page (`remember_visitor`) and
+  counts from the next request that brings it back, so clients that keep no cookie (bots, link previews), which
+  would be a new visitor on every request, never count. Nor do prefetches. The static site's build counts nothing.
 - **Clicks through:** links to the original article go through `/go/<id>` (`article_href`), which counts one click
   per viewer, then redirects to the publisher. The static site links straight to the article.
 - **Recommended:** the feed's default order uses votes, clicks and views (ranking.py); the score never changes.
@@ -53,20 +55,39 @@ def attach_feedback(items: List[Dict[str, Any]], username: Optional[str] = None)
     return items
 
 
-def viewer_key(request: Request) -> str:
-    """Who is viewing: "user:<name>" when logged in, else a random key kept in the session."""
+def remember_visitor(request: Request) -> None:
+    """Called by the request guard (web/app.py) on every page request. A visitor without a key gets one, kept in the
+    session cookie; one whose browser brought it back is marked as returning, which is what lets them count."""
+    if current_username(request):
+        return
+    if request.session.get("viewer"):
+        request.state.returning_visitor = True
+    else:
+        request.session["viewer"] = secrets.token_urlsafe(12)
+
+
+# Browsers mark a request made ahead of time, in case the link is followed, with one of these headers
+PREFETCH_HEADERS = {"sec-purpose": "prefetch", "purpose": "prefetch", "x-moz": "prefetch"}
+
+
+def viewer_key(request: Request) -> Optional[str]:
+    """Who is viewing: "user:<name>" when logged in, "visitor:<key>" for a visitor whose browser brought back the key
+    of an earlier page, None for anything not to count (a client that keeps no cookie, a prefetch)."""
+    if any(value in request.headers.get(name, "").lower() for name, value in PREFETCH_HEADERS.items()):
+        return None
     username = current_username(request)
     if username:
         return f"user:{username}"
     key = request.session.get("viewer")
-    if not key:
-        key = request.session["viewer"] = secrets.token_urlsafe(12)
-    return f"visitor:{key}"
+    if key and getattr(request.state, "returning_visitor", False):
+        return f"visitor:{key}"
+    return None
 
 
 def count_view(request: Request, item_id: int) -> None:
-    if _counting():
-        record_view(item_id, viewer_key(request))
+    viewer = viewer_key(request) if _counting() else None
+    if viewer:
+        record_view(item_id, viewer)
 
 
 def _counting() -> bool:
@@ -76,5 +97,6 @@ def _counting() -> bool:
 
 
 def count_click(request: Request, item_id: int) -> None:
-    if _counting():
-        record_click(item_id, viewer_key(request))
+    viewer = viewer_key(request) if _counting() else None
+    if viewer:
+        record_click(item_id, viewer)

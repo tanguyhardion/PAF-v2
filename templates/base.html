@@ -12,15 +12,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>{{ tool.name ~ ' · ' if tool }}Toolbox</title>
   <link rel="icon" type="image/svg+xml" href="{{ static('favicon.svg') }}">
-  <!-- Theme bootstrap: explicit choice wins, otherwise follow the device preference (runs before paint to avoid a flash) -->
-  <script>
-    (function () {
-      var stored = null;
-      try { stored = localStorage.getItem('theme'); } catch (e) {}
-      var dark = stored ? stored === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches;
-      document.documentElement.classList.toggle('dark', dark);
-    })();
-  </script>
+  <!-- Theme bootstrap: before the stylesheets and without defer, so it runs before first paint -->
+  <script src="{{ static("js/theme.js") }}"></script>
   <!-- Everything below is served from /static, so the app works without internet access -->
   <!-- Tailwind utilities (built from tailwind.config.js, rebuild command in that file), then the app's own layers -->
   <link rel="stylesheet" href="{{ static("css/tailwind.css") }}">
@@ -63,7 +56,7 @@
 
       <!-- Actions & Trigger -->
       <div class="flex items-center shrink-0 gap-0.5 sm:gap-1.5 ml-auto">
-        <button type="button" onclick="toggleTheme()" id="theme-toggle"
+        <button type="button" id="theme-toggle"
                 class="grid place-items-center w-8 sm:w-9 h-9 text-fg-3 hover:text-fg rounded-full hover:bg-ink/5 transition-colors"
                 title="Toggle light/dark theme" aria-label="Toggle light/dark theme">
           <i data-lucide="sun" class="w-4 h-4 hidden dark:block"></i>

@@ -2,7 +2,8 @@
  * App-wide behavior, loaded on every page (templates/base.html):
  * sliding pill thumbs, the light/dark toggle, the modal, copy buttons, confirmations, icon rendering after htmx swaps, and the Run now button refresh.
  * Page-specific scripts live in static/js/pages/; form controls in static/js/controls.js.
- * (The theme is applied before first paint by a tiny inline script in base.html's <head>.)
+ * (The theme is applied before first paint by static/js/theme.js, loaded in base.html's <head>.)
+ * No inline scripts or on* attributes anywhere: the Content Security Policy blocks them (aidwatch/security.py).
  */
 (function () {
   'use strict';
@@ -45,11 +46,12 @@
 
   /* ── Theme: an explicit choice is remembered; otherwise follow the device, live ── */
 
-  window.toggleTheme = function () {
+  document.addEventListener('click', (e) => {
+    if (!(e.target instanceof Element) || !e.target.closest('#theme-toggle')) return;
     const dark = !document.documentElement.classList.contains('dark');
     document.documentElement.classList.toggle('dark', dark);
-    try { localStorage.setItem('theme', dark ? 'dark' : 'light'); } catch (e) { /* private mode */ }
-  };
+    try { localStorage.setItem('theme', dark ? 'dark' : 'light'); } catch (err) { /* private mode */ }
+  });
 
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', (e) => {
     let stored = null;

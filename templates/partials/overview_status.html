@@ -20,8 +20,8 @@
   {% else %}
   <div class="flex flex-wrap items-center gap-2 text-xs text-fg-3">
     <span class="chip chip-success !py-0.5">Published</span>Visitors see this overview.
-    <form method="post" action="/overview/{{ briefing.id }}/unpublish" onsubmit="return confirm('Unpublish this overview? Visitors will see the previous published one.')">
-      <button type="submit" class="underline underline-offset-2 hover:text-fg">Unpublish</button>
+    <form method="post" action="/overview/{{ briefing.id }}/unpublish">
+      <button type="submit" data-confirm="Unpublish this overview? Visitors will see the previous published one." class="underline underline-offset-2 hover:text-fg">Unpublish</button>
     </form>
   </div>
   {% endif %}

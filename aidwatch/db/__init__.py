@@ -231,9 +231,10 @@ def get_items(
     backend = get_backend(db_path)
     if sort == RANKED_SORT:
         from aidwatch import ranking
+        # Each row carries its own feedback counts (likes, dislikes, views, clicks, flags)
         rows = backend.get_rank_rows(query, theme, industry, date, min_score, date_from, review_status, hide_rejected,
                                      one_per_story, places, steps)
-        ids = ranking.order(rows, backend.get_feedback_counts([int(r["id"]) for r in rows]))
+        ids = ranking.order(rows, {int(r["id"]): r for r in rows})
         return backend.get_items_by_ids(ids[offset:offset + limit])
     return backend.get_items(
         query, theme, industry, date, min_score, limit, offset, date_from, review_status, hide_rejected,
@@ -350,6 +351,16 @@ def record_newsletter_send(newsletter_id: int, sent_by: str, recipients: List[st
     get_backend().record_newsletter_send(
         newsletter_id, sent_by, ", ".join(recipients), ", ".join(failed), datetime.now().isoformat()
     )
+
+
+def claim_newsletter_send(newsletter_id: int) -> bool:
+    """Mark a final issue as being sent. False when it is not final (a draft, already sent, or being sent now)."""
+    return get_backend().claim_newsletter_send(newsletter_id, datetime.now().isoformat())
+
+
+def release_newsletter_send(newsletter_id: int) -> None:
+    """Back to final after a send that delivered nothing, so it can be sent again."""
+    get_backend().release_newsletter_send(newsletter_id, datetime.now().isoformat())
 
 
 def get_newsletter_sends(newsletter_id: int) -> List[Dict[str, Any]]:

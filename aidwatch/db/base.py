@@ -34,6 +34,14 @@ ITEM_SORTS = {
 # Worked out in Python when the feed loads (ranking.py), not by an ORDER BY: the score fading with age, plus votes,
 # clicks through to the article and views
 RANKED_SORT = "recommended"
+# The feedback counts ranking.boost reads, for each row `r` of get_rank_rows (same SQL on SQLite and PostgreSQL)
+RANK_COUNT_COLUMNS = (
+    "(SELECT COUNT(*) FROM item_feedback f WHERE f.item_id = r.id AND f.vote > 0) AS likes, "
+    "(SELECT COUNT(*) FROM item_feedback f WHERE f.item_id = r.id AND f.vote < 0) AS dislikes, "
+    "(SELECT COUNT(*) FROM item_views v WHERE v.item_id = r.id) AS views, "
+    "(SELECT COUNT(*) FROM item_clicks c WHERE c.item_id = r.id) AS clicks, "
+    "(SELECT COUNT(*) FROM item_flags g WHERE g.item_id = r.id) AS flags"
+)
 
 # The feed list's header for a filter: how many signals, how many score 80+, and the span of publication dates
 # (undated items are left out of the span)
@@ -331,11 +339,15 @@ class _Backend(ABC):
     # ── The Recommended order (ranking.py) ──────────────────────────────────
     def get_rank_rows(self, query, theme, industry, date, min_score, date_from, review_status, hide_rejected,
                       one_per_story=False, places=None, steps=None) -> List[Dict[str, Any]]:
-        """What ranking.order needs for every signal a feed filter keeps: id, score and publication date."""
+        """What ranking.order needs for every signal a feed filter keeps: id, score, publication date and its
+        feedback counts (likes, dislikes, views, clicks, flags), in one query. The counts are looked up per row
+        through each table's primary key, so no list of ids is sent, however many signals the filter keeps."""
         where, params = self._item_where(query, theme, industry, date, min_score, date_from, review_status, hide_rejected,
                                          places, steps)
-        return self._query(f"SELECT id, total_score, published_at, date_source FROM {items_source(where, one_per_story)}",
-                           tuple(params))
+        return self._query(
+            f"SELECT r.id, r.total_score, r.published_at, r.date_source, {RANK_COUNT_COLUMNS} "
+            f"FROM (SELECT id, total_score, published_at, date_source FROM {items_source(where, one_per_story)}) r",
+            tuple(params))
 
     def get_items_by_ids(self, item_ids: List[int]) -> List[Dict[str, Any]]:
         """These signals, in the order given."""
@@ -471,6 +483,16 @@ class _Backend(ABC):
             (newsletter_id, now, sent_by, recipients, failed), "none",
         )
         self._query("UPDATE newsletters SET status = 'sent', updated_at = ? WHERE id = ?", (now, newsletter_id), "none")
+
+    def claim_newsletter_send(self, newsletter_id: int, now: str) -> bool:
+        """Final -> sending. The update matches only while the issue is final, so of two sends at once only one wins."""
+        return self._query("UPDATE newsletters SET status = 'sending', updated_at = ? WHERE id = ? AND status = 'final'",
+                           (now, newsletter_id), "count") == 1
+
+    def release_newsletter_send(self, newsletter_id: int, now: str) -> None:
+        """Sending -> final, when nothing went out."""
+        self._query("UPDATE newsletters SET status = 'final', updated_at = ? WHERE id = ? AND status = 'sending'",
+                    (now, newsletter_id), "none")
 
     def get_newsletter_sends(self, newsletter_id: int) -> List[Dict[str, Any]]:
         return self._query("SELECT * FROM newsletter_sends WHERE newsletter_id = ? ORDER BY id DESC", (newsletter_id,))

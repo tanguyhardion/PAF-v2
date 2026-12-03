@@ -41,7 +41,7 @@
       <a href="/newsletters" class="inline-flex items-center gap-1 text-xs font-medium text-fg-3 hover:text-fg"><i data-lucide="arrow-left" class="w-3.5 h-3.5"></i>All issues</a>
       <h1 class="mt-2 text-2xl sm:text-3xl font-semibold tracking-[-0.03em] text-fg truncate">{{ issue.title }}</h1>
       <p class="text-[13px] text-fg-3 mt-1.5 flex flex-wrap items-center gap-2">
-        <span class="chip {{ 'chip-warning' if issue.status == 'draft' else 'chip-success' }}">{{ issue.status | title }}</span>
+        <span class="chip {{ 'chip-warning' if issue.status in ('draft', 'sending') else 'chip-success' }}">{{ issue.status | title }}</span>
         Signals from <span class="font-mono">{{ issue.date_from }}</span> to <span class="font-mono">{{ issue.date_to }}</span>
       </p>
     </div>
@@ -60,6 +60,8 @@
   {% endif %}
   {% if issue.status == 'final' %}
     <p class="text-[13px] text-fg-3">This issue is final and read-only. Reopen it as a draft to change it.</p>
+  {% elif issue.status == 'sending' %}
+    <p class="text-[13px] text-fg-3">This issue is being sent. Reload the page in a moment.</p>
   {% elif issue.status == 'sent' %}
     <p class="text-[13px] text-fg-3">This issue was sent and is kept as a record. It cannot be changed or deleted.</p>
   {% endif %}
@@ -93,9 +95,11 @@
             <p class="text-[13px] text-fg-3">Mark the issue as final to send it to the {{ recipients | length }} recipient{{ '' if recipients | length == 1 else 's' }}.</p>
           {% elif not recipients %}
             <p class="text-[13px] text-fg-3">No recipient yet. Add them in <a href="/settings" class="underline hover:text-fg">Settings</a>.</p>
-          {% else %}
-            <form method="post" action="/newsletters/{{ issue.id }}/send" onsubmit="return confirm('Send this issue to {{ recipients | length }} recipient{{ '' if recipients | length == 1 else 's' }}? This cannot be undone.')">
-              <button type="submit" class="inline-flex items-center gap-2 h-9 px-4 text-[13px] font-semibold rounded-full bg-brand hover:bg-brand-hover text-black transition-colors"><i data-lucide="send" class="w-4 h-4"></i>Send to {{ recipients | length }} recipient{{ '' if recipients | length == 1 else 's' }}</button>
+          {% elif issue.status == 'final' %}
+            {% set to_whom = (recipients | length) ~ ' recipient' ~ ('' if recipients | length == 1 else 's') %}
+            <form method="post" action="/newsletters/{{ issue.id }}/send">
+              <button type="submit" data-confirm="Send this issue to {{ to_whom }}? This cannot be undone." data-busy-label="Sending…"
+                      class="inline-flex items-center gap-2 h-9 px-4 text-[13px] font-semibold rounded-full bg-brand hover:bg-brand-hover text-black transition-colors disabled:opacity-60 disabled:cursor-wait"><i data-lucide="send" class="w-4 h-4"></i><span>Send to {{ to_whom }}</span></button>
             </form>
             <p class="text-xs text-fg-4 font-mono break-words min-w-0">{{ recipients | join(', ') }}</p>
           {% endif %}
@@ -168,13 +172,13 @@
   <div class="flex flex-wrap items-center justify-between gap-3 pt-4">
     <form method="post" action="/newsletters/{{ issue.id }}/status">
       <input type="hidden" name="status" value="{{ 'final' if editable else 'draft' }}">
-      <button type="submit" {% if editable %}onclick="return confirm('Mark as final? Unsaved changes are lost, so save first.')"{% endif %}
+      <button type="submit" {% if editable %}data-confirm="Mark as final? Unsaved changes are lost, so save first."{% endif %}
               class="h-9 px-4 inline-flex items-center gap-2 rounded-full text-[13px] font-medium text-fg-2 bg-ink/5 hover:bg-ink/10 transition-colors">
         <i data-lucide="{{ 'lock' if editable else 'pencil' }}" class="w-4 h-4"></i>{{ 'Mark as final' if editable else 'Reopen as draft' }}
       </button>
     </form>
-    <form method="post" action="/newsletters/{{ issue.id }}/delete" onsubmit="return confirm('Delete this issue? This cannot be undone.')">
-      <button type="submit" class="h-9 px-4 inline-flex items-center gap-2 rounded-full text-[13px] font-medium text-fg-3 hover:text-rose-400 hover:bg-ink/5 transition-colors">
+    <form method="post" action="/newsletters/{{ issue.id }}/delete">
+      <button type="submit" data-confirm="Delete this issue? This cannot be undone." class="h-9 px-4 inline-flex items-center gap-2 rounded-full text-[13px] font-medium text-fg-3 hover:text-rose-400 hover:bg-ink/5 transition-colors">
         <i data-lucide="trash-2" class="w-4 h-4"></i>Delete issue
       </button>
     </form>

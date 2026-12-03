@@ -12,9 +12,9 @@
       </p>
     </div>
     {% if is_admin(request) %}
-    <form method="post" action="/prospects/company/{{ company.company_key }}/delete"
-          onsubmit="return confirm('Delete all signals and proposals about {{ company.company }}? This cannot be undone.')">
-      <button type="submit" class="text-xs font-medium text-fg-3 hover:text-rose-400 bg-surface px-3 py-1.5 rounded-full inline-flex items-center gap-1.5 transition-colors"
+    <form method="post" action="/prospects/company/{{ company.company_key }}/delete">
+      <button type="submit" data-confirm="Delete all signals and proposals about {{ company.company }}? This cannot be undone."
+              class="text-xs font-medium text-fg-3 hover:text-rose-400 bg-surface px-3 py-1.5 rounded-full inline-flex items-center gap-1.5 transition-colors"
               title="Use this to honour an objection or erasure request">
         <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>Erase company data
       </button>

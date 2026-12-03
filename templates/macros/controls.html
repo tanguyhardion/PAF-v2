@@ -11,7 +11,7 @@
     size      "sm" for dense rows (tables, card footers)
     block     true to fill the container's width (table cells)
     aria      accessible name when there is no visible label
-    attrs     extra attributes, written as-is (e.g. 'onchange="this.form.submit()"')
+    attrs     extra attributes, written as-is (e.g. 'data-autosubmit'; never an on* handler, which the CSP blocks)
 
   info_tip: the one explanation tooltip of the app: a small (i) button that shows a panel on hover or focus
   (.info-tip in static/css/components.css). The panel's content is the call's body:

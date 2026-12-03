@@ -14,6 +14,7 @@ from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
 from aidwatch.auth import is_admin, login_redirect, require_admin
 from aidwatch.config import load_config
 from aidwatch.db import (
+    claim_newsletter_send,
     create_newsletter,
     get_briefing,
     get_briefings,
@@ -25,6 +26,7 @@ from aidwatch.db import (
     get_newsletter_sends,
     get_newsletters,
     record_newsletter_send,
+    release_newsletter_send,
     set_newsletter_status,
     update_newsletter,
 )
@@ -282,19 +284,31 @@ def newsletter_send_test(request: Request, issue_id: int, to: str = Form(...)):
 
 @router.post("/newsletters/{issue_id}/send", dependencies=[Depends(require_admin)])
 def newsletter_send(request: Request, issue_id: int):
-    """Send a final issue to the recipients set in Settings, once."""
-    issue = get_newsletter(issue_id)
-    if not issue:
-        return RedirectResponse("/newsletters", status_code=303)
-    if issue["status"] != "final":
+    """Send a final issue to the recipients set in Settings, once. The issue is claimed first (final -> sending), so
+    a second post while it is being sent (a retry, another tab, another admin) sends nothing."""
+    if not claim_newsletter_send(issue_id):
+        issue = get_newsletter(issue_id)
+        if not issue:
+            return RedirectResponse("/newsletters", status_code=303)
+        if issue["status"] in ("sending", "sent"):
+            _flash(request, False, "This issue is already being sent." if issue["status"] == "sending"
+                   else "This issue was already sent.")
+            return _back_to(issue_id)
         return HTMLResponse("Only a final issue that has not been sent can be sent.", status_code=400)
+    issue = get_newsletter(issue_id)
+    went_out = False
     try:
         base_url = app_url(request)
         delivered, failed = send_issue(issue, _email_html(issue, base_url), load_config().newsletter.recipients,
                                        app_url=base_url)
+        went_out = bool(delivered)
     except MailError as e:
         _flash(request, False, str(e))
         return _back_to(issue_id)
+    finally:
+        # Nothing went out (or the send failed): final again, so it can be sent once the problem is fixed
+        if not went_out:
+            release_newsletter_send(issue_id)
     if not delivered:
         # Nothing went out, so the issue stays final and can be sent again
         reason = next(iter(failed.values()), "")

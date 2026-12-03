@@ -127,9 +127,10 @@ SECURITY_HEADERS = {
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "DENY",
     "Referrer-Policy": "strict-origin-when-cross-origin",
-    # Templates use inline scripts and styles, so those stay allowed; everything else is same-site only
+    # Scripts only from the app's own files: no inline <script> or on* attributes (behaviour lives in static/js).
+    # Inline styles stay allowed (computed widths and colours, htmx's indicator styles, the email export)
     "Content-Security-Policy": (
-        "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
+        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
         "img-src 'self' data: https:; font-src 'self'; connect-src 'self'; "
         "frame-ancestors 'none'; form-action 'self'; base-uri 'self'; object-src 'none'"
     ),

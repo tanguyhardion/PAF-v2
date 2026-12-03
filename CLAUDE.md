@@ -8,7 +8,7 @@ The app is a **toolbox** of tools (`aidwatch/modules.py`): News Watch, and Prosp
 - **Keep this file short.** Only key facts, rules and decisions that the code doesn't show. Be concise and direct. No changelogs: git has the history.
 - **Tests:** `.venv\Scripts\python.exe test_pipeline.py` (offline: fake feeds, search, pages and LLM). Add a test for every behaviour change.
 - **CSS:** after adding Tailwind classes, run `npx tailwindcss@3.4.17 -c tailwind.config.js -o static/css/tailwind.css --minify` and commit the result.
-- **UI:** one shared component per element (e.g. `macros/dates.html` for dates, `macros/controls.html` for dropdowns and `info_tip`). Modular code, no inline JS or CSS.
+- **UI:** one shared component per element (e.g. `macros/dates.html` for dates, `macros/controls.html` for dropdowns and `info_tip`). Modular code, no inline JS (the CSP blocks it: use `data-confirm`, `data-busy-label` and the like in `static/js/app.js`) or CSS.
 - **No explanatory blurbs in the UI** (what roles can do, how the app is built…). Sample content only ever lives in the demo database.
 - **No movement on hover**, anywhere: no translate on X or Y. Hover changes colours, shadows or opacity only. A hovered tile keeps its gradient.
 - **Database:** only add columns (`ADDED_COLUMNS` in `aidwatch/db/base.py`) or new tables. Never rebuild a table.

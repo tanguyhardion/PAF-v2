@@ -1,6 +1,6 @@
 import os
 from pathlib import Path
-from typing import List, Dict, Optional
+from typing import List, Dict, Optional, Tuple
 import yaml
 from pydantic import BaseModel, Field
 
@@ -144,18 +144,28 @@ class AppConfig(BaseModel):
     # and the static site, while the daily run still follows prospects.enabled
     show_prospects: bool = False
 
+# The parsed YAML of each config file read, with the text it was parsed from. Pages call load_config several times
+# and parsing is most of their server time, so the file is read each time (cheap) but parsed only when its text
+# changed (a save from Settings, an edit by hand). Each call still returns its own AppConfig, built from the data.
+_parsed: Dict[str, Tuple[str, dict]] = {}
+
+
 def load_config(config_path: Optional[str] = None) -> AppConfig:
     if not config_path:
         config_path = os.getenv("CONFIG_PATH", "config.yaml")
-    
+
     path = Path(config_path)
     if not path.is_file():
         raise FileNotFoundError(f"Configuration file not found at: {path.resolve()}")
-    
+
     with open(path, "r", encoding="utf-8") as f:
-        data = yaml.safe_load(f) or {}
-    
-    return AppConfig(**data)
+        text = f.read()
+    key = os.path.abspath(path)
+    cached = _parsed.get(key)
+    if cached is None or cached[0] != text:
+        cached = (text, yaml.safe_load(text) or {})
+        _parsed[key] = cached
+    return AppConfig(**cached[1])
 
 def save_config(config: AppConfig, config_path: Optional[str] = None) -> None:
     """Save an AppConfig instance to the yaml configuration file, backing up existing file first."""

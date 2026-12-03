@@ -12,6 +12,7 @@ from aidwatch import demo_db
 from aidwatch.auth import is_logged_in, login_redirect, session_secret
 from aidwatch.config import load_config
 from aidwatch.db import init_db, mark_interrupted_runs
+from aidwatch.feedback import remember_visitor
 from aidwatch.scheduler import init_scheduler
 from aidwatch.security import (
     SECURITY_HEADERS,
@@ -27,6 +28,8 @@ logger = logging.getLogger("aidwatch.web")
 
 # Reachable without logging in, even when REQUIRE_LOGIN is set
 OPEN_PATHS = ("/login", "/logout", "/healthz", "/static/")
+# Not pages: no visitor key is given there (load balancers' checks, files)
+UNTRACKED_PATHS = ("/healthz", "/static/")
 SESSION_MAX_AGE = 12 * 3600
 
 
@@ -65,6 +68,9 @@ def create_app() -> FastAPI:
             if request.headers.get("hx-request"):
                 return PlainTextResponse("Login required.", status_code=401, headers={"HX-Redirect": "/login"})
             return login_redirect(request)
+        # A visitor's key for views and clicks, given on the first page and counted once it comes back (feedback.py)
+        if request.method == "GET" and not path.startswith(UNTRACKED_PATHS):
+            remember_visitor(request)
         # With the demo database on, this request reads and writes the sample data (demo_db.py)
         demo_token = demo_db.use_for_request()
         try:

@@ -13,10 +13,9 @@
       </a>
     </div>
     {% if is_admin(request) %}
-    <form method="post" action="/overview/generate" class="flex flex-wrap items-center gap-2 shrink-0 self-start sm:self-auto"
-          onsubmit="const b = this.querySelector('button'); b.disabled = true; b.querySelector('span').textContent = 'Writing… (up to a few minutes)';">
+    <form method="post" action="/overview/generate" class="flex flex-wrap items-center gap-2 shrink-0 self-start sm:self-auto">
       {{ dropdown("period", periods, briefing.period if briefing else "7d", label="Period") }}
-      <button type="submit" class="inline-flex items-center gap-2 whitespace-nowrap h-9 px-4 text-[13px] font-semibold rounded-full bg-brand hover:bg-brand-hover text-black transition-colors disabled:opacity-60 disabled:cursor-wait">
+      <button type="submit" data-busy-label="Writing… (up to a few minutes)" class="inline-flex items-center gap-2 whitespace-nowrap h-9 px-4 text-[13px] font-semibold rounded-full bg-brand hover:bg-brand-hover text-black transition-colors disabled:opacity-60 disabled:cursor-wait">
         <i data-lucide="sparkles" class="w-4 h-4"></i><span>Write overview</span>
       </button>
     </form>

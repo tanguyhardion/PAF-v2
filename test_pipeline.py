@@ -16,6 +16,7 @@ def run_tests():
 
     # The page tests run with every module shown, from a copy of config.yaml (the real file is never written)
     show_modules_in_test_config()
+    test_config_cache()
 
     # 2. Canonical URL & Date Parser Test
     from aidwatch.parser import canonicalize_url, is_older_than
@@ -105,6 +106,7 @@ def run_tests():
     test_navigation()
     test_toolbox()
     test_run_choices()
+    test_daily_schedule()
     test_demo_database()
     test_setup_check()
 
@@ -120,14 +122,16 @@ def run_tests():
     # 11b3. Next-step flags shared with the team (write about it, dig deeper, I have info)
     test_next_steps(dummy_item)
 
-    # 11c. Newsletter: top picks by interest, a few added by hand, links back to the app
+    # 11c. Newsletter: top picks by interest, a few added by hand, links back to the app; sent once
     test_newsletter_picks(dummy_item)
+    test_newsletter_send_once()
 
     # 11d. Where a signal happens: a country, a region or Global; the feed's Place filter
     test_geography(dummy_item)
 
     # 12. Deployment hardening
     test_security(dummy_item)
+    test_no_inline_script()
 
     # 12. Static copy of the visitor pages (GitHub Pages), last: it switches the app to its own database
     test_static_site()
@@ -733,13 +737,21 @@ def test_recommended(dummy_item):
     set_vote(liked_id, "user", 1)
     set_vote(disliked_id, "user", -1)
 
-    # A click through: counted once per viewer, then redirected to the article itself
+    # A click through: counted once per viewer, then redirected to the article itself. A visitor counts from the
+    # request that brings back the key of their first page; a client that keeps no cookie, or a prefetch, never does
     client = TestClient(main.app, base_url="http://testserver")
+    client.get("/feed")
     went = client.get(f"/go/{liked_id}", follow_redirects=False)
     assert went.status_code == 302 and went.headers["location"] == "https://rank.example/liked"
     client.get(f"/go/{liked_id}", follow_redirects=False)
-    TestClient(main.app, base_url="http://testserver").get(f"/go/{liked_id}", follow_redirects=False)
-    assert get_feedback_counts([liked_id])[liked_id]["clicks"] == 2, "once per viewer"
+    other = TestClient(main.app, base_url="http://testserver")
+    other.get("/feed")
+    other.get(f"/go/{liked_id}", follow_redirects=False, headers={"Purpose": "prefetch"})
+    assert get_feedback_counts([liked_id])[liked_id]["clicks"] == 1, "a prefetch is not a click"
+    other.get(f"/go/{liked_id}", follow_redirects=False)
+    went = TestClient(main.app, base_url="http://testserver").get(f"/go/{liked_id}", follow_redirects=False)
+    assert went.status_code == 302, "a client that keeps no cookie still gets to the article"
+    assert get_feedback_counts([liked_id])[liked_id]["clicks"] == 2, "once per viewer, never without a cookie"
     assert client.get("/go/999999", follow_redirects=False).status_code == 404
     bad_id = insert_item({**dummy_item, "canonical_url": "javascript:alert(1)", "title": "Rank bad",
                           "ingested_date": "2001-05-04"})
@@ -755,6 +767,24 @@ def test_recommended(dummy_item):
     assert order == [liked_id, fresh_id, disliked_id, old_id], order
     assert [i["id"] for i in get_items(date=day, sort="recommended", limit=2, offset=2)] == [disliked_id, old_id]
     assert [i["id"] for i in get_items(date=day, sort="score", limit=10)] == [old_id, disliked_id, fresh_id, liked_id]
+
+    # However many signals a filter keeps, ranking them sends no list of their ids: with SQLite allowed 3 variables
+    # per query here, the day's 4 signals still rank (sending their 4 ids at once, as before, fails)
+    from aidwatch.db import get_backend
+    from aidwatch.db.sqlite import SQLiteBackend
+    rows = {r["id"]: r for r in get_backend().get_rank_rows(None, None, None, day, None, None, None, False)}
+    assert rows[liked_id]["likes"] == 1 and rows[liked_id]["clicks"] == 2 and rows[disliked_id]["dislikes"] == 1
+    real_connect = SQLiteBackend._connect
+
+    def few_variables(self):
+        conn = real_connect(self)
+        conn.setlimit(sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER, 3)
+        return conn
+    SQLiteBackend._connect = few_variables
+    try:
+        assert [i["id"] for i in get_items(date=day, sort="recommended", limit=2)] == [liked_id, fresh_id]
+    finally:
+        SQLiteBackend._connect = real_connect
     assert get_item_by_id(liked_id)["total_score"] == 50, "the score itself never changes"
 
     # The feed: Recommended by default (left out of the address), with its explanation next to the Sort
@@ -970,13 +1000,24 @@ def test_feedback(dummy_item):
         assert summarise({}) == {"likes": 0, "dislikes": 0, "views": 0, "clicks": 0, "flags": 0, "net": 0,
                                  "approval": None}
 
-        # Visitors: counts and a link to log in; a view counts once per session
+        # Visitors: counts and a link to log in. A view counts once per visitor, from the request that brings back
+        # the key their first page gave them
         visitor = TestClient(main.app, base_url="http://testserver")
+        visitor.get("/feed")
         page = visitor.get(f"/signal/{liked_id}").text
         assert "Log in to vote" in page and "hx-post=\"/items/" not in page.split("data-feedback")[1][:2000]
         views = lambda html: re.findall(r"(\d+) views?\s*</span>", html)
+        assert views(page) == ["1"]
         assert views(visitor.get(f"/items/{liked_id}").text) == ["1"], "the same visitor again: still one view"
-        assert views(TestClient(main.app, base_url="http://testserver").get(f"/signal/{liked_id}").text) == ["2"]
+        # A client that keeps no cookie (a bot, a link preview) is new on every request: it never counts, nor does a
+        # prefetch
+        for _ in range(3):
+            TestClient(main.app, base_url="http://testserver").get(f"/signal/{liked_id}")
+        second = TestClient(main.app, base_url="http://testserver")
+        second.get("/")
+        second.get(f"/signal/{liked_id}", headers={"Sec-Purpose": "prefetch"})
+        assert views(visitor.get(f"/items/{liked_id}").text) == ["1"], "no cookie, or a prefetch: not a view"
+        assert views(second.get(f"/signal/{liked_id}").text) == ["2"]
         refused = visitor.post(f"/items/{liked_id}/vote", data={"vote": "up"}, headers=same_site)
         assert refused.status_code == 401 and refused.headers["hx-redirect"].startswith("/login?next=")
         assert visitor.post(f"/items/{liked_id}/vote", data={"vote": "up"}).status_code == 403, "cross-site check"
@@ -1851,6 +1892,18 @@ def test_prospect_followup(cfg, test_db):
         assert client.post("/prospects/company/unknown-co/followup", headers=same_site, data={}).status_code == 404
         assert "Qualified" in client.get("/prospects", params={"stage": "Qualified"}).text
 
+        # A company name is text, never script: the erase confirmation is a data attribute that app.js reads, so a
+        # quote in the name can neither break it (and erase without asking) nor run code
+        from aidwatch.db import insert_signal
+        insert_signal({"company_key": "quote-co", "company": "Maison d'Exemple \"Data\" ');alert(1);('", "signal_type": "news",
+                       "title": "Quote test", "summary": "Quote test.", "confidence": 80,
+                       "source_url": "https://example.com/quote-co", "created_at": now.isoformat()})
+        quoted = client.get("/prospects/company/quote-co").text
+        assert "onsubmit" not in quoted and "alert(1);('?" not in quoted
+        assert ('data-confirm="Delete all signals and proposals about Maison d&#39;Exemple &#34;Data&#34; &#39;);alert(1);'
+                '(&#39;? This cannot be undone."') in quoted
+        delete_company("quote-co")
+
         # CSV export: the filtered companies with their follow-up; formulas are neutralised
         exported = client.get("/prospects.csv", params={"stage": "Qualified"})
         assert exported.headers["content-disposition"].startswith('attachment; filename="prospects-')
@@ -2534,6 +2587,163 @@ def test_static_site():
     assert sample_out.joinpath("prospects", "company", company[1], "index.html").is_file()
     assert demo_db.DEMO_DB_PATH.read_bytes() == before, "the committed file is never changed by a build"
     print("✔ Static site verified (visitor and admin views, links under the site path, no server calls, demo data).")
+
+
+def test_config_cache():
+    """config.yaml is parsed again only when its text changes (a save from Settings, an edit by hand); every
+    load_config call still returns its own AppConfig, so changing one never changes the next."""
+    from aidwatch import config as config_module
+    from aidwatch.config import load_config, save_config
+
+    key = os.path.abspath(os.environ["CONFIG_PATH"])
+    first = load_config()
+    parsed = config_module._parsed[key][1]
+    second = load_config()
+    assert config_module._parsed[key][1] is parsed, "the same text is not parsed again"
+    assert second is not first and second == first
+    first.themes.append("Changed in memory")
+    first.tiers["tier_1"] = 0
+    assert "Changed in memory" not in load_config().themes and load_config().tiers["tier_1"] != 0
+
+    # Edited by hand, then saved from Settings: each change is read at once
+    set_test_config(show_prospects=not second.show_prospects)
+    assert load_config().show_prospects is not second.show_prospects
+    assert config_module._parsed[key][1] is not parsed
+    restored = load_config()
+    restored.show_prospects = second.show_prospects
+    save_config(restored)
+    assert load_config().show_prospects is second.show_prospects
+    print("✔ Config cache verified (parsed once per change, each load its own copy).")
+
+
+def test_newsletter_send_once():
+    """A final issue is sent once: the send claims it first (final -> sending), so another post while it is being
+    sent (a retry, a second tab, another admin), or after, sends nothing. A send that delivered nothing leaves the
+    issue final, to send again once the problem is fixed."""
+    import json
+    from fastapi.testclient import TestClient
+    from aidwatch import main
+    from aidwatch.config import load_config
+    from aidwatch.db import (
+        claim_newsletter_send, create_newsletter, delete_newsletter, get_newsletter, get_newsletter_sends,
+        set_newsletter_status,
+    )
+    from aidwatch.newsletter import MailError
+    from aidwatch.web.routes import newsletters as routes
+
+    keys = ("ADMIN_USERNAME", "ADMIN_PASSWORD", "SMTP_HOST", "MAIL_FROM")
+    saved_env = {k: os.environ.get(k) for k in keys}
+    os.environ.update(ADMIN_USERNAME="admin", ADMIN_PASSWORD="send-once-passphrase", SMTP_HOST="smtp.example.com",
+                      MAIL_FROM="watch@example.com")
+    saved_recipients = load_config().newsletter.recipients
+    set_test_config(newsletter={"recipients": ["a@example.com", "b@example.com"]})
+    real_send, sent = routes.send_issue, []
+    same_site = {"origin": "http://testserver"}
+    issue_id = create_newsletter("Send once", "2001-06-01", "2001-06-01", json.dumps([]))
+    other_id = create_newsletter("Being sent", "2001-06-01", "2001-06-01", json.dumps([]))
+    try:
+        client = TestClient(main.app, base_url="http://testserver")
+        client.post("/login", data={"username": "admin", "password": "send-once-passphrase"}, headers=same_site)
+        send = lambda n: client.post(f"/newsletters/{n}/send", headers=same_site, follow_redirects=False)
+        assert send(issue_id).status_code == 400, "a draft is not sent"
+
+        # The final issue's Send button asks first and is disabled while the post runs (app.js), no inline script
+        set_newsletter_status(issue_id, "final")
+        page = client.get(f"/newsletters/{issue_id}").text
+        assert ('data-confirm="Send this issue to 2 recipients? This cannot be undone." data-busy-label="Sending…"'
+                in page) and "onsubmit" not in page and "onclick" not in page
+
+        # Refused by the mail server, or delivered to nobody: still final
+        def refuse(issue, html, recipients, **kwargs):
+            raise MailError("Could not send through smtp.example.com:587: connection refused")
+        routes.send_issue = refuse
+        assert send(issue_id).status_code == 303 and get_newsletter(issue_id)["status"] == "final"
+        assert "connection refused" in client.get(f"/newsletters/{issue_id}").text
+        routes.send_issue = lambda issue, html, recipients, **kwargs: ([], {"a@example.com": "550 No such user"})
+        assert send(issue_id).status_code == 303 and get_newsletter(issue_id)["status"] == "final"
+
+        # While it is being sent, the issue is claimed: a second send at the same time gets nothing to send
+        def deliver(issue, html, recipients, **kwargs):
+            assert get_newsletter(issue_id)["status"] == "sending"
+            assert not claim_newsletter_send(issue_id), "a second send at the same time is refused"
+            sent.append(list(recipients))
+            return list(recipients), {}
+        routes.send_issue = deliver
+        assert send(issue_id).status_code == 303
+        assert get_newsletter(issue_id)["status"] == "sent" and sent == [["a@example.com", "b@example.com"]]
+        assert len(get_newsletter_sends(issue_id)) == 1 and "Sent to 2 recipients." in client.get(
+            f"/newsletters/{issue_id}").text
+        # Posted again (the Back button, a retry): nothing is sent, and the page says why
+        assert send(issue_id).status_code == 303 and len(sent) == 1
+        assert "This issue was already sent." in client.get(f"/newsletters/{issue_id}").text
+
+        # An issue another request is sending: no Send button, and a post sends nothing
+        set_newsletter_status(other_id, "final")
+        assert claim_newsletter_send(other_id)
+        assert send(other_id).status_code == 303 and len(sent) == 1
+        page = client.get(f"/newsletters/{other_id}").text
+        assert "This issue is already being sent." in page and "This issue is being sent." in page
+        assert f'action="/newsletters/{other_id}/send"' not in page
+    finally:
+        routes.send_issue = real_send
+        set_test_config(newsletter={"recipients": saved_recipients})
+        delete_newsletter(issue_id)
+        delete_newsletter(other_id)
+        for key, value in saved_env.items():
+            os.environ.pop(key, None)
+            if value is not None:
+                os.environ[key] = value
+    print("✔ Newsletter send verified (claimed before sending: never twice, final again when nothing went out).")
+
+
+def test_no_inline_script():
+    """Behaviour lives in static/js: no template has an inline <script> or an on* attribute, so the Content Security
+    Policy allows scripts from the app's own files only, and a quote in some text can never become code."""
+    import glob
+    import re
+    from fastapi.testclient import TestClient
+    from aidwatch import main
+    from aidwatch.security import SECURITY_HEADERS
+
+    inline_script = re.compile(r"<script(?![^>]*\ssrc=)[^>]*>", re.IGNORECASE)
+    handler = re.compile(r"(?:\s|%\}|\}\})on[a-z]+\s*=", re.IGNORECASE)
+    for path in glob.glob(os.path.join("templates", "**", "*.html"), recursive=True):
+        text = open(path, encoding="utf-8").read()
+        assert not inline_script.search(text), f"inline <script> in {path}"
+        assert not handler.search(text), f"on* attribute in {path}: {handler.search(text).group(0)}"
+        assert "javascript:" not in text, f"javascript: link in {path}"
+
+    script_src = next(d.strip() for d in SECURITY_HEADERS["Content-Security-Policy"].split(";")
+                      if d.strip().startswith("script-src"))
+    assert script_src == "script-src 'self'", script_src
+    page = TestClient(main.app, base_url="http://testserver").get("/feed")
+    assert "script-src 'self';" in page.headers["content-security-policy"]
+    assert not inline_script.search(page.text) and '/static/js/theme.js' in page.text
+    assert page.text.index("js/theme.js") < page.text.index("css/tailwind.css"), "the theme is set before paint"
+    print("✔ No inline script verified (templates, rendered page, Content Security Policy).")
+
+
+def test_daily_schedule():
+    """A daily run missed while the machine slept still starts when it wakes, up to MISFIRE_GRACE_SECONDS late, and
+    only once; a new run time from Settings keeps that."""
+    from aidwatch import scheduler
+    from aidwatch.config import AppConfig, ScheduleConfig
+
+    saved = scheduler._scheduler
+    scheduler._scheduler = None
+    try:
+        scheduler.init_scheduler(AppConfig(schedule=ScheduleConfig(hour=7, minute=0)))
+        job = scheduler._scheduler.get_job(scheduler.JOB_ID)
+        assert job.misfire_grace_time == scheduler.MISFIRE_GRACE_SECONDS >= 6 * 3600 and job.coalesce
+        scheduler.reschedule_job(AppConfig(schedule=ScheduleConfig(hour=8, minute=30)))
+        job = scheduler._scheduler.get_job(scheduler.JOB_ID)
+        assert "hour='8'" in str(job.trigger) and "minute='30'" in str(job.trigger)
+        assert job.misfire_grace_time == scheduler.MISFIRE_GRACE_SECONDS and job.coalesce
+    finally:
+        if scheduler._scheduler is not None:
+            scheduler._scheduler.shutdown(wait=False)
+        scheduler._scheduler = saved
+    print("✔ Daily schedule verified (a run missed while asleep still starts, once).")
 
 
 

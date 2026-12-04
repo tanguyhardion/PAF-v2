@@ -27,7 +27,8 @@
   <script src="{{ static("js/controls.js") }}" defer></script>
   {% block head %}{% endblock %}
 </head>
-<body class="h-full flex flex-col pb-24 sm:pb-0 font-sans antialiased bg-canvas text-fg-2">
+{# min-h-full, not h-full: a body as tall as the window ends there, and the sticky header scrolled away with it #}
+<body class="min-h-full flex flex-col pb-24 sm:pb-0 font-sans antialiased bg-canvas text-fg-2">
   {% from "macros/nav.html" import header_nav, burger, nav_drawer, bottom_nav, tool_switcher %}
   <!-- Header: the logo (the toolbox home), the tool switcher, the tool's pages, then the actions.
        The pills collapse into a side menu when they no longer fit (static/js/nav.js); on phones a bottom bar

@@ -8,7 +8,7 @@
 {% if briefing %}
   {% if briefing.status == 'draft' %}
   <div class="card rounded-2xl px-5 py-3 text-sm text-fg-2 flex flex-wrap items-center justify-between gap-3">
-    <span><span class="chip chip-warning !py-0.5 mr-1.5">Draft</span>Only admins see this. Check it against its sources, then publish it as the home page for everyone.</span>
+    <span><span class="chip chip-warning !py-0.5 mr-1.5">Draft</span>Only admins see this. Check it against its sources, then publish it for everyone.</span>
     <form method="post" action="/overview/{{ briefing.id }}/publish">
       <button type="submit" class="h-8 px-3.5 inline-flex items-center gap-1.5 rounded-full text-xs font-semibold bg-brand text-black hover:bg-brand-hover"><i data-lucide="send" class="w-3.5 h-3.5"></i>Publish</button>
     </form>

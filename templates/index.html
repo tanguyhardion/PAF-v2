@@ -20,10 +20,11 @@
   <!-- Intelligence Feed -->
   <div class="space-y-4">
     <!-- Filter Bar -->
-    {# On the static site (static_site.py) there is no server: static/js/static-site.js filters the cards instead #}
+    {# On the static site (static_site.py) there is no server: static/js/static-site.js filters the cards instead.
+       The search has a row of its own: next to seven dropdowns it was squeezed to a few pixels #}
     <form id="filter-form" action="/feed" method="get"
-          {% if not static_export %}hx-get="/items" hx-target="#items-container" hx-indicator="#items-skeleton" hx-trigger="change, keyup delay:300ms from:#search-input, review-changed from:body"{% endif %}
-          class="relative flex flex-col md:flex-row md:items-center gap-2">
+          {% if not static_export %}hx-get="/items" hx-target="#items-container" hx-indicator="#items-skeleton" hx-trigger="change, input delay:300ms from:#search-input, review-changed from:body"{% endif %}
+          class="relative flex flex-col gap-2">
       <!-- Full-Text Search -->
       {# Enter in the search box submits with this first button (a plain reload of /feed with the filters),
          not with the Brief button below #}

@@ -1,5 +1,5 @@
 """Overview, News Watch's first page: the LLM-written article that sums up a period, with its cited sources.
-Admins write one from approved signals (a draft), check it and publish it; visitors only see published ones.
+Admins write one from the signals in the feed (a draft), check it and publish it; visitors only see published ones.
 It was the home page before the toolbox; old "/?id=N" links are redirected here (routes/toolbox.py)."""
 
 import threading

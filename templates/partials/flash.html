@@ -1,0 +1,2 @@
+{# A one-time message about the last action (routes/newsletters.py _flash): green when it worked, red when not #}
+<p role="status" class="chip chip-wrap {{ 'chip-success' if flash.ok else 'chip-danger' }}"><i data-lucide="{{ 'check' if flash.ok else 'circle-alert' }}" class="w-3.5 h-3.5 shrink-0"></i>{{ flash.text }}</p>

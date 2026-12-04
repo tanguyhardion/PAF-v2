@@ -7,7 +7,8 @@
   <li class="nl-item card rounded-2xl p-4 space-y-2.5" data-pick="{{ pick }}"
       data-text="{{ [item.title, item.summary, item.source, item.theme, item.industry]|join(' ')|lower }}">
     <input type="hidden" name="item_id" value="{{ item.item_id }}">
-    <div class="flex items-center gap-2 text-xs text-fg-4">
+    {# On phones the buttons wrap to a line of their own: on one line the row was wider than the screen #}
+    <div class="flex flex-wrap sm:flex-nowrap items-center gap-2 text-xs text-fg-4">
       <span class="nl-position font-mono font-medium text-fg-3 w-5"></span>
       <span class="nl-in chip !py-0.5 shrink-0 {{ 'chip-success' if pick == 'auto' }}" title="{{ 'Picked for its views and votes' if pick == 'auto' else 'Added by hand' }}">{{ 'Top pick' if pick == 'auto' else 'Added' }}</span>
       {% if item.fb %}
@@ -16,7 +17,7 @@
         {% for c in vote_choices %}<i data-lucide="{{ c.icon }}" class="w-3.5 h-3.5"></i>{{ item.fb[c.count] }}{% endfor %}
       </span>
       {% endif %}
-      <span class="truncate">{{ item.source }} · {{ item.theme }} · {{ item.industry }}</span>
+      <span class="flex-1 sm:flex-initial truncate">{{ item.source }} · {{ item.theme }} · {{ item.industry }}</span>
       <a href="{{ item.url }}" target="_blank" rel="noopener noreferrer" class="hover:text-fg shrink-0" title="Open the source article" aria-label="Open the source article">
         <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
       </a>
@@ -55,9 +56,7 @@
   {% if saved %}
     <p class="chip chip-success"><i data-lucide="check" class="w-3.5 h-3.5"></i>Saved</p>
   {% endif %}
-  {% if flash %}
-    <p role="status" class="chip chip-wrap {{ 'chip-success' if flash.ok else 'chip-danger' }}"><i data-lucide="{{ 'check' if flash.ok else 'circle-alert' }}" class="w-3.5 h-3.5 shrink-0"></i>{{ flash.text }}</p>
-  {% endif %}
+  {% if flash %}{% include "partials/flash.html" %}{% endif %}
   {% if issue.status == 'final' %}
     <p class="text-[13px] text-fg-3">This issue is final and read-only. Reopen it as a draft to change it.</p>
   {% elif issue.status == 'sending' %}
@@ -137,7 +136,7 @@
         <ol id="nl-included" class="space-y-2.5">
           {% for item in items %}{{ block(item) }}{% endfor %}
         </ol>
-        <p id="nl-empty" class="text-sm text-fg-3 px-1 {{ 'hidden' if items }}">No signal in this issue yet.{% if editable %} Add some from the list below.{% endif %}</p>
+        <p id="nl-empty" class="text-sm text-fg-3 px-1 {{ 'hidden' if items }}">No signal in this issue yet.{% if editable and (available or items) %} Add some from the list below.{% endif %}</p>
       </div>
     </fieldset>
 

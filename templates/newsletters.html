@@ -7,6 +7,7 @@
     <h1 class="text-3xl sm:text-4xl font-semibold tracking-[-0.035em] text-fg">Newsletter</h1>
     <p class="text-[15px] text-fg-3 mt-2">An issue starts with the signals the team read and found most useful. Add a few by hand, edit it, then export it or email it. Nothing is emailed until you press Send.</p>
   </div>
+  {% if flash %}{% include "partials/flash.html" %}{% endif %}
 
   <!-- New issue -->
   <form method="post" action="/newsletters" class="card rounded-3xl p-6 space-y-4">

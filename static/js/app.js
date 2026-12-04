@@ -83,8 +83,14 @@
   /* ── Copy buttons (macros/share.html): copy data-copy, or the text of the element named by data-copy-from ── */
 
   function copyText(text) {
-    if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text);
+    // Some browsers refuse the clipboard API (embedded views, locked-down settings): the older way may still work
+    if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text).catch(() => copyOldWay(text));
     // Plain http (e.g. on the office network): the older way still works there
+    return copyOldWay(text);
+  }
+
+  function copyOldWay(text) {
+    const before = document.activeElement;
     const area = document.createElement('textarea');
     area.value = text;
     area.setAttribute('readonly', '');
@@ -94,6 +100,8 @@
     area.select();
     const ok = document.execCommand('copy');
     area.remove();
+    // Selecting the text took the focus: give it back to the button
+    if (before instanceof HTMLElement) before.focus({ preventScroll: true });
     return ok ? Promise.resolve() : Promise.reject(new Error('copy refused'));
   }
 

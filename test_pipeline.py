@@ -5,7 +5,10 @@ from datetime import datetime, timezone, timedelta
 
 def run_tests():
     print("=== AI & Data Watch Test Suite ===")
-    
+    # Never a live database: aidwatch.main loads .env, which may hold DATABASE_URL, and the tests that set up their
+    # database after that would connect to it. load_dotenv keeps a value already set, even an empty one.
+    os.environ["DATABASE_URL"] = ""
+
     # 1. Config Test
     from aidwatch.config import load_config
     cfg = load_config("config.yaml")
@@ -944,6 +947,7 @@ def test_newsletter_picks(dummy_item):
         assert all(i["pick"] == "auto" for i in picked)
         page = client.get(f"/newsletters/{issue['id']}").text
         assert "Top pick" in page and 'id="nl-search"' in page and f"of {MAX_ADDED}" in page
+        assert "flex flex-wrap sm:flex-nowrap" in page, "on phones the buttons wrap, not past the screen's edge"
         assert "Pick 6" in page and "Pick 7" not in page, "the period's other signals, never a rejected one"
 
         # Remove one pick, add four by hand: only MAX_ADDED are kept, with a message
@@ -1248,13 +1252,27 @@ def test_security(dummy_item):
         update_newsletter(issue["id"], issue["title"], "Old intro", issue["items_json"])
         client.post(f"/newsletters/{issue['id']}/intro", headers=same_site)
         assert get_newsletter(issue["id"])["intro"] == "Agents moved fast."
+        # A period with no signal in the feed: no issue (it could only be deleted), a message instead
+        count = len(get_newsletters())
+        refused = client.post("/newsletters", data={"date_from": "2001-01-01", "date_to": "2001-01-02"},
+                              headers=same_site)
+        assert len(get_newsletters()) == count
+        assert "No signal in the feed from 2001-01-01 to 2001-01-02" in refused.text
         # No overview for the period: the draft is left as it was, with a message
+        insert_item({**dummy_item, "canonical_url": "https://example.com/older-period", "title": "An older signal",
+                     "ingested_date": "2001-01-01", "published_at": "2001-01-01T08:00:00"})
         update_newsletter(issue["id"], issue["title"], "Old intro", issue["items_json"])
         client.post("/newsletters", data={"date_from": "2001-01-01", "date_to": "2001-01-02"}, headers=same_site)
         old = get_newsletters()[0]
         assert old["id"] != issue["id"] and get_newsletter(old["id"])["intro"] == ""
         msg = client.post(f"/newsletters/{old['id']}/intro", headers=same_site).text
         assert "No published Overview covers this period" in msg
+        assert "Add some from the list below" in msg, "a removed signal goes back to the list below"
+        # An older draft whose period has nothing left to add does not point to an empty list
+        from aidwatch.db import create_newsletter
+        empty = create_newsletter("Empty", "1999-01-01", "1999-01-02", "[]")
+        assert "Add some from the list below" not in client.get(f"/newsletters/{empty}").text
+        delete_newsletter(empty)
         assert "Nothing is emailed until you press Send" in client.get("/newsletters").text
         delete_newsletter(issue["id"])
         delete_newsletter(old["id"])
@@ -1580,6 +1598,7 @@ def test_proposal_usefulness(cfg, test_db):
     shared = client.get("/feed", params={"query": "expectations", "period": "all", "sort": "newest"}).text
     assert 'value="expectations"' in shared and '<option value="all" selected>' in shared
     assert '<option value="newest" selected>' in shared and "Supervisor sets AI expectations" in shared
+    assert "input delay:300ms from:#search-input" in shared, "typing, pasting or clearing the search filters"
     # Feed cards show why the signal is relevant instead of score bars
     assert "Supervisory AI rules." in listed.text and "signal-bar" not in listed.text
 
@@ -2187,6 +2206,7 @@ def test_navigation():
         assert links(visitor, 'class="bottom-nav', "</nav>") == ["/overview", "/feed"]
         assert 'id="nav-more"' not in visitor and "/logout" not in visitor
         assert 'data-lucide="newspaper" class="w-4 h-4 shrink-0"></i><span class="nav-pill-text">Feed</span>' in visitor
+        assert '<body class="min-h-full' in visitor, "a body as tall as the window takes the sticky header away"
 
         client.post("/login", data={"username": "admin", "password": "a-much-longer-passphrase"},
                     headers={"origin": "http://testserver"})
@@ -2263,6 +2283,7 @@ def test_toolbox():
         home = client.get("/").text
         assert 'aria-label="Open Prospect Watch"' in home and "From an original idea by Mathis" in home
         assert "companies followed" in home and 'href="/settings"' in home and "Room for the next tool" in home
+        assert "joins as a module" not in home, "no explanatory blurbs"
         assert "2 available" in home and "run-button-container" not in home
         page = client.get("/prospects").text
         assert "<title>Prospect Watch · Toolbox</title>" in page and "run-button-container" in page

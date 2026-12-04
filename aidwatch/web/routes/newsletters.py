@@ -134,19 +134,25 @@ async def newsletters_page(request: Request):
             "default_top": str(DEFAULT_TOP),
             "max_added": MAX_ADDED,
             "active_page": "newsletters",
+            "flash": request.session.pop("flash", None),
         },
     )
 
 
 @router.post("/newsletters", dependencies=[Depends(require_admin)])
-async def newsletter_create(title: str = Form(""), date_from: str = Form(...), date_to: str = Form(...),
-                            top: int = Form(DEFAULT_TOP)):
+async def newsletter_create(request: Request, title: str = Form(""), date_from: str = Form(...),
+                            date_to: str = Form(...), top: int = Form(DEFAULT_TOP)):
     if not (_valid_date(date_from) and _valid_date(date_to)) or date_from > date_to:
         return HTMLResponse("Invalid date range.", status_code=400)
+    signals = _period_signals(date_from, date_to)
+    if not signals:
+        # The editor only offers the period's signals: an empty issue could only be deleted
+        _flash(request, False, f"No signal in the feed from {date_from} to {date_to}. Pick a wider period.")
+        return RedirectResponse("/newsletters", status_code=303)
     title = title.strip() or f"AI & Data Watch · {date_from} to {date_to}"
     # A new issue starts with the period's top picks: what the team read and found most useful
     count = top if top in TOP_CHOICES else DEFAULT_TOP
-    items = [snapshot_item(i, "auto") for i in top_picks(_period_signals(date_from, date_to), count)]
+    items = [snapshot_item(i, "auto") for i in top_picks(signals, count)]
     issue_id = create_newsletter(title, date_from, date_to, json.dumps(items))
     # The introduction starts from the Overview of the period, when one is published
     intro = overview_intro(_period_overview(date_from, date_to))

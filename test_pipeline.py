@@ -112,6 +112,7 @@ def run_tests():
     test_daily_schedule()
     test_demo_database()
     test_setup_check()
+    test_session_secret()
 
     # 11. Stories: the same news from several sources grouped, shown and counted once
     test_stories(cfg, test_db)
@@ -2495,6 +2496,23 @@ def test_demo_database():
     assert all(u.startswith("https://example.com/") for (u,) in conn.execute("select source_url from prospect_signals"))
     conn.close()
     print("✔ Demo database verified (pages show the sample data with a notice, runs keep the real database).")
+
+
+def test_session_secret():
+    """setup.cmd writes a random SESSION_SECRET without Node, and keeps a real one."""
+    import tempfile
+    from aidwatch.session_secret import ensure_session_secret
+    with tempfile.TemporaryDirectory() as d:
+        path = os.path.join(d, ".env")
+        for start in ("A=1\nSESSION_SECRET=change-me\nB=2\n", "A=1\n", "SESSION_SECRET=\n"):
+            with open(path, "w") as f:
+                f.write(start)
+            assert ensure_session_secret(path), start
+            text = open(path).read()
+            secret = [l for l in text.splitlines() if l.startswith("SESSION_SECRET=")][0].split("=", 1)[1]
+            assert len(secret) >= 32, text
+            assert not ensure_session_secret(path) and open(path).read() == text, "a real secret is kept"
+    print("  session secret OK")
 
 
 def test_setup_check():

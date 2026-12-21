@@ -28,12 +28,12 @@ Turn market and tech intelligence into searchable knowledge ready for review.
 ## Quick Start
 
 ### Windows: one script
-After cloning, run `setup.cmd` from the repository folder, or double-click it. It needs Python 3.11 or newer (3.13 matches `requirements.lock`) and Node, and an internet connection for the install. In order, it:
+After cloning, run `setup.cmd` from the repository folder, or double-click it. It needs Python 3.11 or newer (3.13 matches `requirements.lock`) and an internet connection for the install. In order, it:
 
-1. checks Python and Node;
+1. checks Python;
 2. creates `.venv`;
 3. installs the pinned versions from `requirements.lock`, falling back to `requirements.txt`;
-4. copies `.env.example` to `.env` and writes a random `SESSION_SECRET` with Node;
+4. copies `.env.example` to `.env` and writes a random `SESSION_SECRET`;
 5. says which AI provider is ready (`python -m aidwatch.setup_check`): Gemini with a real key, or Ollama answering with a configured model;
 6. starts the app at `http://127.0.0.1:8000`.
 
@@ -184,7 +184,7 @@ Styles and scripts are plain files, loaded by `templates/base.html`:
 
 Use the `dropdown` macro from `templates/macros/controls.html` for any new select, so every dropdown looks and behaves the same.
 
-The stylesheet `static/css/tailwind.css` is built from the Tailwind classes used in `templates/`, `aidwatch/` and `static/js/`. After adding or changing Tailwind classes, rebuild it (needs Node.js) and commit the result:
+The stylesheet `static/css/tailwind.css` is built from the Tailwind classes used in `templates/`, `aidwatch/` and `static/js/`. After adding or changing Tailwind classes, rebuild it (developers only, needs Node.js) and commit the result:
 
 ```bash
 npx tailwindcss@3 -c tailwind.config.js -o static/css/tailwind.css --minify
